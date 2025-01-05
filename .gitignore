@@ -1,1 +1,4 @@
 public/build
+src/config-ui/node_modules
+src/flexlight/node_modules
+src/loader/node_modules
