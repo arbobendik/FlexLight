@@ -20,6 +20,11 @@ const POW32: f32 = 4294967296.0;
 const MAX_SAFE_INTEGER_FOR_F32: f32 = 8388607.0;
 const UINT_MAX: u32 = 4294967295u;
 const BIAS: f32 = 0.0000152587890625;
+// The least a ray leaves a face at p by, where another came to it a way long: four steps of the larger of that way and p's largest
+// coordinate, by which p and the face may lie apart by rounding
+fn roundingLift(p: vec3<f32>, way: f32) -> f32 {
+    return max(max(max(abs(p.x), abs(p.y)), abs(p.z)), way) * exp2(-21.0f);
+}
 const INV_PI: f32 = 0.3183098861837907;
 const INV_255: f32 = 0.00392156862745098;
 
@@ -775,7 +780,7 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, clip_space: v
         // to prevent unnatural hard shadow / reflection borders due to the difference between the smooth normal and geometry
         let angles: vec3<f32> = acos(abs(geometry_n * normals));
         let angle_tan: vec3<f32> = clamp(tan(angles), vec3<f32>(0.0f), vec3<f32>(1.0f));
-        let geometry_offset: f32 = dot(diffs * angle_tan, uvw);
+        let geometry_offset: f32 = max(dot(diffs * angle_tan, uvw), roundingLift(ray.origin, hit.suv.x));
         // Interpolate final barycentric texture coordinates between UV's of the respective vertices
         
         let barycentric: vec2<f32> = mat3x2<f32>(
@@ -861,8 +866,9 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, clip_space: v
             ray.unit_direction = normalize(mix(refract(ray.unit_direction, smooth_n, eta), random_spheare_vec, roughness_brdf));
         }
         
+        let offset_ray = Ray(ray.origin + geometry_offset * smooth_n, ray.unit_direction);
         // Calculate next intersection
-        hit = traverseInstanceBVH(ray);
+        hit = traverseInstanceBVH(offset_ray);
         // Stop loop if there is no intersection and ray goes in the void
         if (hit.instance_index == UINT_MAX) {
             break;
