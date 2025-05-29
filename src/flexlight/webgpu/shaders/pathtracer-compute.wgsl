@@ -638,15 +638,30 @@ fn oneOverSchlickBeckmann(alpha: f32, n_dot_x: f32) -> f32 {
     let k: f32 = alpha * 0.5f;
     return max(n_dot_x * (1.0f - k) + k, BIAS);
 }
-/*
-fn smith(alpha: f32, n_dot_v: f32, n_dot_l: f32) -> f32 {
-    return schlickBeckmann(alpha, n_dot_v) * schlickBeckmann(alpha, n_dot_l);
-}
-*/
 
 fn fresnel(f0: vec3<f32>, cos_theta: f32) -> vec3<f32> {
     // Use Schlick approximation
     return f0 + (1.0f - f0) * pow(1.0f - cos_theta, 5.0f);
+}
+
+// Helper function for GGX importance sampling
+fn sampleGGX(alpha: f32, random1: f32, random2: f32) -> vec3<f32> {
+    let theta: f32 = atan(alpha * sqrt(random1) / sqrt(1.0f - random1));
+    let phi: f32 = 2.0f * PI * random2;
+    let sin_theta: f32 = sin(theta);
+    return vec3<f32>(
+        sin_theta * cos(phi),
+        sin_theta * sin(phi),
+        cos(theta)
+    );
+}
+
+// Transform vector from tangent space to world space
+fn tangentToWorld(v: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    let up: vec3<f32> = select(vec3<f32>(0.0f, 0.0f, 1.0f), vec3<f32>(1.0f, 0.0f, 0.0f), abs(n.y) < 0.9f);
+    let tangent: vec3<f32> = normalize(cross(up, n));
+    let bitangent: vec3<f32> = cross(n, tangent);
+    return v.x * tangent + v.y * bitangent + v.z * n;
 }
 
 struct ForwardPreCalc {
@@ -657,31 +672,273 @@ struct ForwardPreCalc {
     diffuse_component: vec3<f32>
 }
 
-fn forwardTrace(transmission: f32, light_dir: vec3<f32>, light_color: vec3<f32>, light_intensity: f32, n: vec3<f32>, mv: vec3<f32>, pre: ForwardPreCalc) -> vec3<f32> {
-    let len: f32 = length(light_dir);
-    let len_p1: f32 = 1.0f + len;
-    // Apply inverse square law
-    let brightness: vec3<f32> = light_color * light_intensity / (len_p1 * len_p1);
 
-    let l: vec3<f32> = light_dir / len;
-    let n_dot_l: f32 = abs(dot(n, l));
+// BSDF takes in incoming and outgoing directions and surface properties returning throughput for direct lighting
+fn G1(alpha: f32, n_dot_x: f32) -> f32 {
+    let k: f32 = alpha * 0.5f;
+    return n_dot_x / max(n_dot_x * (1.0f - k) + k, BIAS);
+}
+fn sampleGGXVNDF(Ve: vec3<f32>, alpha: f32, U1: f32, U2: f32) -> vec3<f32> {
+    // The Ve argument is the view direction in tangent space, where the normal is (0, 0, 1).
+    // Section 3.2: transforming the view direction to the hemisphere configuration.
+    let Vh: vec3<f32> = normalize(vec3<f32>(alpha * Ve.x, alpha * Ve.y, Ve.z));
+    // Section 4.1: orthonormal basis (with special case if cross product is zero).
+    let lensq: f32 = Vh.x * Vh.x + Vh.y * Vh.y;
+    let T1: vec3<f32> = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(-Vh.y, Vh.x, 0.0) * inverseSqrt(lensq), lensq > 0.0);
+    let T2: vec3<f32> = cross(Vh, T1);
+    // Section 4.2: parameterization of the projected area.
+    let r: f32 = sqrt(U1);
+    let phi: f32 = 2.0 * PI * U2;
+    let t1: f32 = r * cos(phi);
+    var t2: f32 = r * sin(phi);
+    let s: f32 = 0.5 * (1.0 + Vh.z);
+    t2 = (1.0 - s) * sqrt(max(0.0, 1.0 - t1 * t1)) + s * t2;
+    // Section 4.3: reprojection onto hemisphere.
+    let Nh: vec3<f32> = t1 * T1 + t2 * T2 + sqrt(max(0.0, 1.0 - t1 * t1 - t2 * t2)) * Vh;
+    // Section 3.4: transforming the normal back to the ellipsoid configuration.
+    return normalize(vec3<f32>(alpha * Nh.x, alpha * Nh.y, max(0.0, Nh.z)));
+}
+fn sampleCosWeightedHemisphere(random_1: f32, random_2: f32) -> vec3<f32> {
+    let r = sqrt(random_1);
+    let theta: f32 = 2.0f * PI * random_2;
+    let x = r * cos(theta); // cos(theta) is the cosine of the angle between the normal and the sampled direction
+    let z = r * sin(theta);
+    let y = sqrt(max(0.0f, 1.0f - x * x - z * z));
+    return vec3<f32>(x, y, z);
+}
+fn worldToTangent(v: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    var a: vec3<f32> = vec3<f32>(0.0, 1.0, 0.0);
+    if (abs(dot(n, a)) > 1.0f - BIAS) {
+        a = vec3<f32>(1.0, 0.0, 0.0);
+    }
+    let tangent: vec3<f32> = normalize(cross(n, a));
+    let bitangent: vec3<f32> = cross(n, tangent);
+    return vec3<f32>(dot(v, tangent), dot(v, n), dot(v, bitangent));
+}
+fn BSDF(in_dir: vec3<f32>, out_dir: vec3<f32>, n: vec3<f32>, material: Material, random_state: u32) -> vec3<f32> {
+    // Minimum alpha for better looking smooth metals and caustics
+    let alpha: f32 = max(material.roughness * material.roughness, 0.05f);
+    let n_dot_v: f32 = abs(dot(n, - in_dir));
+    let f0_sqrt: f32 = (1.0f - material.ior) / (1.0f + material.ior);
+    let f0: vec3<f32> = mix(vec3<f32>(f0_sqrt * f0_sqrt), material.albedo, material.metallic);
+    // Precaluclate reflected vector
+    let rv: vec3<f32> = reflect(- in_dir, n);
+    // let one_over_4_schlick_beckmann_n_dot_v: f32 = oneOverSchlickBeckmann(alpha, n_dot_v) * 4.0f;
+    // Precaluclate diffuse component
+    let lambert: vec3<f32> = material.albedo * INV_PI;
+    // The reflection returns F * G1_d, G1_d its masking toward reflect(in_dir, h_d) at a visible normal h_d as
+    // sampleBSDF draws for its lobe choice, the diffuse the rest
+    // => diffuse = (1 - F * G1_d) * (1 - metallic) * (1 - transmission)
+    let alpha_d: f32 = material.roughness * material.roughness;
+    let random_h_d_1: Random = pcg(random_state);
+    let random_h_d_2: Random = pcg(random_h_d_1.state);
+    let n_i_d: vec3<f32> = n * sign(dot(n, - in_dir));
+    let h_d: vec3<f32> = tangentToWorld(sampleGGXVNDF(worldToTangent(- in_dir, n_i_d).xzy, alpha_d,
+        random_h_d_1.value, random_h_d_2.value).xzy, n_i_d);
+    let G1_d: f32 = G1(alpha_d, max(dot(n_i_d, reflect(in_dir, h_d)), 0.0f));
+    let diffuse: f32 = (1.0f - fresnel(vec3<f32>(f0_sqrt * f0_sqrt), abs(dot(- in_dir, h_d))).x * G1_d)
+        * (1.0f - material.metallic) * (1.0f - material.transmission);
 
-    let h: vec3<f32> = normalize(l - mv);
-    let v_dot_h: f32 = abs(dot(mv, h));
+    let n_dot_l: f32 = abs(dot(n, out_dir));
+    let h: vec3<f32> = normalize(out_dir - in_dir);
+    let v_dot_h: f32 = abs(dot(in_dir, h));
     let n_dot_h: f32 = abs(dot(n, h));
 
-    let rh: vec3<f32> = normalize(l + pre.reflected_view);
+    let rh: vec3<f32> = normalize(out_dir + rv);
     let n_dot_rh: f32 = max(dot(n, rh), 0.0f);
 
-    let reflect: vec3<f32> = fresnel(pre.f0, v_dot_h);
+    let reflect_component: vec3<f32> = fresnel(f0, v_dot_h);
+    let diffuse_component: vec3<f32> = diffuse * lambert;
 
-    let cook_torrance_numerator: vec2<f32> = trowbridgeReitz(pre.alpha, vec2<f32>(n_dot_h, n_dot_rh));
-    let cook_torrance_denominator: f32 = max(pre.one_over_4_schlick_beckmann_n_dot_v * oneOverSchlickBeckmann(pre.alpha, n_dot_l), BIAS);
+    let cook_torrance_numerator: vec2<f32> = trowbridgeReitz(alpha, vec2<f32>(n_dot_h, n_dot_rh));
+    let cook_torrance_denominator: f32 = max(4.0f * oneOverSchlickBeckmann(alpha, n_dot_v) * oneOverSchlickBeckmann(alpha, n_dot_l), BIAS);
     let cook_torrance: vec2<f32> = cook_torrance_numerator / cook_torrance_denominator;
 
-    let radiance: vec3<f32> = pre.diffuse_component + reflect * cook_torrance.x + transmission * cook_torrance.y;
+    // Check for total internal reflection
+    let sign_dir: f32 = sign(dot(- in_dir, n));
+    let eta: f32 = mix(1.0f / material.ior, material.ior, max(sign_dir, 0.0f));
+    let cos_theta_i: f32 = abs(dot(- in_dir, n));
+    let sin_theta_i_sq: f32 = 1.0f - cos_theta_i * cos_theta_i;
+    let sin_theta_t_sq: f32 = (eta * eta) * sin_theta_i_sq;
+    
+    // Total internal reflection occurs when sin²θt > 1
+    let is_total_internal_reflection: bool = sin_theta_t_sq > 1.0f;
+    let transmission_factor: f32 = select(material.transmission, 0.0f, is_total_internal_reflection);
+
+    let radiance: vec3<f32> = diffuse_component + reflect_component * cook_torrance.x + transmission_factor * cook_torrance.y;
     // Outgoing light to camera
-    return radiance * n_dot_l * brightness;
+    return radiance * n_dot_l;
+}
+
+struct SampleBSDF {
+    unit_direction: vec3<f32>,
+    throughput: vec3<f32>,
+    random_state: u32,
+    normal: vec3<f32>
+}
+// SampleBSDF takes in incoming direction, surface normal, material and random state and returns an outgoing direction with throughput according to the BSDF for global illumination
+fn sampleBSDF(in_dir: vec3<f32>, n: vec3<f32>, material: Material, random_init: u32, sign_dir: f32) -> SampleBSDF {
+    var random_state: u32 = random_init;
+    // Basic dot products
+    let v: vec3<f32> = - in_dir;
+    let n_dot_v: f32 = dot(n, v);
+    var n_i: vec3<f32> = n * sign(n_dot_v);
+    let n_i_dot_v: f32 = abs(n_dot_v);
+    // Material constants
+    let alpha: f32 = material.roughness * material.roughness; // Don't match BSDF alpha clamping
+    let f0_sqrt: f32 = (1.0f - material.ior) / (1.0f + material.ior);
+    let f0: vec3<f32> = mix(vec3<f32>(f0_sqrt * f0_sqrt), material.albedo, material.metallic);
+    // Generate random values for sampling
+    // Sample using GGX importance sampling for potential refractive or reflective case
+    var ggx_n: vec3<f32> = n_i;
+    // if (alpha > BIAS) {
+        let random_h_1: Random = pcg(random_state);
+        let random_h_2: Random = pcg(random_h_1.state);
+        random_state = random_h_2.state;
+        let v_tangent: vec3<f32> = worldToTangent(v, n_i);
+        ggx_n = sampleGGXVNDF(v_tangent.xzy, alpha, random_h_1.value, random_h_2.value).xzy;
+        // Transform half vector back to world space
+        ggx_n = tangentToWorld(ggx_n, n_i);
+    // }
+    // Calculate shared half vector dot products
+    let v_dot_h: f32 = dot(ggx_n, v);
+    let n_dot_h: f32 = dot(n_i, ggx_n);
+    
+    let F: vec3<f32> = fresnel(f0, abs(v_dot_h));
+    let F_greyscale: f32 = rgb_to_greyscale(F);
+    // Lobe weights for importance sampling
+    let reflect_component: f32 = max(F_greyscale, 0.0f);
+    let refract_component: f32 = max((1.0f - F_greyscale) * material.transmission, 0.0f);
+    let diffuse_component: f32 = max((1.0f - F_greyscale) * (1.0f - material.metallic) * (1.0f - material.transmission), 0.0f);
+
+    // Calculate sampling probabilities
+    let total_component: f32 = reflect_component + diffuse_component + refract_component;
+    let total_component_inv: f32 = 1.0f / max(total_component, BIAS);
+    let p_diffuse: f32 = diffuse_component * total_component_inv;
+    let p_reflect: f32 = reflect_component * total_component_inv;
+    let p_refract: f32 = refract_component * total_component_inv;
+
+    var sample: SampleBSDF = SampleBSDF(vec3<f32>(1.0f), vec3<f32>(1.0f), 0u, n_i);
+    let random_p: Random = pcg(random_state);
+    random_state = random_p.state;
+    // Diffuse case
+    if (random_p.value < p_diffuse) {
+        let random_d_1: Random = pcg(random_state);
+        let random_d_2: Random = pcg(random_d_1.state);
+        sample.random_state = random_d_2.state;
+        // Sample cosine weighted hemisphere
+        let cosine_hemisphere: vec3<f32> = sampleCosWeightedHemisphere(random_d_1.value, random_d_2.value);
+        sample.unit_direction = tangentToWorld(cosine_hemisphere, n_i);
+
+        let n_dot_l: f32 = dot(n_i, sample.unit_direction);
+
+        // BSDF = albedo / PI
+        // => BSDF * n_dot_v = albedo * n_dot_l / PI
+
+        // PDF_COSINE_HEMISPHERE = cosine_hemisphere.y / PI
+        // => PDF = cosine_hemisphere.y / PI * p_diffuse
+
+        // throughput = BSDF * n_dot_l / PDF
+        //            = albedo * n_dot_l / PI / cosine_hemisphere.y * PI / p_diffuse
+        //            = albedo * n_dot_l / cosine_hemisphere.y / p_diffuse
+
+        // Since cosine_hemisphere.y is n_dot_l over the unit hemisphere, we can simplify the throughput to:
+        // The reflection returns F * G1_r, G1_r its masking toward reflect(in_dir, ggx_n), the diffuse the rest
+        let G1_r: f32 = G1(alpha, max(dot(n_i, reflect(in_dir, ggx_n)), 0.0f));
+        // => throughput = albedo * (1 - metallic) * (1 - transmission) * (1 - F * G1_r) / p_diffuse
+        sample.throughput = material.albedo * (1.0f - material.metallic) * (1.0f - material.transmission)
+            * (1.0f - fresnel(vec3<f32>(f0_sqrt * f0_sqrt), abs(v_dot_h)).x * G1_r) / p_diffuse;
+        return sample;
+    }
+    // Refractive case
+    else if (random_p.value < p_diffuse + p_refract) {
+        let is_entering: bool = dot(n, v) < 0.0f;
+        // Incident side is air, outgoing side is material (entering)
+        var eta_i: f32 = select(1.0f, material.ior, is_entering);
+        // Incident side is material, outgoing side is air (exiting)
+        var eta_o: f32 = select(material.ior, 1.0f, is_entering);
+        // Try refraction through the properly oriented half vector
+        let eta: f32 = eta_i / eta_o;
+        let refracted: vec3<f32> = normalize(refract(in_dir, ggx_n, eta));
+        // Check if total internal reflection occurred, if yes proceed to reflective case.
+        if (length(refracted) > BIAS) {
+            sample.unit_direction = refracted;
+            let l: vec3<f32> = sample.unit_direction;
+            let m_n_i_dot_l: f32 = - dot(n_i, l);
+            let l_dot_h: f32 = dot(l, ggx_n);
+            // Microfacet term
+            // let GT: f32 = smith(alpha, n_i_dot_v, m_n_i_dot_l);
+            let G1_l: f32 = G1(alpha, max(m_n_i_dot_l, 0.0f));
+            // JACOBIAN = eta_o^2 * l_dot_h / (eta_i * v_dot_h + eta_o * l_dot_h)^2
+
+            // BSDF = v_dot_h / n_dot_v / n_dot_l * D * G * (1 - F) * JACOBIAN
+            // => BSDF * n_dot_l = v_dot_h / n_dot_v * D * G * (1 - F) * JACOBIAN
+
+            // PDF_VNDF = G1_v * v_dot_h * D / n_dot_v
+            // PDF_REFRACT = PDF_VNDF * JACOBIAN
+            //             = G1_v * v_dot_h * D / n_dot_v * JACOBIAN
+
+            // PDF = PDF_REFRACT * p_refract
+            //     = G1_v * v_dot_h * D / n_dot_v * JACOBIAN * p_refract
+
+            // throughput = BSDF * n_dot_l / PDF
+            //            = v_dot_h / n_dot_v * D * G * (1 - F) * JACOBIAN / G1_v / v_dot_h / D * n_dot_v / JACOBIAN / p_refract
+            //            = G * (1 - F) / G1_v / p_refract
+
+            // G = G1_v * G1_l
+            // => throughput = G1_l * (1 - F) / p_refract
+            sample.throughput = vec3<f32>(G1_l * (1.0f - F_greyscale)) / p_refract;
+            sample.random_state = random_state;
+            sample.normal = - n_i;
+            // return sample;
+        } else {
+            // Otherwise assume reflective case.
+            sample.unit_direction = normalize(reflect(in_dir, ggx_n));
+            let l: vec3<f32> = sample.unit_direction;
+            let n_i_dot_l: f32 = dot(n_i, l);
+            let G1_l: f32 = G1(alpha, max(n_i_dot_l, 0.0f));
+            sample.throughput = G1_l * F / p_reflect;
+            sample.random_state = random_state;
+        }
+    } else {
+        // Otherwise assume reflective case.
+        sample.unit_direction = normalize(reflect(in_dir, ggx_n));
+        let l: vec3<f32> = sample.unit_direction;
+        let n_i_dot_l: f32 = dot(n_i, l);
+        // Torrance-Sparrow
+        // let G: f32 = smith(alpha, max(n_i_dot_v, 0.0f), max(n_i_dot_l, 0.0f));
+        let G1_l: f32 = G1(alpha, max(n_i_dot_l, 0.0f));
+        // BSDF = D * G * F / (4 * n_dot_v * n_dot_l)
+        // => BSDF * n_dot_l = D * G * F / (4 * n_dot_v)
+
+        // PDF_VNDF = G1_v * v_dot_h * D / n_dot_v
+        // JACOBIAN = 1 / (4 * v_dot_h)
+        // PDF_REFLECT = PDF_VNDF * JACOBIAN
+        // => PDF_REFLECT = G1_v * D / (4 * n_dot_v)
+
+        // PDF = PDF_REFLECT * p_reflect
+        // => PDF = G1_v * D / (4 * v_dot_n) * p_reflect
+
+        // throughput = BSDF * n_dot_l / PDF
+        //            = D * G * F / (4 * n_dot_v) / G1_v / D * (4 * n_dot_v) / p_reflect
+        //            = G * F / G1_v / p_reflect
+
+        // G = G1_v * G1_l
+        // => throughput = G1_l * F / p_reflect
+        sample.throughput = G1_l * F / p_reflect;
+        sample.random_state = random_state;
+    }
+    
+    if (false) {
+        let l: vec3<f32> = sample.unit_direction;
+        let m_n_i_dot_l: f32 = - dot(n_i, l);
+        let l_dot_h: f32 = dot(l, ggx_n);
+        // Microfacet term
+        // let GT: f32 = smith(alpha, n_i_dot_v, m_n_i_dot_l);
+        let G1_l: f32 = G1(alpha, abs(m_n_i_dot_l));
+        sample.throughput = vec3<f32>(G1_l * (1.0f - F_greyscale)) * total_component;
+    }
+    return sample;  
 }
 
 struct SamplePreCalc {
@@ -696,11 +953,11 @@ struct SampledColor {
     random_state: u32
 }
 
-fn reservoirSample(material: Material, camera_ray: Ray, init_random_state: u32, smooth_n: vec3<f32>, geometry_offset: f32, pre: SamplePreCalc) -> SampledColor {
+fn reservoirSample(material: Material, camera_ray: Ray, init_random_state: u32, smooth_n: vec3<f32>, geometry_offset: f32, random_sphere: vec3<f32>) -> SampledColor {
     let m: u32 = uniforms_uint.point_light_count + 1u;
     // If no lights, return emissive color
     if (m <= 1u) {
-        return SampledColor(material.emissive, init_random_state);
+        return SampledColor(vec3<f32>(0.0f), init_random_state);
     }
 
     var w_sum: f32 = 0.0f;
@@ -708,25 +965,30 @@ fn reservoirSample(material: Material, camera_ray: Ray, init_random_state: u32, 
     var reservoir_dir: vec3<f32>;
     var random_state: u32 = init_random_state;
     // Minimum alpha for better looking smooth metals and caustics
-    let alpha: f32 = max(pre.alpha, 0.05f);
+    // let alpha: f32 = max(pre.alpha, 0.05f);
     // Precaluclate reflected vector
-    let rv: vec3<f32> = reflect(- camera_ray.unit_direction, smooth_n);
-    let one_over_4_schlick_beckmann_n_dot_v: f32 = oneOverSchlickBeckmann(alpha, pre.n_dot_v) * 4.0f;
+    // let rv: vec3<f32> = reflect(- camera_ray.unit_direction, smooth_n);
+    // let one_over_4_schlick_beckmann_n_dot_v: f32 = oneOverSchlickBeckmann(alpha, pre.n_dot_v) * 4.0f;
     // Precaluclate diffuse component
-    let lambert: vec3<f32> = material.albedo * INV_PI;
-    let diffuse: f32 = (1.0f - material.metallic) * (1.0f - material.transmission);
-    let diffuse_component: vec3<f32> = diffuse * lambert;
-    // Precalculated values for forwardTrace
-    let pre_calc: ForwardPreCalc = ForwardPreCalc(rv, one_over_4_schlick_beckmann_n_dot_v, pre.f0, alpha, diffuse_component);
+    // let lambert: vec3<f32> = material.albedo * INV_PI;
+    // let diffuse: f32 = (1.0f - material.metallic) * (1.0f - material.transmission);
+    // let diffuse_component: vec3<f32> = diffuse * lambert;
+    // Precalculated values for sampleBRDF
+    // let pre_calc: ForwardPreCalc = ForwardPreCalc(rv, one_over_4_schlick_beckmann_n_dot_v, pre.f0, alpha, diffuse_component);
     // Iterate over point lights
     for (var i: u32 = 0u; i < uniforms_uint.point_light_count; i++) {
         // Read light from storage buffer
         let light: Light = lights[i + 1u];
         // Yeild random sphere and update state
-        let light_position = light.position + pre.random_sphere * light.variance;
+        let light_position = light.position + random_sphere * light.variance;
         // Alter light source position according to variation.
         let dir: vec3<f32> = light_position - camera_ray.origin;
-        let color_for_light: vec3<f32> = forwardTrace(material.transmission, dir, light.color, light.intensity, smooth_n, camera_ray.unit_direction, pre_calc);
+        let len: f32 = length(dir);
+        let len_p1: f32 = 1.0f + len;
+        // Apply inverse square law
+        let brightness: vec3<f32> = light.color * light.intensity / (len_p1 * len_p1);
+        let l: vec3<f32> = dir / len;
+        let color_for_light: vec3<f32> = BSDF(camera_ray.unit_direction, l, smooth_n, material, ~random_state) * brightness;
         let w_i: f32 = rgb_to_greyscale(color_for_light);
         w_sum += w_i;
         // Yeild random value between 0 and 1 and update state
@@ -739,22 +1001,20 @@ fn reservoirSample(material: Material, camera_ray: Ray, init_random_state: u32, 
     }
 
     let unit_light_dir: vec3<f32> = normalize(reservoir_dir);
-    // Apply emissive texture and ambient light
-    let base_luminance: vec3<f32> = material.emissive;
     // Compute quick exit criterion to potentially skip expensive shadow test
     let show_shadow: bool = w_sum == 0.0f || dot(smooth_n, unit_light_dir) < 0.0f;
     // Test if in shadow
     if (show_shadow) {
-        return SampledColor(base_luminance, random_state);
+        return SampledColor(vec3<f32>(0.0f), random_state);
     }
     // Apply geometry offset
     let offset_target: vec3<f32> = camera_ray.origin + geometry_offset * smooth_n;
     let light_ray: Ray = Ray(offset_target, unit_light_dir);
     
     if (shadowTraverseInstanceBVH(light_ray, length(reservoir_dir))) {
-        return SampledColor(base_luminance, random_state);
+        return SampledColor(vec3<f32>(0.0f), random_state);
     } else {
-        return SampledColor(reservoir_color * w_sum + base_luminance, random_state);
+        return SampledColor(reservoir_color * w_sum, random_state);
     }
 }
 
@@ -878,19 +1138,33 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, init_random_s
             material.metallic = textureSample(metallic_texture_id, barycentric).x * INV_255;
         }
 
-
+        /*
         let alpha: f32 = material.roughness * material.roughness;
         let n_dot_v: f32 = abs(dot(smooth_n, - ray.unit_direction));
 
         let f0_sqrt: f32 = (1.0f - material.ior) / (1.0f + material.ior);
         let f0: vec3<f32> = mix(vec3<f32>(f0_sqrt * f0_sqrt), material.albedo, material.metallic);
-
+        */
         // Determine local color considering PBR attributes and lighting
-        let local_sampled: SampledColor = reservoirSample(material, ray, random_state, smooth_n, geometry_offset, SamplePreCalc(f0, alpha, light_offset_dir, n_dot_v));
+        let local_sampled: SampledColor = reservoirSample(material, ray, random_state, smooth_n, geometry_offset, light_offset_dir);
         random_state = local_sampled.random_state;
         // Calculate primary light sources for this pass if ray hits non translucent object
         final_color += local_sampled.color * importancy_factor;
+        // Add emissive color to final color
+        final_color += material.emissive * importancy_factor;
 
+        // If ray reflects from inside or onto an transparent object,
+        // the surface faces in the opposite direction as usual
+        let sign_dir: f32 = sign(dot(ray.unit_direction, smooth_n));
+        smooth_n *= - sign_dir;
+
+        let bsdf_sampled: SampleBSDF = sampleBSDF(ray.unit_direction, smooth_n, material, random_state, sign_dir);
+        random_state = bsdf_sampled.random_state;
+        ray.unit_direction = bsdf_sampled.unit_direction;
+        importancy_factor *= bsdf_sampled.throughput;
+        smooth_n = bsdf_sampled.normal;
+
+        /*
         // If ray reflects from inside or onto an transparent object,
         // the surface faces in the opposite direction as usual
         let sign_dir: f32 = sign(dot(ray.unit_direction, smooth_n));
@@ -931,6 +1205,7 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, init_random_s
             }
             importancy_factor *= material.albedo;
         }
+        */
         // Test for early termination, avoiding last bounce
         i = i + 1u;
         let survival_probability: f32 = rgb_to_greyscale(importancy_factor);
