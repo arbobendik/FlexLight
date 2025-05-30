@@ -658,9 +658,22 @@ fn sampleGGX(alpha: f32, random1: f32, random2: f32) -> vec3<f32> {
 
 // Transform vector from tangent space to world space
 fn tangentToWorld(v: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
-    let up: vec3<f32> = select(vec3<f32>(0.0f, 0.0f, 1.0f), vec3<f32>(1.0f, 0.0f, 0.0f), abs(n.y) < 0.9f);
-    let tangent: vec3<f32> = normalize(cross(up, n));
-    let bitangent: vec3<f32> = cross(n, tangent);
+    // Rotationally-invariant tangent frame construction (Frisvad method)
+    // Only depends on the normal, not absolute world orientation
+    var tangent: vec3<f32>;
+    var bitangent: vec3<f32>;
+    
+    if (n.z < -1.0f + BIAS) {
+        // Handle singularity when normal points down
+        tangent = vec3<f32>(0.0f, -1.0f, 0.0f);
+        bitangent = vec3<f32>(-1.0f, 0.0f, 0.0f);
+    } else {
+        let a: f32 = 1.0f / (1.0f + n.z);
+        let b: f32 = -n.x * n.y * a;
+        tangent = vec3<f32>(1.0f - n.x * n.x * a, b, -n.x);
+        bitangent = vec3<f32>(b, 1.0f - n.y * n.y * a, -n.y);
+    }
+    
     return v.x * tangent + v.y * bitangent + v.z * n;
 }
 
