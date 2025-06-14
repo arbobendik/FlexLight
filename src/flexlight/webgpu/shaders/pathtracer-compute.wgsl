@@ -1199,9 +1199,6 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, init_random_s
         // If the ray is inside a medium, apply Beer's law for absorption.
         if (is_inside) {
             // The amount of light transmitted is T = exp(-sigma_a * d).
-            // We can derive the absorption coefficient sigma_a from the albedo.
-            // albedo = exp(-sigma_a * 1) => sigma_a = -log(albedo).
-            // This assumes albedo is the color for a 1-unit thickness.
             let absorption_coefficient: vec3<f32> = -log(max(material.albedo, vec3<f32>(BIAS)));
             let transmittance: vec3<f32> = exp(-absorption_coefficient * hit.distance);
             importancy_factor *= transmittance;
