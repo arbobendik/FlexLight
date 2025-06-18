@@ -635,9 +635,13 @@ fn trowbridgeReitz(alpha: f32, n_dot_h: f32) -> f32 {
     return numerator / max(PI * denom * denom, BIAS);
 }
 
-fn oneOverSchlickBeckmann(alpha: f32, n_dot_x: f32) -> f32 {
+fn schlickBeckmann(k: f32, n_dot_x: f32) -> f32 {
+    return n_dot_x / max(n_dot_x * (1.0f - k) + k, BIAS);
+}
+
+fn smith(alpha: f32, n_dot_v: f32, n_dot_l: f32) -> f32 {
     let k: f32 = alpha * 0.5f;
-    return max(n_dot_x * (1.0f - k) + k, BIAS);
+    return schlickBeckmann(k, n_dot_v) * schlickBeckmann(k, n_dot_l);
 }
 
 fn fresnel(f0: vec3<f32>, cos_theta: f32) -> vec3<f32> {
@@ -646,7 +650,7 @@ fn fresnel(f0: vec3<f32>, cos_theta: f32) -> vec3<f32> {
 }
 
 // Helper function for GGX importance sampling
-fn sampleGGX(alpha: f32, random1: f32, random2: f32) -> vec3<f32> {
+fn sampleTrowbridgeReitz(alpha: f32, random1: f32, random2: f32) -> vec3<f32> {
     let theta: f32 = atan(alpha * sqrt(random1) / sqrt(1.0f - random1));
     let phi: f32 = 2.0f * PI * random2;
     let sin_theta: f32 = sin(theta);
@@ -656,6 +660,17 @@ fn sampleGGX(alpha: f32, random1: f32, random2: f32) -> vec3<f32> {
         cos(theta)
     );
 }
+
+
+fn sampleCosWeightedHemisphere(random1: f32, random2: f32) -> vec3<f32> {
+    let r = sqrt(random1);
+    let theta = 2.0 * PI * random2;
+    let x = r * cos(theta); // cos(theta) is the cosine of the angle between the normal and the sampled direction
+    let z = r * sin(theta);
+    let y = sqrt(max(0.0f, 1.0f - x * x - z * z));
+    return vec3<f32>(x, y, z);
+}
+
 
 fn throughputGGX(v_dot_h: f32, n_dot_v: f32, n_dot_l: f32, n_dot_h: f32, alpha: f32) -> f32 {
     let k: f32 = alpha * 0.5;
@@ -686,6 +701,7 @@ struct ForwardPreCalc {
 }
 
 // BSDF takes in incoming and outgoing directions and surface properties returning throughput for direct lighting
+// Only consider lighting on the surface of the object, not the inside. Assume direct light is always outside the object as shadowing also makes that assumption.
 fn G1(alpha: f32, n_dot_x: f32) -> f32 {
     let k: f32 = alpha * 0.5f;
     return n_dot_x / max(n_dot_x * (1.0f - k) + k, BIAS);
@@ -710,14 +726,6 @@ fn sampleGGXVNDF(Ve: vec3<f32>, alpha: f32, U1: f32, U2: f32) -> vec3<f32> {
     // Section 3.4: transforming the normal back to the ellipsoid configuration.
     return normalize(vec3<f32>(alpha * Nh.x, alpha * Nh.y, max(0.0, Nh.z)));
 }
-fn sampleCosWeightedHemisphere(random_1: f32, random_2: f32) -> vec3<f32> {
-    let r = sqrt(random_1);
-    let theta: f32 = 2.0f * PI * random_2;
-    let x = r * cos(theta); // cos(theta) is the cosine of the angle between the normal and the sampled direction
-    let z = r * sin(theta);
-    let y = sqrt(max(0.0f, 1.0f - x * x - z * z));
-    return vec3<f32>(x, y, z);
-}
 fn worldToTangent(v: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     var a: vec3<f32> = vec3<f32>(0.0, 1.0, 0.0);
     if (abs(dot(n, a)) > 1.0f - BIAS) {
@@ -728,65 +736,90 @@ fn worldToTangent(v: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(dot(v, tangent), dot(v, n), dot(v, bitangent));
 }
 fn BSDF(in_dir: vec3<f32>, out_dir: vec3<f32>, n: vec3<f32>, material: Material, random_state: u32) -> vec3<f32> {
-    // Minimum alpha for better looking smooth metals and caustics
+
+
+
+    let v = - in_dir;
+    let n_dot_v: f32 = dot(n, v);
+    let n_dot_l: f32 = dot(n, out_dir);
+    // Calculate material constants needed for BRDF and BTDF
     let alpha: f32 = max(material.roughness * material.roughness, 0.04f);
-    let n_dot_v: f32 = abs(dot(n, - in_dir));
+    // Minimum alpha for better looking smooth metals and caustics
     let f0_sqrt: f32 = (1.0f - material.ior) / (1.0f + material.ior);
     let f0: vec3<f32> = mix(vec3<f32>(f0_sqrt * f0_sqrt), material.albedo, material.metallic);
-    // Precaluclate diffuse component
-    // let oren_nayar: vec3<f32> = OrenNayar(out_dir, in_dir, n, material);
-    let lambert: vec3<f32> = material.albedo * INV_PI;
-    // The reflection returns F * G1_d, G1_d its masking toward reflect(in_dir, h_d) at a visible normal h_d as
-    // sampleBSDF draws for its lobe choice, the diffuse the rest
-    // => diffuse = (1 - F * G1_d) * (1 - metallic) * (1 - transmission)
-    let alpha_d: f32 = material.roughness * material.roughness;
-    let random_h_d_1: Random = pcg(random_state);
-    let random_h_d_2: Random = pcg(random_h_d_1.state);
-    let n_i_d: vec3<f32> = n * sign(dot(n, - in_dir));
-    let h_d: vec3<f32> = tangentToWorld(sampleGGXVNDF(worldToTangent(- in_dir, n_i_d).xzy, alpha_d,
-        random_h_d_1.value, random_h_d_2.value).xzy, n_i_d);
-    let G1_d: f32 = G1(alpha_d, max(dot(n_i_d, reflect(in_dir, h_d)), 0.0f));
-    let diffuse: f32 = (1.0f - fresnel(vec3<f32>(f0_sqrt * f0_sqrt), abs(dot(- in_dir, h_d))).x * G1_d)
-        * (1.0f - material.metallic) * (1.0f - material.transmission);
+    // Test if v and l are on the same side of the surface
+    if (n_dot_v * n_dot_l > 0.0f) {
+        // If v and l are on the same side of the surface do Torrance-Sparrow BRDF
+        // Positive definite dot products
+        let pd_n_dot_v: f32 = max(n_dot_v, 0.0f);
+        let pd_n_dot_l: f32 = max(n_dot_l, 0.0f);
+        // Precaluclate dot products and half vectors
+        let h_r: vec3<f32> = normalize(out_dir + v);
+        let v_dot_h: f32 = max(dot(v, h_r), 0.0f);
+        let n_dot_h: f32 = max(dot(n, h_r), 0.0f);
+        // let oren_nayar: vec3<f32> = OrenNayar(out_dir, in_dir, n, material);
+        // The reflection returns F * G1_d, G1_d its masking toward reflect(in_dir, h_d) at a visible normal h_d as
+        // sampleBSDF draws for its lobe choice, the diffuse the rest
+        // => diffuse_factor = (1 - F * G1_d) * (1 - metallic) * (1 - transmission)
+        let alpha_d: f32 = material.roughness * material.roughness;
+        let random_h_d_1: Random = pcg(random_state);
+        let random_h_d_2: Random = pcg(random_h_d_1.state);
+        let n_i_d: vec3<f32> = n * sign(dot(n, - in_dir));
+        let h_d: vec3<f32> = tangentToWorld(sampleGGXVNDF(worldToTangent(- in_dir, n_i_d).xzy, alpha_d,
+            random_h_d_1.value, random_h_d_2.value).xzy, n_i_d);
+        let G1_d: f32 = G1(alpha_d, max(dot(n_i_d, reflect(in_dir, h_d)), 0.0f));
+        let diffuse_factor: f32 = (1.0f - fresnel(vec3<f32>(f0_sqrt * f0_sqrt), abs(dot(- in_dir, h_d))).x * G1_d)
+            * (1.0f - material.metallic) * (1.0f - material.transmission);
+        // Lambertian diffuse
+        let lambert: vec3<f32> = material.albedo * INV_PI;
+        // Torrance-Sparrow
+        let F: vec3<f32> = fresnel(f0, v_dot_h);
+        let D: f32 = trowbridgeReitz(alpha, n_dot_h);
+        let G: f32 = smith(alpha, pd_n_dot_v, pd_n_dot_l);
 
-    let n_dot_l: f32 = abs(dot(n, out_dir));
-    let h: vec3<f32> = normalize(out_dir - in_dir);
-    let v_dot_h: f32 = abs(dot(in_dir, h));
-    let n_dot_h: f32 = abs(dot(n, h));
+        let torrance_sparrow: vec3<f32> = D * F * G / max(4.0f * pd_n_dot_v * pd_n_dot_l, BIAS);
 
-    let reflect_factor: vec3<f32> = fresnel(f0, v_dot_h);
-    let diffuse_component: vec3<f32> = diffuse * lambert;
-
-    let cook_torrance_numerator: f32 = trowbridgeReitz(alpha, n_dot_h);
-    let cook_torrance_denominator: f32 = max(4.0f * oneOverSchlickBeckmann(alpha, n_dot_v) * oneOverSchlickBeckmann(alpha, n_dot_l), BIAS);
-    let cook_torrance: f32 = cook_torrance_numerator / cook_torrance_denominator;
-
-    var radiance: vec3<f32> = diffuse_component + reflect_factor * cook_torrance;
-
-    // Only calculate transmission contribution if material has transmission
-    if (material.transmission > BIAS) {
-        // Caluclate reflected vector for transmission
-        let rv: vec3<f32> = reflect(- in_dir, n);
-        let rh: vec3<f32> = normalize(out_dir + rv);
-        let n_dot_rh: f32 = max(dot(n, rh), 0.0f);
-        // Calculate transmission factor
-        let refractive_cook_torrance: f32 = trowbridgeReitz(alpha, n_dot_rh) / cook_torrance_denominator;
-        // Check for total internal reflection
-        /*
-        let n_dot_in_dir: f32 = dot(- in_dir, n);
-        let sign_dir: f32 = sign(n_dot_in_dir);
-        let eta: f32 = mix(1.0f / material.ior, material.ior, max(sign(n_dot_in_dir), 0.0f));
-        let cos_theta_i: f32 = abs(n_dot_in_dir);
-        let sin_theta_i_sq: f32 = 1.0f - cos_theta_i * cos_theta_i;
-        let sin_theta_t_sq: f32 = (eta * eta) * sin_theta_i_sq;
-        
-        // Total internal reflection occurs when sin_theta_t > 1
-        let is_total_internal_reflection: bool = sin_theta_t_sq > 1.0f;
-        */
-        radiance += material.transmission * refractive_cook_torrance;//select(refractive_cook_torrance, 0.0f, is_total_internal_reflection);
+        let radiance: vec3<f32> = diffuse_factor * lambert + torrance_sparrow;
+        return radiance * n_dot_l;
+    } else {
+        // If v and l are on different sides of the surface do refractive term do BTDF
+        var eta_i: f32;
+        var eta_o: f32;
+        if (n_dot_v > 0.0f) {
+            // Incident side is air, outgoing side is material (entering)
+            eta_i = 1.0f;
+            eta_o = material.ior;
+        } else {
+            // Incident side is material, outgoing side is air (exiting)
+            eta_i = material.ior;
+            eta_o = 1.0f;
+        }
+        // Refractive half-vector (eq. 16)
+        let ht_unorm = - (eta_i * v + eta_o * out_dir);
+        let ht = normalize(ht_unorm);
+        // Precalculate dot products
+        let v_dot_ht = dot(v, ht);
+        let l_dot_ht = dot(out_dir, ht);
+        let n_dot_ht = abs(dot(n, ht));
+        // Microfacet terms
+        let DT: f32 = trowbridgeReitz(alpha, abs(n_dot_ht));
+        let GT: f32 = smith(alpha, abs(n_dot_v), abs(n_dot_l));
+        let FT: vec3<f32> = fresnel(f0, abs(v_dot_ht));
+        // Geometry term numerator and denominator
+        let numerator_geom = abs(v_dot_ht) * abs(l_dot_ht);
+        let denominator_geom: f32 = abs(n_dot_v) * abs(n_dot_l);
+        // Refractive term denominator
+        let denom_f = eta_i * v_dot_ht + eta_o * l_dot_ht;
+        let denom_f_sq = denom_f * denom_f;
+        // Check if refraction is possible
+        if (abs(denom_f) > BIAS && denominator_geom > BIAS) {
+            // Term is uncolored by albedo, this is handled by Beer's law in lightTrace
+            let walter = (numerator_geom / denominator_geom) * (1.0f - rgb_to_greyscale(FT)) * DT * GT * (eta_o * eta_o / denom_f_sq);
+            return vec3<f32>(walter) * material.transmission * n_dot_l;
+        }
+        // If refraction is not possible, return black
+        return vec3<f32>(0.0f);
     }
-    // Outgoing light to camera
-    return radiance * n_dot_l;
 }
 
 struct SampleBSDF {
@@ -795,6 +828,7 @@ struct SampleBSDF {
     random_state: u32,
     normal: vec3<f32>
 }
+
 // SampleBSDF takes in incoming direction, surface normal, material and random state and returns an outgoing direction with throughput according to the BSDF for global illumination
 fn sampleBSDF(in_dir: vec3<f32>, n: vec3<f32>, material: Material, random_init: u32, sign_dir: f32, screen_space: vec2<f32>) -> SampleBSDF {
     var random_state: u32 = random_init;
@@ -1120,9 +1154,6 @@ fn reservoirSample(material: Material, camera_ray: Ray, init_random_state: u32, 
     // Apply geometry offset
     let offset_target: vec3<f32> = camera_ray.origin + geometry_offset * smooth_n;
     let light_ray: Ray = Ray(offset_target, unit_light_dir);
-
-    // reservoir_color = clamp(reservoir_color, vec3<f32>(0.0f), vec3<f32>(65535.0f));
-    // w_sum = clamp(w_sum, 0.0f, 65535.0f);
     
     if (shadowTraverseInstanceBVH(light_ray, length(reservoir_dir))) {
         return SampledColor(vec3<f32>(0.0f), random_state);
@@ -1280,6 +1311,7 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, init_random_s
         // If the scattered ray is on the opposite side of the surface, we have entered or exited the medium.
         if (dot(bsdf_sampled.normal, smooth_n) < 0.0) {
             is_inside = !is_inside;
+            smooth_n = - smooth_n;
         }
 
         ray.unit_direction = bsdf_sampled.unit_direction;
@@ -1398,7 +1430,7 @@ fn PBSDF(in_dir: vec3<f32>, out_dir: vec3<f32>, n: vec3<f32>, material: Material
 
         // Add diffuse PDF (cosine-weighted hemisphere sampling)
         if (n_dot_l > BIAS) {
-            let diffuse_pdf: f32 = n_dot_l * INV_PI; // cos(theta) / pi
+            let diffuse_pdf: f32 = 1.0f / (2.0f * PI); 
             total_pdf += diffuse_ratio * diffuse_pdf;
         }
 
@@ -1488,6 +1520,7 @@ fn compute(
         // Get count of shifted texture
         let shift_out_float_0: vec4<f32> = textureLoad(shift_out_float, screen_pos, 0, 0);
         let shift_out_float_1: vec4<f32> = textureLoad(shift_out_float, screen_pos, 1, 0);
+        /*
         let shift_out_uint_0: vec4<u32> = textureLoad(shift_out_uint, screen_pos, 0, 0);
         let shift_out_uint_2: vec4<u32> = textureLoad(shift_out_uint, screen_pos, 2, 0);
         // Extract 3d position value
@@ -1506,6 +1539,7 @@ fn compute(
         if (fine_count == 0u || !last_frame) {
             sampleFactor = 1u;
         }
+        */
     }
 
     // Init color accumulator and random state
