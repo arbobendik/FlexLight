@@ -4,6 +4,7 @@ import { Vector } from "../common/lib/math";
 import { Scene } from "../common/scene/scene";
 import { Texture } from "../common/scene/texture";
 import { EnvironmentMap } from "../flexlight";
+import { environmentTexels } from "../common/scene/environment-map";
 
 
 export class EnvironmentMapWebGPU {
@@ -57,14 +58,7 @@ export class EnvironmentMapWebGPU {
     }
 
     loadHDRImage(source: EnvironmentMap) {
-        const f16Array = new Float16Array(source.imageSize.x * source.imageSize.y * 4);
-    
-        for (let i = 0, j = 0; i < source.imageArray.length; i += 3, j += 4) {
-            f16Array[j] = source.imageArray[i]!;
-            f16Array[j + 1] = source.imageArray[i + 1]!;
-            f16Array[j + 2] = source.imageArray[i + 2]!;
-            f16Array[j + 3] = 1;
-        }
+        const f16Array = environmentTexels(source);
 
         // Helper functions for bilinear filtering
         const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
