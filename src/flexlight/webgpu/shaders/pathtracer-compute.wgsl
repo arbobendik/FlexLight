@@ -644,27 +644,32 @@ fn smith(alpha: f32, n_dot_v: f32, n_dot_l: f32) -> f32 {
     return schlickBeckmann(k, n_dot_v) * schlickBeckmann(k, n_dot_l);
 }
 
+/*
+fn smithAlt(alpha: f32, n_dot_v: f32, n_dot_l: f32) -> f32 {
+    let k: f32 = alpha * 0.5f;
+    return 1.0f / max((n_dot_v * (1.0f - k) + k) * (n_dot_l * (1.0f - k) + k), BIAS);
+}
+*/
+
 fn fresnel(f0: vec3<f32>, cos_theta: f32) -> vec3<f32> {
     // Use Schlick approximation
     return f0 + (1.0f - f0) * pow(1.0f - cos_theta, 5.0f);
 }
 
 // Helper function for GGX importance sampling
-fn sampleTrowbridgeReitz(alpha: f32, random1: f32, random2: f32) -> vec3<f32> {
-    let theta: f32 = atan(alpha * sqrt(random1) / sqrt(1.0f - random1));
-    let phi: f32 = 2.0f * PI * random2;
+// Corresponding PDF is: pdf = trowbridgeReitz(alpha, n_dot_h) * n_dot_h
+fn sampleTrowbridgeReitz(alpha: f32, random_1: f32, random_2: f32) -> vec3<f32> {
+    let theta: f32 = atan(alpha * sqrt(random_1) / sqrt(1.0f - random_1));
+    let phi: f32 = 2.0f * PI * random_2;
     let sin_theta: f32 = sin(theta);
-    return vec3<f32>(
-        sin_theta * cos(phi),
-        sin_theta * sin(phi),
-        cos(theta)
-    );
+    return vec3<f32>(sin_theta * cos(phi), sin_theta * sin(phi), cos(theta));
 }
 
 
-fn sampleCosWeightedHemisphere(random1: f32, random2: f32) -> vec3<f32> {
-    let r = sqrt(random1);
-    let theta = 2.0 * PI * random2;
+// Corresponding PDF is: pdf = cos(theta) / PI
+fn sampleCosWeightedHemisphere(random_1: f32, random_2: f32) -> vec3<f32> {
+    let r = sqrt(random_1);
+    let theta: f32 = 2.0f * PI * random_2;
     let x = r * cos(theta); // cos(theta) is the cosine of the angle between the normal and the sampled direction
     let z = r * sin(theta);
     let y = sqrt(max(0.0f, 1.0f - x * x - z * z));
@@ -672,6 +677,7 @@ fn sampleCosWeightedHemisphere(random1: f32, random2: f32) -> vec3<f32> {
 }
 
 
+/*
 fn throughputGGX(v_dot_h: f32, n_dot_v: f32, n_dot_l: f32, n_dot_h: f32, alpha: f32) -> f32 {
     let k: f32 = alpha * 0.5;
     let G1_v: f32 = n_dot_v / (n_dot_v * (1.0 - k) + k);
@@ -679,7 +685,7 @@ fn throughputGGX(v_dot_h: f32, n_dot_v: f32, n_dot_l: f32, n_dot_h: f32, alpha: 
     let G: f32 = G1_v * G1_l;
     return G * v_dot_h / max(n_dot_v * n_dot_h, BIAS);
 }
-
+*/
 
 fn tangentToWorld(v: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     var a: vec3<f32> = vec3<f32>(0.0, 1.0, 0.0);
@@ -754,6 +760,14 @@ fn BSDF(in_dir: vec3<f32>, out_dir: vec3<f32>, n: vec3<f32>, material: Material,
         let h_r: vec3<f32> = normalize(out_dir + v);
         let v_dot_h: f32 = max(dot(v, h_r), 0.0f);
         let n_dot_h: f32 = max(dot(n, h_r), 0.0f);
+        // Lambertian diffuse
+        let lambert: vec3<f32> = material.albedo * INV_PI;
+        // Torrance-Sparrow
+        let F: vec3<f32> = fresnel(f0, abs(v_dot_h));
+        let F_greyscale: f32 = rgb_to_greyscale(F);
+        let D: f32 = trowbridgeReitz(alpha, n_dot_h);
+        // let G = smithAlt(alpha, pd_n_dot_v, pd_n_dot_l);
+        let G: f32 = smith(alpha, pd_n_dot_v, pd_n_dot_l);
         // let oren_nayar: vec3<f32> = OrenNayar(out_dir, in_dir, n, material);
         // The reflection returns F * G1_d, G1_d its masking toward reflect(in_dir, h_d) at a visible normal h_d as
         // sampleBSDF draws for its lobe choice, the diffuse the rest
@@ -767,18 +781,10 @@ fn BSDF(in_dir: vec3<f32>, out_dir: vec3<f32>, n: vec3<f32>, material: Material,
         let G1_d: f32 = G1(alpha_d, max(dot(n_i_d, reflect(in_dir, h_d)), 0.0f));
         let diffuse_factor: f32 = (1.0f - fresnel(vec3<f32>(f0_sqrt * f0_sqrt), abs(dot(- in_dir, h_d))).x * G1_d)
             * (1.0f - material.metallic) * (1.0f - material.transmission);
-        // Lambertian diffuse
-        let lambert: vec3<f32> = material.albedo * INV_PI;
-        // Torrance-Sparrow
-        let F: vec3<f32> = fresnel(f0, v_dot_h);
-        let D: f32 = trowbridgeReitz(alpha, n_dot_h);
-        let G: f32 = smith(alpha, pd_n_dot_v, pd_n_dot_l);
-
         let torrance_sparrow: vec3<f32> = D * F * G / max(4.0f * pd_n_dot_v * pd_n_dot_l, BIAS);
-
         let radiance: vec3<f32> = diffuse_factor * lambert + torrance_sparrow;
         return radiance * n_dot_l;
-    } else if (material.transmission > 0.0f) {
+    } else if (n_dot_v * n_dot_l < BIAS && material.transmission > 0.0f) {
         // If v and l are on different sides of the surface do refractive term do BTDF
         var eta_i: f32;
         var eta_o: f32;
@@ -814,13 +820,11 @@ fn BSDF(in_dir: vec3<f32>, out_dir: vec3<f32>, n: vec3<f32>, material: Material,
             let walter = (numerator_geom / denominator_geom) * (1.0f - rgb_to_greyscale(FT)) * DT * GT * (eta_o * eta_o / denom_f_sq);
             return vec3<f32>(walter) * material.transmission * n_dot_l;
         }
-        
         // If refraction is not possible, return black
         return vec3<f32>(0.0f);
-    } else {
-        // Theoretically this should never happen, but just in case return black
-        return vec3<f32>(0.0f);
     }
+    // Theoretically this should never happen, but just in case return black
+    return vec3<f32>(0.0f);
 }
 
 struct SampleBSDF {
@@ -1291,18 +1295,12 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, init_random_s
             final_color += material.emissive * importancy_factor;
         }
 
-        // If ray reflects from inside or onto an transparent object,
-        // the surface faces in the opposite direction as usual
-        // let sign_dir: f32 = sign(dot(ray.unit_direction, smooth_n));
-        // smooth_n *= - sign_dir;
-
+        // NEE step
         let bsdf_sampled: SampleBSDF = sampleBSDF(ray.unit_direction, smooth_n, material, random_state, screen_space);
         random_state = bsdf_sampled.random_state;
 
-
         let n_dot_in_dir: f32 = dot(smooth_n, ray.unit_direction);
         let n_dot_out_dir: f32 = dot(smooth_n, bsdf_sampled.unit_direction);
-
         // If the scattered ray is on the opposite side of the surface, we have entered or exited the medium.
         if (n_dot_in_dir * n_dot_out_dir > 0.0) {
             is_inside = !is_inside;
