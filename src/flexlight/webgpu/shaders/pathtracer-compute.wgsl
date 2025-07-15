@@ -27,7 +27,7 @@ const UINT_MAX_M1: u32 = 4294967294u;
 const BIAS: f32 = 0.0000152587890625;
 const INV_PI: f32 = 0.3183098861837907;
 const INV_255: f32 = 0.00392156862745098;
-
+const INV_SQRT3: f32 = 0.5773502691896258;
 
 struct Transform {
     rotation: mat3x3<f32>,
@@ -684,6 +684,19 @@ fn trowbridgeReitz(alpha: f32, n_dot_h: f32) -> f32 {
     return numerator / max(PI * denom * denom, BIAS);
 }
 
+fn G1(alpha: f32, n_dot_x: f32) -> f32 {
+    let k: f32 = alpha * 0.5f;
+    return n_dot_x / max(n_dot_x * (1.0f - k) + k, BIAS);
+}
+/*
+fn delta(v: vec3<f32>, alpha: f32) -> f32 {
+    let alpha_sq: f32 = alpha * alpha;
+    let nom: f32 = alpha_sq * (v.x + v.y)
+
+    let sqrt_term: f32 = sqrt(alpha * alpha + v.z * v.z);
+}
+*/
+
 fn schlickBeckmann(k: f32, n_dot_x: f32) -> f32 {
     return n_dot_x / max(n_dot_x * (1.0f - k) + k, BIAS);
 }
@@ -714,6 +727,32 @@ fn sampleTrowbridgeReitz(alpha: f32, random_1: f32, random_2: f32) -> vec3<f32> 
     return vec3<f32>(sin_theta * cos(phi), sin_theta * sin(phi), cos(theta));
 }
 
+// Listing 1. Sampling the GGX VNDF: complete implementation.
+// Input Ve: view direction
+// Input alpha_x, alpha_y: roughness parameters
+// Input U1, U2: uniform random numbers
+// Output Ne: normal sampled with PDF D_Ve(Ne) = G1(Ve) * max(0, dot(Ve, Ne)) * D(Ne) / Ve.z
+fn sampleGGXVNDF(Ve: vec3<f32>, alpha: f32, U1: f32, U2: f32) -> vec3<f32> {
+    // The Ve argument is the view direction in tangent space, where the normal is (0, 0, 1).
+    // Section 3.2: transforming the view direction to the hemisphere configuration.
+    let Vh: vec3<f32> = normalize(vec3<f32>(alpha * Ve.x, alpha * Ve.y, Ve.z));
+    // Section 4.1: orthonormal basis (with special case if cross product is zero).
+    let lensq: f32 = Vh.x * Vh.x + Vh.y * Vh.y;
+    let T1: vec3<f32> = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(-Vh.y, Vh.x, 0.0) * inverseSqrt(lensq), lensq > 0.0);
+    let T2: vec3<f32> = cross(Vh, T1);
+    // Section 4.2: parameterization of the projected area.
+    let r: f32 = sqrt(U1);
+    let phi: f32 = 2.0 * PI * U2;
+    let t1: f32 = r * cos(phi);
+    var t2: f32 = r * sin(phi);
+    let s: f32 = 0.5 * (1.0 + Vh.z);
+    t2 = (1.0 - s) * sqrt(max(0.0, 1.0 - t1 * t1)) + s * t2;
+    // Section 4.3: reprojection onto hemisphere.
+    let Nh: vec3<f32> = t1 * T1 + t2 * T2 + sqrt(max(0.0, 1.0 - t1 * t1 - t2 * t2)) * Vh;
+    // Section 3.4: transforming the normal back to the ellipsoid configuration.
+    return normalize(vec3<f32>(alpha * Nh.x, alpha * Nh.y, max(0.0, Nh.z)));
+}
+
 
 // Corresponding PDF is: pdf = cos(theta) / PI
 fn sampleCosWeightedHemisphere(random_1: f32, random_2: f32) -> vec3<f32> {
@@ -735,6 +774,16 @@ fn tangentToWorld(v: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     return v.x * tangent + v.y * n + v.z * bitangent;
 }
 
+fn worldToTangent(v: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    var a: vec3<f32> = vec3<f32>(0.0, 1.0, 0.0);
+    if (abs(dot(n, a)) > 1.0f - BIAS) {
+        a = vec3<f32>(1.0, 0.0, 0.0);
+    }
+    let tangent: vec3<f32> = normalize(cross(n, a));
+    let bitangent: vec3<f32> = cross(n, tangent);
+    return vec3<f32>(dot(v, tangent), dot(v, n), dot(v, bitangent));
+}
+
 
 struct ForwardPreCalc {
     reflected_view: vec3<f32>,
@@ -746,39 +795,6 @@ struct ForwardPreCalc {
 
 // BSDF takes in incoming and outgoing directions and surface properties returning throughput for direct lighting
 // Only consider lighting on the surface of the object, not the inside. Assume direct light is always outside the object as shadowing also makes that assumption.
-fn G1(alpha: f32, n_dot_x: f32) -> f32 {
-    let k: f32 = alpha * 0.5f;
-    return n_dot_x / max(n_dot_x * (1.0f - k) + k, BIAS);
-}
-fn sampleGGXVNDF(Ve: vec3<f32>, alpha: f32, U1: f32, U2: f32) -> vec3<f32> {
-    // The Ve argument is the view direction in tangent space, where the normal is (0, 0, 1).
-    // Section 3.2: transforming the view direction to the hemisphere configuration.
-    let Vh: vec3<f32> = normalize(vec3<f32>(alpha * Ve.x, alpha * Ve.y, Ve.z));
-    // Section 4.1: orthonormal basis (with special case if cross product is zero).
-    let lensq: f32 = Vh.x * Vh.x + Vh.y * Vh.y;
-    let T1: vec3<f32> = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(-Vh.y, Vh.x, 0.0) * inverseSqrt(lensq), lensq > 0.0);
-    let T2: vec3<f32> = cross(Vh, T1);
-    // Section 4.2: parameterization of the projected area.
-    let r: f32 = sqrt(U1);
-    let phi: f32 = 2.0 * PI * U2;
-    let t1: f32 = r * cos(phi);
-    var t2: f32 = r * sin(phi);
-    let s: f32 = 0.5 * (1.0 + Vh.z);
-    t2 = (1.0 - s) * sqrt(max(0.0, 1.0 - t1 * t1)) + s * t2;
-    // Section 4.3: reprojection onto hemisphere.
-    let Nh: vec3<f32> = t1 * T1 + t2 * T2 + sqrt(max(0.0, 1.0 - t1 * t1 - t2 * t2)) * Vh;
-    // Section 3.4: transforming the normal back to the ellipsoid configuration.
-    return normalize(vec3<f32>(alpha * Nh.x, alpha * Nh.y, max(0.0, Nh.z)));
-}
-fn worldToTangent(v: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
-    var a: vec3<f32> = vec3<f32>(0.0, 1.0, 0.0);
-    if (abs(dot(n, a)) > 1.0f - BIAS) {
-        a = vec3<f32>(1.0, 0.0, 0.0);
-    }
-    let tangent: vec3<f32> = normalize(cross(n, a));
-    let bitangent: vec3<f32> = cross(n, tangent);
-    return vec3<f32>(dot(v, tangent), dot(v, n), dot(v, bitangent));
-}
 fn BSDF(in_dir: vec3<f32>, out_dir: vec3<f32>, n: vec3<f32>, g_n: vec3<f32>, material: Material, random_state: u32) -> vec3<f32> {
     let v = - in_dir;
     // Precalculate dot products
@@ -814,14 +830,13 @@ fn BSDF(in_dir: vec3<f32>, out_dir: vec3<f32>, n: vec3<f32>, g_n: vec3<f32>, mat
         // The reflection returns F * G1_d, G1_d its masking toward reflect(in_dir, h_d) at a visible normal h_d as
         // sampleBSDF draws for its lobe choice, the diffuse the rest
         // => diffuse_factor = (1 - F * G1_d) * (1 - metallic) * (1 - transmission)
-        let alpha_d: f32 = material.roughness * material.roughness;
         let random_h_d_1: Random = pcg(random_state);
         let random_h_d_2: Random = pcg(random_h_d_1.state);
-        let n_i_d: vec3<f32> = n * sign(dot(n, - in_dir));
-        let h_d: vec3<f32> = tangentToWorld(sampleGGXVNDF(worldToTangent(- in_dir, n_i_d).xzy, alpha_d,
-            random_h_d_1.value, random_h_d_2.value).xzy, n_i_d);
-        let G1_d: f32 = G1(alpha_d, max(dot(n_i_d, reflect(in_dir, h_d)), 0.0f));
-        let diffuse_factor: f32 = (1.0f - fresnel(vec3<f32>(f0_sqrt * f0_sqrt), abs(dot(- in_dir, h_d))).x * G1_d)
+        let n_i_d: vec3<f32> = n * sign(n_dot_v);
+        let h_d: vec3<f32> = tangentToWorld(sampleGGXVNDF(worldToTangent(v, n_i_d).xzy, alpha, random_h_d_1.value,
+            random_h_d_2.value).xzy, n_i_d);
+        let G1_d: f32 = G1(alpha, max(dot(n_i_d, reflect(in_dir, h_d)), 0.0f));
+        let diffuse_factor: f32 = (1.0f - fresnel(vec3<f32>(f0_sqrt * f0_sqrt), abs(dot(v, h_d))).x * G1_d)
             * (1.0f - material.metallic) * (1.0f - material.transmission);
         let torrance_sparrow: vec3<f32> = D * F * G / max(4.0f * pd_n_dot_v * pd_n_dot_l, BIAS);
         let radiance: vec3<f32> = diffuse_factor * lambert + torrance_sparrow;
@@ -1163,7 +1178,8 @@ fn reservoirSample(material: Material, camera_ray: Ray, init_random_state: u32, 
         let l: vec3<f32> = dir / len;
         // Apply inverse square law
         let brightness: vec3<f32> = light.color * intensity / max(len * len, BIAS);
-        // Calculate BSDF for light
+        // Calculate BSDF for light, its visible normal from the selection's state complemented,
+        // apart from the selection's numbers
         let color_with_smooth = BSDF(camera_ray.unit_direction, l, smooth_n, geometry_n, material, ~random_state);
         let color_for_light: vec3<f32> = color_with_smooth * brightness;
         let w_i: f32 = rgb_to_greyscale(color_for_light);
@@ -1202,7 +1218,7 @@ fn reservoirSample(material: Material, camera_ray: Ray, init_random_state: u32, 
 
 fn calculatePointLightContrib(point_light_index: u32) -> vec3<f32> {
     let point_light: Light = lights[point_light_index];
-    return point_light.color * point_light.intensity / (2.0f * PI * point_light.variance * point_light.variance);
+    return point_light.color * point_light.intensity / (4.0f * PI * point_light.variance * point_light.variance);
 }
 
 fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, init_random_state: u32, screen_space: vec2<f32>) -> SampledColor {
@@ -1326,8 +1342,7 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, init_random_s
                     material.metallic = textureSample(metallic_texture_id, barycentric).x * INV_255;
                 }
                 // Determine local color considering PBR attributes and lighting
-                // if (screen_space.x > 0.0f) {
-
+                // Hybrid method
                 if (current_direct_light_emission) {
                     final_color += material.emissive * importancy_factor * max(sign(dot(- ray.unit_direction, smooth_n)), 0.0f);
                     direct_light_emission = false;
@@ -1341,25 +1356,24 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, init_random_s
                 let F_n_greyscale: f32 = rgb_to_greyscale(F_n);
                 let diffuse_factor_estimate: f32 = max((1.0f - F_n_greyscale) * (1.0f - material.metallic) * (1.0f - material.transmission), 0.0f);
 
-                if (diffuse_factor_estimate > BIAS || alpha > 0.04f) {
+                if (diffuse_factor_estimate > BIAS || material.roughness > 0.2f) {
                     let local_sampled: SampledColor = reservoirSample(material, ray, random_state, smooth_n, geometry_n, geometry_offset, light_offset_dir, screen_space);
                     random_state = local_sampled.random_state;
                     final_color += local_sampled.color * importancy_factor;
                 } else {
                     direct_light_emission = true;
                 }
+                
 
                 /*
-                } else {
-                    // Conservative only NEE method
-                    let local_sampled: SampledColor = reservoirSample(material, ray, random_state, smooth_n, geometry_offset, light_offset_dir, screen_space);
-                    random_state = local_sampled.random_state;
-                    // Calculate primary light sources for this pass if ray hits non translucent object
-                    final_color += local_sampled.color * importancy_factor;
-                    // Add emissive color to final color only on first bounce otherwise rely on NEE
-                    if (i == 0u) {
-                        final_color += material.emissive * importancy_factor;
-                    }
+                // Conservative only NEE method
+                let local_sampled: SampledColor = reservoirSample(material, ray, random_state, smooth_n, geometry_n, geometry_offset, light_offset_dir, screen_space);
+                random_state = local_sampled.random_state;
+                // Calculate primary light sources for this pass if ray hits non translucent object
+                final_color += local_sampled.color * importancy_factor;
+                // Add emissive color to final color only on first bounce otherwise rely on NEE
+                if (i == 0u) {
+                    final_color += material.emissive * importancy_factor;
                 }
                 */
 
@@ -1378,7 +1392,7 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, init_random_s
                     bsdf_sampled.unit_direction = geometry_bsdf_sampled.unit_direction;
                     bsdf_sampled.refracted = geometry_bsdf_sampled.refracted;
                     // Multiply to compute combined throughput, doing proper self shadowing.
-                    bsdf_sampled.throughput *= geometry_bsdf_sampled.throughput;
+                    bsdf_sampled.throughput = geometry_bsdf_sampled.throughput;
                 }
                 // If the scattered ray is on the opposite side of the surface, we have entered or exited the medium.
                 if (bsdf_sampled.refracted) {
@@ -1386,7 +1400,7 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, init_random_s
                 }
 
                 ray.unit_direction = bsdf_sampled.unit_direction;
-                importancy_factor *= bsdf_sampled.throughput;
+                importancy_factor *= abs(bsdf_sampled.throughput);
 
                 let out_dir_aligned_normal: vec3<f32> = select(smooth_n, - smooth_n, is_inside);
                 ray.origin += geometry_offset * out_dir_aligned_normal;
@@ -1395,20 +1409,29 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, init_random_s
 
         var survival_probability: f32 = 1.0f;
         
+        
         if (!skip_hit) {
-            survival_probability = rgb_to_greyscale(importancy_factor);
+            
+            if (false) {
+                survival_probability = 1.0f;
+            } else {
+                survival_probability = max(importancy_factor.x, max(importancy_factor.y, importancy_factor.z));
+            }
+            
         }
+        
 
         let random_value: Random = pcg(random_state);
         random_state = random_value.state;
+        
         // Test for early termination, avoiding last bounce
         if (survival_probability < random_value.value || i >= uniforms_uint.max_bounces ) {
             add_ambient = false;
             break;
         }
-
         // Continue with next bounce
         importancy_factor /= survival_probability;
+
 
         if (point_light_lighting && !skip_hit) {
             final_color += importancy_factor * calculatePointLightContrib(hit.instance_index);
