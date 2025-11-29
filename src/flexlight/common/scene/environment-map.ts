@@ -6,28 +6,33 @@ import { decodeRGBE } from "./hdri";
 
 
 export interface EnvironmentMap {
-    imageData: ImageData;
+    // imageData: ImageData;
+    imageArray: Float16Array | Float32Array;
     imageSize: Vector<2>;
     gamma: number;
     exposure: number;
 }
 
 export class EnvironmentMap implements EnvironmentMap {
-    constructor(dataView: DataView, exposure: number = 1.0, gamma: number = 1.0 / 2.2) {
+    constructor(dataView: DataView, exposure: number = 1, gamma: number = 1, whitePoint: number = Infinity) {
+
+        // console.log(DataView.prototype.buffer);
         
         const hdriData = decodeRGBE(dataView);
         this.exposure = exposure * hdriData.exposure;
         this.gamma = gamma * hdriData.gamma;
-        const imageArray = new Uint8ClampedArray(hdriData.data.length / 3 * 4);
+        this.imageArray = hdriData.data;
 
-        for (let i = 0, j = 0; i < hdriData.data.length; i += 3, j += 4) {
-            imageArray[j] = Math.pow(hdriData.data[i]! * this.exposure, this.gamma) * 255;
-            imageArray[j + 1] = Math.pow(hdriData.data[i + 1]! * this.exposure, this.gamma) * 255;
-            imageArray[j + 2] = Math.pow(hdriData.data[i + 2]! * this.exposure, this.gamma) * 255;
-            imageArray[j + 3] = 255;
+        for (let i = 0, j = 0; i < hdriData.data.length; i += 3, j += 3) {
+            this.imageArray[j] = Math.pow(hdriData.data[i]! * this.exposure, 1 / this.gamma);
+            this.imageArray[j + 1] = Math.pow(hdriData.data[i + 1]! * this.exposure, 1 / this.gamma);
+            this.imageArray[j + 2] = Math.pow(hdriData.data[i + 2]! * this.exposure, 1 / this.gamma);
         }
 
-        this.imageData = new ImageData(imageArray, hdriData.width, hdriData.height);
+        // Cut only where the scene asks for a white point
+        if (whitePoint < Infinity) for (let i = 0; i < this.imageArray.length; i ++) this.imageArray[i] = Math.min(this.imageArray[i]!, whitePoint);
+
+        // this.imageData = new ImageData(imageArray, hdriData.width, hdriData.height);
         this.imageSize = new Vector(hdriData.width, hdriData.height);
         /*
         var canvas = document.createElement('canvas');
@@ -44,6 +49,20 @@ export class EnvironmentMap implements EnvironmentMap {
     }
 }
 
+// Texels as RGBA half floats, divided by the scale in their last channel, the power of two that brings the brightest into half floats' range
+export const environmentTexels = (source: EnvironmentMap): Float16Array<ArrayBuffer> => {
+    const { imageArray } = source, texels = new Float16Array(source.imageSize.x * source.imageSize.y * 4);
+    let scale = 1;
+    for (const value of imageArray) while (value > 65504 * scale) scale *= 2;
+    for (let i = 0, j = 0; i < imageArray.length; i += 3, j += 4) {
+        texels[j] = imageArray[i]! / scale;
+        texels[j + 1] = imageArray[i + 1]! / scale;
+        texels[j + 2] = imageArray[i + 2]! / scale;
+        texels[j + 3] = scale;
+    }
+    return texels;
+};
+
 export class EnvironmentMapManager {
     private _environmentMap: EnvironmentMap; 
     private _gpuBuffer: BufferToGPU | undefined = undefined;
@@ -54,7 +73,7 @@ export class EnvironmentMapManager {
     }
 
     constructor(environmentMap: EnvironmentMap | undefined = undefined) {
-        this._environmentMap = environmentMap ?? { imageData: new ImageData(1, 1), imageSize: new Vector(1, 1), gamma: 1, exposure: 1 };
+        this._environmentMap = environmentMap ?? { imageArray: new Float16Array([1, 1, 1]), imageSize: new Vector(1, 1), gamma: 1, exposure: 1 };
     }
 
     bindGPUBuffer(gpuBuffer: BufferToGPU) {

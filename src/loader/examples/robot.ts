@@ -43,8 +43,8 @@ let scene: Scene = engine.scene;
 [camera.direction.x, camera.direction.y] = [-2.38, 0.4];
 
 // for (let i = 0; i < 10; i++) {
-let light1 = new PointLight(new Vector(110, 100, 110), new Vector(0, 0, 1), 5000, 50);
-let light2 = new PointLight(new Vector(-110, 100, -110), new Vector(0, 1, 0), 5000, 50);
+let light1 = new PointLight(new Vector(110, 100, 110), new Vector(0, 0, 1), 1000, 50);
+let light2 = new PointLight(new Vector(110, 100, 110), new Vector(0, 1, 0), 1000, 50);
 let light3 = new PointLight(new Vector(-110, 100, 110), new Vector(1, 1, 1), 250000, 10);
 
 
@@ -94,7 +94,7 @@ const loadObj = async (model: string) => {
 	console.log('loading ' + model);
 	const objPath = staticPath + 'objects/' + model + '.obj';
 	// const mtlPath = staticPath + 'objects/' + model + '.mtl';
-	const prototype = await Prototype.fromObjStatic(objPath);
+	const prototype = await Prototype.fromObjStatic(objPath, undefined, true);
 	console.log("Loaded prototype", prototype);
 	return prototype;
 }
