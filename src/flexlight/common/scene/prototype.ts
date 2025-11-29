@@ -77,13 +77,13 @@ export class Prototype {
         }
     }
 
-    // Construct from OBJ file
-    static async *fromObj(objPath: string, mtlPath: string | undefined = undefined): AsyncGenerator<Prototype> {
+    // Construct from OBJ file, whose v grows up the image as the format has it, or down with vDown
+    static async *fromObj(objPath: string, mtlPath: string | undefined = undefined, vDown: boolean = false): AsyncGenerator<Prototype> {
         let materials: Map<string, Material> = new Map();
         if (mtlPath) materials = await ObjParser.loadMaterials(mtlPath);
         console.log("Materials", materials);
         // Parse OBJ file
-        const prototypeArrayGenerator: AsyncGenerator<ObjectPrototype> = ObjParser.parse(objPath, materials, true);
+        const prototypeArrayGenerator: AsyncGenerator<ObjectPrototype> = ObjParser.parse(objPath, materials, true, vDown);
         console.log("Prototype array generator", prototypeArrayGenerator);
         // Construct prototype
         for await (const prototypeArray of prototypeArrayGenerator) {
@@ -93,13 +93,13 @@ export class Prototype {
         }
     }
 
-    static async fromObjStatic(objPath: string, mtlPath: string | undefined = undefined): Promise<Prototype> {
+    static async fromObjStatic(objPath: string, mtlPath: string | undefined = undefined, vDown: boolean = false): Promise<Prototype> {
         let materials: Map<string, Material> = new Map();
         if (mtlPath) materials = await ObjParser.loadMaterials(mtlPath);
         // Accumulate triangles
         let triangles: Array<number> = [];
         // Parse OBJ file
-        const objectPrototypeGenerator: AsyncGenerator<ObjectPrototype> = ObjParser.parse(objPath, materials, false);
+        const objectPrototypeGenerator: AsyncGenerator<ObjectPrototype> = ObjParser.parse(objPath, materials, false, vDown);
         for await (const objectPrototype of objectPrototypeGenerator) {
             const oldLength = triangles.length;
             triangles.length += objectPrototype.triangles.length;
