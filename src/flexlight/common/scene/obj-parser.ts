@@ -1,6 +1,6 @@
 "use strict";
 
-import { cross, normalize, Vector, vector_difference, vector_scale, dot, BIAS, vector_length } from "../lib/math";
+import { cross, normalize, Vector, vector_difference, vector_scale, BIAS_32, vector_length } from "../lib/math";
 import { Material } from "./material";
 import { ObjectPrototype, Vertex } from "./parser";
 import { Parser } from "./parser";
@@ -8,7 +8,7 @@ import { Parser } from "./parser";
 
 export class ObjParser extends Parser {
     // Create object from .obj file
-    static async *parse(path: string, materials: Map<string, Material>, asSeperateObjects: boolean = true): AsyncGenerator<ObjectPrototype> {
+    static async *parse(path: string, materials: Map<string, Material>, asSeperateObjects: boolean = true, vDown: boolean = false): AsyncGenerator<ObjectPrototype> {
         // Use counters to keep track of the current index of the vertices, normals and uvs
         let vertexOffset = 1;
         let normalOffset = 1;
@@ -130,8 +130,8 @@ export class ObjParser extends Parser {
                     accumulateVertices.set(vertexOffset++, [Number(words[1]!), Number(words[2]!), Number(words[3]!)]);
                     break;
                 case "vt":
-                    // push uv
-                    accumulateUvs.set(uvOffset++, [Number(words[1]), Number(words[2])]);
+                    // push uv, v from the image's first row on down
+                    accumulateUvs.set(uvOffset++, [Number(words[1]), vDown ? Number(words[2]) : 1 - Number(words[2])]);
                     break;
                 case "vn":
                     // push normal
@@ -191,10 +191,10 @@ export class ObjParser extends Parser {
                         let v1 = vector_difference(vertices[0]!.position, vertices[j - 1]!.position);
                         geometryNormal = normalize(cross(v1, v0));
                         // If all vectors are non-zero, break
-                        if (vector_length(v0) > BIAS && vector_length(v1) > BIAS && vector_length(geometryNormal) > BIAS) break;
+                        if (vector_length(v0) > BIAS_32 && vector_length(v1) > BIAS_32 && vector_length(geometryNormal) > BIAS_32) break;
                     }
 
-                    if (vector_length(geometryNormal) <= BIAS) {
+                    if (vector_length(geometryNormal) <= BIAS_32) {
                         console.warn("All vertices are on a line or polygon is degenerate.");
                         break;
                     }
