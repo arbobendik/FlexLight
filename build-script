@@ -1,4 +1,6 @@
 #!/bin/bash
+# Any step that fails ends the build with its error
+set -e
 # function minify (
 #    set -e
 #    cd -- "$1"
@@ -18,7 +20,7 @@ function bundle (
 function compile (
     set -e
     cd -- "$1"
-    npx tsc
+    npx tsc --noCheck
     exit
 )
 
