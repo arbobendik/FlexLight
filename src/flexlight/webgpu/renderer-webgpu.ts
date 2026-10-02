@@ -36,6 +36,7 @@ export abstract class RendererWGPU extends Renderer {
         */
         if (!adapter) throw new Error("Failed to request adapter");
         let device = await adapter.requestDevice(/*{requiredFeatures: ["float16"]}*//*{ requiredLimits: { maxBufferSize: 1024 * 1024 * 1024 * 4 }}*/);
+        device.lost.then(({ reason }) => { if (reason !== "destroyed") this.onDeviceLost(); });
         return { context, device };
     }
 
