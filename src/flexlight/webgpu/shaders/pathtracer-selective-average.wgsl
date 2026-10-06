@@ -37,7 +37,13 @@ struct UniformUint {
     max_reflections: u32,
 
     tonemapping_operator: u32,
-    point_light_count: u32,
+
+    environment_map_size: vec2<u32>,
+    light_count: u32,
+    frame: u32,
+    restir_decorrelation: u32,
+    restir_neighbours: u32,
+    unrest: u32,
 };
 
 @group(0) @binding(0) var compute_out: texture_2d_array<f32>;
@@ -264,8 +270,9 @@ fn compute(
         coarse_color_low = mix(coarse_color_low_acc, croped_cur_color, 1.0f / coarse_count);
 
 
-        // If two neighbours are not stable enough, use the coarse color, the low one kept for its neighbours to see the change too
-        if (unstable >= 2u) {
+        // If two neighbours are not stable enough, use the coarse color, the low one kept for its neighbours to see the change too.
+        // At rest no light changes, their difference is noise and choosing by it would keep more noise and shift the light
+        if (unstable >= 2u && uniforms_uint.unrest == 1u) {
             fine_color = coarse_color;
             fine_count = coarse_count;
         }
