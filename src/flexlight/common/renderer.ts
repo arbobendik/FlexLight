@@ -3,6 +3,8 @@
 import { Scene } from "../common/scene/scene.js";
 import { Config } from "../common/config.js";
 import { Camera } from "../common/scene/camera.js";
+import { Prototype } from "../common/scene/prototype.js";
+import { Texture } from "../common/scene/texture.js";
 import { POW32M1 } from "./lib/math.js";
 
 export type ApiType = "webgl2" | "webgpu";
@@ -20,6 +22,8 @@ export abstract class Renderer {
     // Frame counter modulo at 2^32 - 1
     protected _frameCounter: number = 0;
     get frameCounter () { return this._frameCounter; }
+    // The bits of what the previous frame's light depended on, but for the camera
+    private drawnScene: Array<Uint32Array> = [];
     // Performance metrics
     protected lastTimeStamp: number = performance.now();
 
@@ -40,6 +44,19 @@ export abstract class Renderer {
 
     abstract render(): void;
     abstract halt(): boolean;
+
+    // Whether objects, materials, textures, lights or bounces changed since the last call. The scene's buffers are uploaded in
+    // every frame, so their content tells. Not of a new environment map, which the renderers load anew themselves
+    protected sceneChanged(): boolean {
+        const { instanceUintManager, instanceTransformManager, instanceMaterialManager, lightManager, ambientLight } = this.scene;
+        const scene = [instanceUintManager, instanceTransformManager, instanceMaterialManager, lightManager].map(({ buffer, length }) => new Uint32Array(buffer, 0, length));
+        scene.push(new Uint32Array(new Float32Array([
+            ...ambientLight, this.config.maxBounces, Prototype.triangleManager.allocations, Texture.textureInstanceBufferManager.allocations
+        ]).buffer));
+        const changed = scene.some((part, i) => part.length !== this.drawnScene[i]?.length || part.some((bits, k) => bits !== this.drawnScene[i]![k]));
+        if (changed) this.drawnScene = scene.map(part => part.slice());
+        return changed;
+    }
 
     protected updatePerformanceMetrics(): void {
         // Update frame counter
