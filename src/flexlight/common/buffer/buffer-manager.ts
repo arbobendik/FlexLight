@@ -16,6 +16,9 @@ export class BufferManager<T extends TypedArray> {
     private _length: number = 0;
     get length(): number { return this._length; }
     get byteLength(): number { return this._length * this._viewConstructor.prototype.BYTES_PER_ELEMENT; }
+    // Arrays allocated and freed so far, all that changes the content of a buffer whose arrays are never written again
+    private _allocations: number = 0;
+    get allocations(): number { return this._allocations; }
     // TypedArrayConstructor for the buffer
     private _viewConstructor: Constructor<T>;
     get viewConstructor(): Constructor<T> { return this._viewConstructor; }
@@ -55,6 +58,7 @@ export class BufferManager<T extends TypedArray> {
     }
 
     allocateArray (array: T | Array<number>): TypedArrayView<T> {
+        this._allocations++;
         const BYTES_PER_ELEMENT = this._viewConstructor.prototype.BYTES_PER_ELEMENT;
         // Get array attributes
         const arrayLength: number = array.length;
@@ -96,6 +100,7 @@ export class BufferManager<T extends TypedArray> {
         if (!this.instances.has(typedArrayView)) {
             throw new Error("BufferManager.freeArray(): TypedArrayView instance not found");
         }
+        this._allocations++;
         // Remove this buffer from the list of instances
         this.instances.delete(typedArrayView);
         // Update length
