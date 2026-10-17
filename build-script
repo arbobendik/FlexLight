@@ -1,6 +1,11 @@
 #!/bin/bash
 # Any step that fails ends the build with its error
 set -e
+# arbogast.dev's deploy fetches FlexLight alone, without its submodule
+[ -e flexkernels/Makefile ] || git submodule update --init --depth 1 flexkernels
+# FlexKernels' generated files: built by the pinned submodule flexkernels, copied where the vendored files were
+make -C flexkernels build/wgsl/bsdf.wgsl || exit 1
+for f in wgsl/bsdf.wgsl:src/flexlight/webgpu/shaders/flexkernels; do mkdir -p ${f#*:} && cp flexkernels/build/${f%%:*} ${f#*:}/ || exit 1; done
 # function minify (
 #    set -e
 #    cd -- "$1"

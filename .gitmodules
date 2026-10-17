@@ -1,3 +1,6 @@
 [submodule "agentic"]
 	path = agentic
 	url = git@github.com:arbobendik/agentic.git
+[submodule "flexkernels"]
+	path = flexkernels
+	url = https://github.com/arbobendik/FlexKernels.git
