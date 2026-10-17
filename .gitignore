@@ -8,3 +8,4 @@ node_modules/
 # graphic includes
 # /public/static/textures/
 /public/static/objects/local/
+/src/flexlight/*/shaders/flexkernels*/
