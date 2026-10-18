@@ -663,12 +663,31 @@ fn sampleBSDF( in_dir_6 : vec3<f32>,  n_6 : vec3<f32>,  material_9 : Material,  
     return _S212;
 }
 
+fn neeDecision( material_10 : Material,  n_dot_v_0 : f32,  eta_i_11 : f32,  eta_o_11 : f32) -> bool
+{
+    var _S213 : f32 = fresnel(abs(n_dot_v_0), eta_i_11, eta_o_11);
+    var _S214 : vec3<f32> = (mix((vec3<f32>(_S213)), (material_10.albedo), (material_10.metallic)));
+    var _S215 : f32 = rgb_to_greyscale(_S214);
+    var _S216 : f32 = max((1.0f - _S215) * (1.0f - material_10.metallic) * (1.0f - material_10.transmission), 0.0f);
+    var _S217 : bool = _S216 > 0.03999999910593033f;
+    var _S218 : bool;
+    if(_S217)
+    {
+        _S218 = true;
+    }
+    else
+    {
+        _S218 = (material_10.roughness) > 0.10000000149011612f;
+    }
+    return _S218;
+}
+
 fn safeDivide( a_4 : vec3<f32>,  b_0 : vec3<f32>) -> vec3<f32>
 {
-    var _S213 : vec3<f32> = a_4 / b_0;
-    var _S214 : vec3<f32> = vec3<f32>(0.0f);
-    var _S215 : vec3<bool> = b_0 == _S214;
-    var _S216 : vec3<f32> = select(_S213, _S214, _S215);
-    return _S216;
+    var _S219 : vec3<f32> = a_4 / b_0;
+    var _S220 : vec3<f32> = vec3<f32>(0.0f);
+    var _S221 : vec3<bool> = b_0 == _S220;
+    var _S222 : vec3<f32> = select(_S219, _S220, _S221);
+    return _S222;
 }
 
