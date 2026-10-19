@@ -415,8 +415,9 @@ fn reflectBSDF( l_2 : vec3<f32>,  n_i_4 : vec3<f32>,  alpha_11 : f32,  material_
     return vec3<f32>((lobes_6.reflect_weight * _S149)) * lobes_6.F / vec3<f32>(lobes_6.p_reflect);
 }
 
-fn BSDF( in_dir_4 : vec3<f32>,  out_dir_2 : vec3<f32>,  n_5 : vec3<f32>,  g_n_0 : vec3<f32>,  material_5 : Material,  eta_i_6 : f32,  eta_o_6 : f32,  random_state_2 : u32) -> vec3<f32>
+fn BSDF( in_dir_4 : vec3<f32>,  out_dir_2 : vec3<f32>,  n_5 : vec3<f32>,  material_5 : Material,  eta_i_6 : f32,  eta_o_6 : f32,  refracted_1 : bool,  random_state_2 : u32,  throughputs_0 : ptr<function, array<vec3<f32>, i32(3)>>,  pdfs_0 : ptr<function, array<f32, i32(3)>>) -> vec3<f32>
 {
+    var ggx_n_1 : vec3<f32>;
     var _S150 : vec3<f32> = ((-(in_dir_4)));
     var _S151 : f32 = dot(n_5, _S150);
     var _S152 : f32 = (sign((_S151)));
@@ -424,129 +425,133 @@ fn BSDF( in_dir_4 : vec3<f32>,  out_dir_2 : vec3<f32>,  n_5 : vec3<f32>,  g_n_0 
     var _S154 : f32 = dot(_S153, out_dir_2);
     var _S155 : f32 = material_5.roughness;
     var _S156 : f32 = _S155 * _S155;
-    var _S157 : bool = (dot(g_n_0, _S150) * dot(g_n_0, out_dir_2)) > 0.0f;
-    var _S158 : u32;
-    if(_S157)
-    {
-        _S158 = u32(2);
-    }
-    else
-    {
-        _S158 = u32(1);
-    }
-    var _S159 : vec3<f32> = vec3<f32>(0.0f);
-    var _S160 : BSDFLobes = BSDFLobes_x24init_0(0.0f, 0.0f, _S159, _S159, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
-    var half_of_0 : u32 = u32(4294967295);
-    var lobe_terms_0 : BSDFLobes = _S160;
-    var ggx_n_1 : vec3<f32> = _S159;
-    var f_0 : vec3<f32> = _S159;
     var i_0 : u32 = u32(0);
     loop
     {
-        if(i_0 < _S158)
+        if(i_0 < u32(3))
         {
         }
         else
         {
             break;
         }
-        var _S161 : u32;
-        if(!_S157)
+        var _S157 : vec3<f32> = vec3<f32>(0.0f);
+        (*throughputs_0)[i_0] = _S157;
+        (*pdfs_0)[i_0] = 0.0f;
+        var i_1 : u32 = i_0 + u32(1);
+        i_0 = i_1;
+    }
+    var _S158 : vec3<f32> = vec3<f32>(0.0f);
+    var _S159 : BSDFLobes = BSDFLobes_x24init_0(0.0f, 0.0f, _S158, _S158, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    var half_of_0 : u32 = u32(4294967295);
+    var lobe_terms_0 : BSDFLobes = _S159;
+    var ggx_n_2 : vec3<f32> = _S158;
+    i_0 = u32(0);
+    loop
+    {
+        if(i_0 < u32(3))
         {
-            _S161 = u32(1);
         }
         else
         {
-            if(i_0 == u32(0))
-            {
-                _S161 = u32(0);
-            }
-            else
-            {
-                _S161 = u32(2);
-            }
+            break;
         }
-        var _S162 : bool = _S161 != half_of_0;
-        var ggx_n_2 : vec3<f32>;
+        var _S160 : bool = i_0 == u32(1);
+        var _S161 : bool = _S160 != refracted_1;
+        if(_S161)
+        {
+            ggx_n_1 = ggx_n_2;
+            var i_2 : u32 = i_0 + u32(1);
+            ggx_n_2 = ggx_n_1;
+            i_0 = i_2;
+            continue;
+        }
+        var _S162 : bool = i_0 != half_of_0;
+        var half_of_1 : u32;
+        var lobe_terms_1 : BSDFLobes;
         if(_S162)
         {
-            var _S163 : bool = _S161 == u32(0);
+            var _S163 : bool = i_0 == u32(0);
             if(_S163)
             {
                 var _S164 : vec3<f32> = sampledHalf(in_dir_4, n_5, material_5, random_state_2);
-                ggx_n_2 = _S164;
+                ggx_n_1 = _S164;
             }
             else
             {
-                var _S165 : bool = _S161 == u32(1);
-                if(_S165)
+                if(_S160)
                 {
-                    var _S166 : vec3<f32> = refractedHalf(in_dir_4, out_dir_2, n_5, eta_i_6, eta_o_6);
-                    ggx_n_2 = _S166;
+                    var _S165 : vec3<f32> = refractedHalf(in_dir_4, out_dir_2, n_5, eta_i_6, eta_o_6);
+                    ggx_n_1 = _S165;
                 }
                 else
                 {
-                    var _S167 : vec3<f32> = reflectedHalf(in_dir_4, out_dir_2);
-                    ggx_n_2 = _S167;
+                    var _S166 : vec3<f32> = reflectedHalf(in_dir_4, out_dir_2);
+                    ggx_n_1 = _S166;
                 }
             }
-            var _S168 : vec3<f32> = ((-(in_dir_4)));
-            var _S169 : BSDFLobes = bsdfLobes(in_dir_4, _S168, _S153, ggx_n_2, material_5, eta_i_6, eta_o_6);
-            lobe_terms_0 = _S169;
-            half_of_0 = _S161;
+            var _S167 : vec3<f32> = ((-(in_dir_4)));
+            var _S168 : BSDFLobes = bsdfLobes(in_dir_4, _S167, _S153, ggx_n_1, material_5, eta_i_6, eta_o_6);
+            lobe_terms_1 = _S168;
+            half_of_1 = i_0;
         }
         else
         {
-            ggx_n_2 = ggx_n_1;
+            lobe_terms_1 = lobe_terms_0;
+            ggx_n_1 = ggx_n_2;
+            half_of_1 = half_of_0;
         }
-        var throughput_0 : vec3<f32>;
-        var pdf_0 : f32;
-        switch(_S161)
+        switch(i_0)
         {
         case u32(0):
             {
-                var _S170 : f32 = diffusePDF(_S154, 0.0f, abs(_S151), _S156, lobe_terms_0, eta_i_6, eta_o_6);
-                var _S171 : vec3<f32> = diffuseBSDF(out_dir_2, _S153, _S156, material_5, lobe_terms_0);
-                pdf_0 = _S170;
-                throughput_0 = _S171;
+                var _S169 : f32 = diffusePDF(_S154, 0.0f, abs(_S151), _S156, lobe_terms_1, eta_i_6, eta_o_6);
+                (*pdfs_0)[i32(0)] = _S169;
+                var _S170 : vec3<f32> = diffuseBSDF(out_dir_2, _S153, _S156, material_5, lobe_terms_1);
+                (*throughputs_0)[i32(0)] = _S170;
             }
         case u32(1):
             {
-                var _S172 : f32 = refractPDF(_S154, dot(out_dir_2, ggx_n_2), abs(_S151), _S156, lobe_terms_0, eta_i_6, eta_o_6);
-                var _S173 : vec3<f32> = refractBSDF(out_dir_2, _S153, _S156, material_5, lobe_terms_0);
-                pdf_0 = _S172;
-                throughput_0 = _S173;
+                var _S171 : f32 = refractPDF(_S154, dot(out_dir_2, ggx_n_1), abs(_S151), _S156, lobe_terms_1, eta_i_6, eta_o_6);
+                (*pdfs_0)[i32(1)] = _S171;
+                var _S172 : vec3<f32> = refractBSDF(out_dir_2, _S153, _S156, material_5, lobe_terms_1);
+                (*throughputs_0)[i32(1)] = _S172;
             }
         default :
             {
-                var _S174 : f32 = reflectPDF(_S154, 0.0f, abs(_S151), _S156, lobe_terms_0, eta_i_6, eta_o_6);
-                var _S175 : vec3<f32> = reflectBSDF(out_dir_2, _S153, _S156, material_5, lobe_terms_0);
-                pdf_0 = _S174;
-                throughput_0 = _S175;
+                var _S173 : f32 = reflectPDF(_S154, 0.0f, abs(_S151), _S156, lobe_terms_1, eta_i_6, eta_o_6);
+                (*pdfs_0)[i32(2)] = _S173;
+                var _S174 : vec3<f32> = reflectBSDF(out_dir_2, _S153, _S156, material_5, lobe_terms_1);
+                (*throughputs_0)[i32(2)] = _S174;
             }
         }
-        var _S176 : vec3<f32>;
-        if(pdf_0 > 0.0f)
-        {
-            _S176 = throughput_0 * vec3<f32>(pdf_0);
-        }
-        else
-        {
-            _S176 = _S159;
-        }
-        if(i_0 == u32(0))
-        {
-            f_0 = _S176;
-        }
-        else
-        {
-            f_0 = f_0 + _S176;
-        }
-        var i_1 : u32 = i_0 + u32(1);
-        ggx_n_1 = ggx_n_2;
-        i_0 = i_1;
+        half_of_0 = half_of_1;
+        lobe_terms_0 = lobe_terms_1;
+        var i_2 : u32 = i_0 + u32(1);
+        ggx_n_2 = ggx_n_1;
+        i_0 = i_2;
     }
-    return f_0;
+    i_0 = u32(0);
+    ggx_n_1 = _S158;
+    loop
+    {
+        if(i_0 < u32(3))
+        {
+        }
+        else
+        {
+            break;
+        }
+        var _S175 : bool = ((*pdfs_0)[i_0]) > 0.0f;
+        if(_S175)
+        {
+            var f_0 : vec3<f32> = ggx_n_1 + (*throughputs_0)[i_0] * vec3<f32>((*pdfs_0)[i_0]);
+            ggx_n_1 = f_0;
+        }
+        var i_3 : u32 = i_0 + u32(1);
+        i_0 = i_3;
+    }
+    return ggx_n_1;
 }
 
 struct SampleBSDF
@@ -559,97 +564,97 @@ struct SampleBSDF
      pdf : f32,
 };
 
-fn SampleBSDF_x24init_0( unit_direction_0 : vec3<f32>,  throughput_1 : vec3<f32>,  random_state_3 : u32,  refracted_1 : bool,  lobe_0 : u32,  pdf_1 : f32) -> SampleBSDF
+fn SampleBSDF_x24init_0( unit_direction_0 : vec3<f32>,  throughput_0 : vec3<f32>,  random_state_3 : u32,  refracted_2 : bool,  lobe_0 : u32,  pdf_0 : f32) -> SampleBSDF
 {
-    var _S177 : SampleBSDF;
-    _S177.unit_direction = unit_direction_0;
-    _S177.throughput = throughput_1;
-    _S177.random_state = random_state_3;
-    _S177.refracted = refracted_1;
-    _S177.lobe = lobe_0;
-    _S177.pdf = pdf_1;
-    return _S177;
+    var _S176 : SampleBSDF;
+    _S176.unit_direction = unit_direction_0;
+    _S176.throughput = throughput_0;
+    _S176.random_state = random_state_3;
+    _S176.refracted = refracted_2;
+    _S176.lobe = lobe_0;
+    _S176.pdf = pdf_0;
+    return _S176;
 }
 
 fn diffuseSample( n_i_5 : vec3<f32>,  n_i_dot_v_4 : f32,  alpha_12 : f32,  material_6 : Material,  lobes_7 : BSDFLobes,  eta_i_7 : f32,  eta_o_7 : f32,  random_state_4 : u32) -> SampleBSDF
 {
-    var _S178 : vec3<f32> = vec3<f32>(1.0f);
-    var _S179 : SampleBSDF = SampleBSDF_x24init_0(_S178, _S178, u32(0), false, u32(0), 0.0f);
-    var sample_0 : SampleBSDF = _S179;
-    var _S180 : Random = pcg(random_state_4);
-    var _S181 : Random = pcg(_S180.state);
-    sample_0.random_state = _S181.state;
-    var _S182 : vec3<f32> = sampleCosWeightedHemisphere(_S180.value, _S181.value);
-    var _S183 : vec3<f32> = tangentToWorld(_S182, n_i_5);
-    sample_0.unit_direction = _S183;
+    var _S177 : vec3<f32> = vec3<f32>(1.0f);
+    var _S178 : SampleBSDF = SampleBSDF_x24init_0(_S177, _S177, u32(0), false, u32(0), 0.0f);
+    var sample_0 : SampleBSDF = _S178;
+    var _S179 : Random = pcg(random_state_4);
+    var _S180 : Random = pcg(_S179.state);
+    sample_0.random_state = _S180.state;
+    var _S181 : vec3<f32> = sampleCosWeightedHemisphere(_S179.value, _S180.value);
+    var _S182 : vec3<f32> = tangentToWorld(_S181, n_i_5);
+    sample_0.unit_direction = _S182;
     sample_0.lobe = u32(0);
-    var _S184 : vec3<f32> = diffuseBSDF(sample_0.unit_direction, n_i_5, alpha_12, material_6, lobes_7);
-    sample_0.throughput = _S184;
-    var _S185 : f32 = diffusePDF(_S182.y, 0.0f, n_i_dot_v_4, alpha_12, lobes_7, eta_i_7, eta_o_7);
-    sample_0.pdf = _S185;
+    var _S183 : vec3<f32> = diffuseBSDF(sample_0.unit_direction, n_i_5, alpha_12, material_6, lobes_7);
+    sample_0.throughput = _S183;
+    var _S184 : f32 = diffusePDF(_S181.y, 0.0f, n_i_dot_v_4, alpha_12, lobes_7, eta_i_7, eta_o_7);
+    sample_0.pdf = _S184;
     return sample_0;
 }
 
 fn refractSample( ggx_n_3 : vec3<f32>,  n_i_6 : vec3<f32>,  n_i_dot_v_5 : f32,  alpha_13 : f32,  material_7 : Material,  lobes_8 : BSDFLobes,  eta_i_8 : f32,  eta_o_8 : f32,  random_state_5 : u32) -> SampleBSDF
 {
-    var _S186 : vec3<f32> = vec3<f32>(1.0f);
-    var _S187 : SampleBSDF = SampleBSDF_x24init_0(_S186, _S186, u32(0), false, u32(0), 0.0f);
-    var sample_1 : SampleBSDF = _S187;
+    var _S185 : vec3<f32> = vec3<f32>(1.0f);
+    var _S186 : SampleBSDF = SampleBSDF_x24init_0(_S185, _S185, u32(0), false, u32(0), 0.0f);
+    var sample_1 : SampleBSDF = _S186;
     sample_1.unit_direction = lobes_8.refracted;
     sample_1.random_state = random_state_5;
     sample_1.refracted = true;
     sample_1.lobe = u32(1);
-    var _S188 : vec3<f32> = refractBSDF(sample_1.unit_direction, n_i_6, alpha_13, material_7, lobes_8);
-    sample_1.throughput = _S188;
-    var _S189 : f32 = refractPDF(0.0f, dot(sample_1.unit_direction, ggx_n_3), n_i_dot_v_5, alpha_13, lobes_8, eta_i_8, eta_o_8);
-    sample_1.pdf = _S189;
+    var _S187 : vec3<f32> = refractBSDF(sample_1.unit_direction, n_i_6, alpha_13, material_7, lobes_8);
+    sample_1.throughput = _S187;
+    var _S188 : f32 = refractPDF(0.0f, dot(sample_1.unit_direction, ggx_n_3), n_i_dot_v_5, alpha_13, lobes_8, eta_i_8, eta_o_8);
+    sample_1.pdf = _S188;
     return sample_1;
 }
 
 fn reflectSample( in_dir_5 : vec3<f32>,  ggx_n_4 : vec3<f32>,  n_i_7 : vec3<f32>,  n_i_dot_v_6 : f32,  alpha_14 : f32,  material_8 : Material,  lobes_9 : BSDFLobes,  eta_i_9 : f32,  eta_o_9 : f32,  random_state_6 : u32) -> SampleBSDF
 {
-    var _S190 : vec3<f32> = vec3<f32>(1.0f);
-    var _S191 : SampleBSDF = SampleBSDF_x24init_0(_S190, _S190, u32(0), false, u32(0), 0.0f);
-    var sample_2 : SampleBSDF = _S191;
-    var _S192 : vec3<f32> = (normalize((reflect(in_dir_5, ggx_n_4))));
-    sample_2.unit_direction = _S192;
+    var _S189 : vec3<f32> = vec3<f32>(1.0f);
+    var _S190 : SampleBSDF = SampleBSDF_x24init_0(_S189, _S189, u32(0), false, u32(0), 0.0f);
+    var sample_2 : SampleBSDF = _S190;
+    var _S191 : vec3<f32> = (normalize((reflect(in_dir_5, ggx_n_4))));
+    sample_2.unit_direction = _S191;
     sample_2.random_state = random_state_6;
     sample_2.lobe = u32(2);
-    var _S193 : vec3<f32> = reflectBSDF(sample_2.unit_direction, n_i_7, alpha_14, material_8, lobes_9);
-    sample_2.throughput = _S193;
-    var _S194 : f32 = reflectPDF(0.0f, 0.0f, n_i_dot_v_6, alpha_14, lobes_9, eta_i_9, eta_o_9);
-    sample_2.pdf = _S194;
+    var _S192 : vec3<f32> = reflectBSDF(sample_2.unit_direction, n_i_7, alpha_14, material_8, lobes_9);
+    sample_2.throughput = _S192;
+    var _S193 : f32 = reflectPDF(0.0f, 0.0f, n_i_dot_v_6, alpha_14, lobes_9, eta_i_9, eta_o_9);
+    sample_2.pdf = _S193;
     return sample_2;
 }
 
 fn sampleBSDF( in_dir_6 : vec3<f32>,  n_6 : vec3<f32>,  material_9 : Material,  eta_i_10 : f32,  eta_o_10 : f32,  random_init_0 : u32,  screen_space_0 : vec2<f32>) -> SampleBSDF
 {
     var random_state_7 : u32 = random_init_0;
-    var _S195 : vec3<f32> = ((-(in_dir_6)));
-    var _S196 : f32 = dot(n_6, _S195);
-    var _S197 : f32 = (sign((_S196)));
-    var n_i_8 : vec3<f32> = n_6 * vec3<f32>(_S197);
-    var _S198 : f32 = abs(_S196);
-    var _S199 : f32 = material_9.roughness;
-    var _S200 : f32 = _S199 * _S199;
-    var _S201 : vec3<f32> = sampleHalfVector(_S195, n_i_8, _S200, &(random_state_7));
-    var _S202 : BSDFLobes = bsdfLobes(in_dir_6, _S195, n_i_8, _S201, material_9, eta_i_10, eta_o_10);
-    var _S203 : Random = pcg(random_state_7);
-    random_state_7 = _S203.state;
-    var _S204 : bool = (_S203.value) < (_S202.p_diffuse);
-    if(_S204)
+    var _S194 : vec3<f32> = ((-(in_dir_6)));
+    var _S195 : f32 = dot(n_6, _S194);
+    var _S196 : f32 = (sign((_S195)));
+    var n_i_8 : vec3<f32> = n_6 * vec3<f32>(_S196);
+    var _S197 : f32 = abs(_S195);
+    var _S198 : f32 = material_9.roughness;
+    var _S199 : f32 = _S198 * _S198;
+    var _S200 : vec3<f32> = sampleHalfVector(_S194, n_i_8, _S199, &(random_state_7));
+    var _S201 : BSDFLobes = bsdfLobes(in_dir_6, _S194, n_i_8, _S200, material_9, eta_i_10, eta_o_10);
+    var _S202 : Random = pcg(random_state_7);
+    random_state_7 = _S202.state;
+    var _S203 : bool = (_S202.value) < (_S201.p_diffuse);
+    if(_S203)
     {
-        var _S205 : SampleBSDF = diffuseSample(n_i_8, _S198, _S200, material_9, _S202, eta_i_10, eta_o_10, random_state_7);
-        return _S205;
+        var _S204 : SampleBSDF = diffuseSample(n_i_8, _S197, _S199, material_9, _S201, eta_i_10, eta_o_10, random_state_7);
+        return _S204;
     }
-    var _S206 : bool = (_S203.value) < (_S202.p_diffuse + _S202.p_refract);
-    if(_S206)
+    var _S205 : bool = (_S202.value) < (_S201.p_diffuse + _S201.p_refract);
+    if(_S205)
     {
-        var _S207 : SampleBSDF = refractSample(_S201, n_i_8, _S198, _S200, material_9, _S202, eta_i_10, eta_o_10, random_state_7);
-        return _S207;
+        var _S206 : SampleBSDF = refractSample(_S200, n_i_8, _S197, _S199, material_9, _S201, eta_i_10, eta_o_10, random_state_7);
+        return _S206;
     }
-    var _S208 : SampleBSDF = reflectSample(in_dir_6, _S201, n_i_8, _S198, _S200, material_9, _S202, eta_i_10, eta_o_10, random_state_7);
-    return _S208;
+    var _S207 : SampleBSDF = reflectSample(in_dir_6, _S200, n_i_8, _S197, _S199, material_9, _S201, eta_i_10, eta_o_10, random_state_7);
+    return _S207;
 }
 
 fn pointLightRadiance( color_0 : vec3<f32>,  intensity_0 : f32,  radius_0 : f32) -> vec3<f32>
@@ -659,43 +664,43 @@ fn pointLightRadiance( color_0 : vec3<f32>,  intensity_0 : f32,  radius_0 : f32)
 
 fn beerLambert( distance_0 : f32,  absorption_0 : vec3<f32>) -> vec3<f32>
 {
-    var _S209 : vec3<f32> = max(absorption_0, vec3<f32>(0.0000152587890625f));
-    return exp(vec3<f32>(distance_0) * log(_S209));
+    var _S208 : vec3<f32> = max(absorption_0, vec3<f32>(0.0000152587890625f));
+    return exp(vec3<f32>(distance_0) * log(_S208));
 }
 
 fn neeDecision( material_10 : Material,  n_dot_v_0 : f32,  eta_i_11 : f32,  eta_o_11 : f32) -> bool
 {
-    var _S210 : f32 = fresnel(abs(n_dot_v_0), eta_i_11, eta_o_11);
-    var _S211 : vec3<f32> = (mix((vec3<f32>(_S210)), (material_10.albedo), (material_10.metallic)));
-    var _S212 : f32 = rgb_to_greyscale(_S211);
-    var _S213 : f32 = max((1.0f - _S212) * (1.0f - material_10.metallic) * (1.0f - material_10.transmission), 0.0f);
-    var _S214 : bool = _S213 > 0.03999999910593033f;
-    var _S215 : bool;
-    if(_S214)
+    var _S209 : f32 = fresnel(abs(n_dot_v_0), eta_i_11, eta_o_11);
+    var _S210 : vec3<f32> = (mix((vec3<f32>(_S209)), (material_10.albedo), (material_10.metallic)));
+    var _S211 : f32 = rgb_to_greyscale(_S210);
+    var _S212 : f32 = max((1.0f - _S211) * (1.0f - material_10.metallic) * (1.0f - material_10.transmission), 0.0f);
+    var _S213 : bool = _S212 > 0.03999999910593033f;
+    var _S214 : bool;
+    if(_S213)
     {
-        _S215 = true;
+        _S214 = true;
     }
     else
     {
-        _S215 = (material_10.roughness) > 0.10000000149011612f;
+        _S214 = (material_10.roughness) > 0.10000000149011612f;
     }
-    return _S215;
+    return _S214;
 }
 
 fn stream( seed_0 : u32,  index_0 : u32) -> u32
 {
-    var _S216 : u32 = hash(index_0);
-    var _S217 : u32 = hash((seed_0 ^ (_S216)));
-    return _S217;
+    var _S215 : u32 = hash(index_0);
+    var _S216 : u32 = hash((seed_0 ^ (_S215)));
+    return _S216;
 }
 
 fn safeDivide( a_4 : vec3<f32>,  b_0 : vec3<f32>) -> vec3<f32>
 {
-    var _S218 : vec3<f32> = a_4 / b_0;
-    var _S219 : vec3<f32> = vec3<f32>(0.0f);
-    var _S220 : vec3<bool> = b_0 == _S219;
-    var _S221 : vec3<f32> = select(_S218, _S219, _S220);
-    return _S221;
+    var _S217 : vec3<f32> = a_4 / b_0;
+    var _S218 : vec3<f32> = vec3<f32>(0.0f);
+    var _S219 : vec3<bool> = b_0 == _S218;
+    var _S220 : vec3<f32> = select(_S217, _S218, _S219);
+    return _S220;
 }
 
 struct Reservoir
@@ -721,30 +726,30 @@ struct Selection
 
 fn offer( sel_0 : ptr<function, Selection>,  candidate_0 : Reservoir,  weight_0 : vec3<f32>)
 {
-    var _S222 : f32 = rgb_to_greyscale(weight_0);
-    var _S223 : bool = _S222 > 0.0f;
-    var _S224 : bool;
-    if(_S223)
+    var _S221 : f32 = rgb_to_greyscale(weight_0);
+    var _S222 : bool = _S221 > 0.0f;
+    var _S223 : bool;
+    if(_S222)
     {
-        _S224 = _S222 < 3.00000000549775576e+38f;
+        _S223 = _S221 < 3.00000000549775576e+38f;
     }
     else
     {
-        _S224 = false;
+        _S223 = false;
     }
-    var _S225 : bool = !_S224;
-    if(_S225)
+    var _S224 : bool = !_S223;
+    if(_S224)
     {
         return;
     }
-    var _S226 : f32 = (*sel_0).w_sum + _S222;
-    (*sel_0).w_sum = _S226;
-    var _S227 : vec3<f32> = (*sel_0).color + weight_0;
-    (*sel_0).color = _S227;
-    var _S228 : Random = pcg((*sel_0).random_state);
-    (*sel_0).random_state = _S228.state;
-    var _S229 : bool = (_S228.value * (*sel_0).w_sum) <= _S222;
-    if(_S229)
+    var _S225 : f32 = (*sel_0).w_sum + _S221;
+    (*sel_0).w_sum = _S225;
+    var _S226 : vec3<f32> = (*sel_0).color + weight_0;
+    (*sel_0).color = _S226;
+    var _S227 : Random = pcg((*sel_0).random_state);
+    (*sel_0).random_state = _S227.state;
+    var _S228 : bool = (_S227.value * (*sel_0).w_sum) <= _S221;
+    if(_S228)
     {
         (*sel_0).r = candidate_0;
     }
@@ -760,10 +765,10 @@ struct Shift
 fn offerShifted( sel_1 : ptr<function, Selection>,  r_0 : Reservoir,  shifted_0 : Shift,  mis_0 : f32)
 {
     var candidate_1 : Reservoir = r_0;
-    var _S230 : vec3<f32> = shifted_0.f / vec3<f32>(shifted_0.jac);
-    candidate_1.f = _S230;
-    var _S231 : f32 = r_0.jac * shifted_0.jac;
-    candidate_1.jac = _S231;
+    var _S229 : vec3<f32> = shifted_0.f / vec3<f32>(shifted_0.jac);
+    candidate_1.f = _S229;
+    var _S230 : f32 = r_0.jac * shifted_0.jac;
+    candidate_1.jac = _S230;
     offer(&((*sel_1)), candidate_1, vec3<f32>(mis_0) * shifted_0.f * vec3<f32>(r_0.w));
     return;
 }
@@ -771,11 +776,11 @@ fn offerShifted( sel_1 : ptr<function, Selection>,  r_0 : Reservoir,  shifted_0 
 fn finalize( sel_2 : Selection,  c_0 : f32) -> Reservoir
 {
     var r_1 : Reservoir = sel_2.r;
-    var _S232 : f32 = rgb_to_greyscale(r_1.f);
-    var _S233 : f32 = sel_2.w_sum / _S232;
-    var _S234 : bool = _S232 > 0.0f;
-    var _S235 : f32 = select(0.0f, _S233, _S234);
-    r_1.w = _S235;
+    var _S231 : f32 = rgb_to_greyscale(r_1.f);
+    var _S232 : f32 = sel_2.w_sum / _S231;
+    var _S233 : bool = _S231 > 0.0f;
+    var _S234 : f32 = select(0.0f, _S232, _S233);
+    r_1.w = _S234;
     r_1.c = c_0;
     return r_1;
 }
@@ -783,9 +788,9 @@ fn finalize( sel_2 : Selection,  c_0 : f32) -> Reservoir
 fn withEnd( r_2 : Reservoir,  end_type_0 : u32,  end_0 : u32,  f_1 : vec3<f32>) -> Reservoir
 {
     var candidate_2 : Reservoir = r_2;
-    var _S236 : u32 = (insertBits((r_2.path), (end_0), (u32(0)), (u32(5))));
-    var _S237 : u32 = (insertBits((_S236), (end_type_0), (u32(12)), (u32(3))));
-    candidate_2.path = _S237;
+    var _S235 : u32 = (insertBits((r_2.path), (end_0), (u32(0)), (u32(5))));
+    var _S236 : u32 = (insertBits((_S235), (end_type_0), (u32(12)), (u32(3))));
+    candidate_2.path = _S236;
     candidate_2.f = f_1;
     return candidate_2;
 }
