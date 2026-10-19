@@ -687,20 +687,26 @@ fn neeDecision( material_10 : Material,  n_dot_v_0 : f32,  eta_i_11 : f32,  eta_
     return _S214;
 }
 
+fn straightThrough( material_11 : Material) -> vec3<f32>
+{
+    var _S215 : f32 = rgb_to_greyscale(material_11.albedo * vec3<f32>(material_11.metallic));
+    return vec3<f32>((material_11.transmission * (1.0f - _S215))) * sqrt(material_11.albedo);
+}
+
 fn stream( seed_0 : u32,  index_0 : u32) -> u32
 {
-    var _S215 : u32 = hash(index_0);
-    var _S216 : u32 = hash((seed_0 ^ (_S215)));
-    return _S216;
+    var _S216 : u32 = hash(index_0);
+    var _S217 : u32 = hash((seed_0 ^ (_S216)));
+    return _S217;
 }
 
 fn safeDivide( a_4 : vec3<f32>,  b_0 : vec3<f32>) -> vec3<f32>
 {
-    var _S217 : vec3<f32> = a_4 / b_0;
-    var _S218 : vec3<f32> = vec3<f32>(0.0f);
-    var _S219 : vec3<bool> = b_0 == _S218;
-    var _S220 : vec3<f32> = select(_S217, _S218, _S219);
-    return _S220;
+    var _S218 : vec3<f32> = a_4 / b_0;
+    var _S219 : vec3<f32> = vec3<f32>(0.0f);
+    var _S220 : vec3<bool> = b_0 == _S219;
+    var _S221 : vec3<f32> = select(_S218, _S219, _S220);
+    return _S221;
 }
 
 struct Reservoir
@@ -726,30 +732,30 @@ struct Selection
 
 fn offer( sel_0 : ptr<function, Selection>,  candidate_0 : Reservoir,  weight_0 : vec3<f32>)
 {
-    var _S221 : f32 = rgb_to_greyscale(weight_0);
-    var _S222 : bool = _S221 > 0.0f;
-    var _S223 : bool;
-    if(_S222)
+    var _S222 : f32 = rgb_to_greyscale(weight_0);
+    var _S223 : bool = _S222 > 0.0f;
+    var _S224 : bool;
+    if(_S223)
     {
-        _S223 = _S221 < 3.00000000549775576e+38f;
+        _S224 = _S222 < 3.00000000549775576e+38f;
     }
     else
     {
-        _S223 = false;
+        _S224 = false;
     }
-    var _S224 : bool = !_S223;
-    if(_S224)
+    var _S225 : bool = !_S224;
+    if(_S225)
     {
         return;
     }
-    var _S225 : f32 = (*sel_0).w_sum + _S221;
-    (*sel_0).w_sum = _S225;
-    var _S226 : vec3<f32> = (*sel_0).color + weight_0;
-    (*sel_0).color = _S226;
-    var _S227 : Random = pcg((*sel_0).random_state);
-    (*sel_0).random_state = _S227.state;
-    var _S228 : bool = (_S227.value * (*sel_0).w_sum) <= _S221;
-    if(_S228)
+    var _S226 : f32 = (*sel_0).w_sum + _S222;
+    (*sel_0).w_sum = _S226;
+    var _S227 : vec3<f32> = (*sel_0).color + weight_0;
+    (*sel_0).color = _S227;
+    var _S228 : Random = pcg((*sel_0).random_state);
+    (*sel_0).random_state = _S228.state;
+    var _S229 : bool = (_S228.value * (*sel_0).w_sum) <= _S222;
+    if(_S229)
     {
         (*sel_0).r = candidate_0;
     }
@@ -765,10 +771,10 @@ struct Shift
 fn offerShifted( sel_1 : ptr<function, Selection>,  r_0 : Reservoir,  shifted_0 : Shift,  mis_0 : f32)
 {
     var candidate_1 : Reservoir = r_0;
-    var _S229 : vec3<f32> = shifted_0.f / vec3<f32>(shifted_0.jac);
-    candidate_1.f = _S229;
-    var _S230 : f32 = r_0.jac * shifted_0.jac;
-    candidate_1.jac = _S230;
+    var _S230 : vec3<f32> = shifted_0.f / vec3<f32>(shifted_0.jac);
+    candidate_1.f = _S230;
+    var _S231 : f32 = r_0.jac * shifted_0.jac;
+    candidate_1.jac = _S231;
     offer(&((*sel_1)), candidate_1, vec3<f32>(mis_0) * shifted_0.f * vec3<f32>(r_0.w));
     return;
 }
@@ -776,11 +782,11 @@ fn offerShifted( sel_1 : ptr<function, Selection>,  r_0 : Reservoir,  shifted_0 
 fn finalize( sel_2 : Selection,  c_0 : f32) -> Reservoir
 {
     var r_1 : Reservoir = sel_2.r;
-    var _S231 : f32 = rgb_to_greyscale(r_1.f);
-    var _S232 : f32 = sel_2.w_sum / _S231;
-    var _S233 : bool = _S231 > 0.0f;
-    var _S234 : f32 = select(0.0f, _S232, _S233);
-    r_1.w = _S234;
+    var _S232 : f32 = rgb_to_greyscale(r_1.f);
+    var _S233 : f32 = sel_2.w_sum / _S232;
+    var _S234 : bool = _S232 > 0.0f;
+    var _S235 : f32 = select(0.0f, _S233, _S234);
+    r_1.w = _S235;
     r_1.c = c_0;
     return r_1;
 }
@@ -788,9 +794,9 @@ fn finalize( sel_2 : Selection,  c_0 : f32) -> Reservoir
 fn withEnd( r_2 : Reservoir,  end_type_0 : u32,  end_0 : u32,  f_1 : vec3<f32>) -> Reservoir
 {
     var candidate_2 : Reservoir = r_2;
-    var _S235 : u32 = (insertBits((r_2.path), (end_0), (u32(0)), (u32(5))));
-    var _S236 : u32 = (insertBits((_S235), (end_type_0), (u32(12)), (u32(3))));
-    candidate_2.path = _S236;
+    var _S236 : u32 = (insertBits((r_2.path), (end_0), (u32(0)), (u32(5))));
+    var _S237 : u32 = (insertBits((_S236), (end_type_0), (u32(12)), (u32(3))));
+    candidate_2.path = _S237;
     candidate_2.f = f_1;
     return candidate_2;
 }
