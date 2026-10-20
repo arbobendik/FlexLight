@@ -801,3 +801,149 @@ fn withEnd( r_2 : Reservoir,  end_type_0 : u32,  end_0 : u32,  f_1 : vec3<f32>) 
     return candidate_2;
 }
 
+fn cosSubClamped( sin_a_0 : f32,  cos_a_0 : f32,  sin_b_0 : f32,  cos_b_0 : f32) -> f32
+{
+    var _S238 : f32 = cos_a_0 * cos_b_0 + sin_a_0 * sin_b_0;
+    var _S239 : bool = cos_a_0 > cos_b_0;
+    var _S240 : f32 = select(_S238, 1.0f, _S239);
+    return _S240;
+}
+
+fn sine( c_1 : f32) -> f32
+{
+    return sqrt(max(1.0f - c_1 * c_1, 0.0f));
+}
+
+struct LightBounds
+{
+     low : vec3<f32>,
+     high : vec3<f32>,
+     w : vec3<f32>,
+     phi : f32,
+     cos_theta_o : f32,
+};
+
+fn importance( node_0 : LightBounds,  p_0 : vec3<f32>,  normal_0 : vec3<f32>) -> f32
+{
+    var _S241 : vec3<f32> = (node_0.low + node_0.high) * vec3<f32>(0.5f);
+    var _S242 : vec3<f32> = node_0.high - node_0.low;
+    var _S243 : vec3<f32> = p_0 - _S241;
+    var _S244 : vec3<f32> = (normalize((_S243)));
+    var _S245 : f32 = dot(_S243, _S243);
+    var _S246 : f32 = dot(_S242, _S242) / 4.0f;
+    var _S247 : f32 = abs(dot(node_0.w, _S244));
+    var _S248 : f32 = sine(node_0.cos_theta_o);
+    var _S249 : f32 = sqrt(max(1.0f - _S246 / _S245, 0.0f));
+    var _S250 : bool = _S245 < _S246;
+    var _S251 : f32 = select(_S249, -1.0f, _S250);
+    var _S252 : f32 = sine(_S251);
+    var _S253 : f32 = sine(_S247);
+    var _S254 : f32 = cosSubClamped(_S253, _S247, _S248, node_0.cos_theta_o);
+    var _S255 : f32 = sine(_S247);
+    var _S256 : f32 = _S255 * node_0.cos_theta_o - _S247 * _S248;
+    var _S257 : bool = _S247 > (node_0.cos_theta_o);
+    var _S258 : f32 = select(_S256, 0.0f, _S257);
+    var _S259 : f32 = cosSubClamped(_S258, _S254, _S252, _S251);
+    var _S260 : bool = _S259 <= 0.0f;
+    if(_S260)
+    {
+        return 0.0f;
+    }
+    var _S261 : f32 = - dot(_S244, normal_0);
+    var _S262 : f32 = node_0.phi * _S259 / max(_S245, length(_S242) / 2.0f);
+    var _S263 : f32 = sine(_S261);
+    var _S264 : f32 = cosSubClamped(_S263, _S261, _S252, _S251);
+    var _S265 : bool = (dot(normal_0, normal_0)) == 0.0f;
+    var _S266 : f32 = select(_S264, 1.0f, _S265);
+    return max(_S262 * _S266, 0.0f);
+}
+
+fn solidAngle( probability_0 : f32,  normal_1 : vec3<f32>,  toward_0 : vec3<f32>) -> f32
+{
+    return 2.0f * probability_0 * pow(length(toward_0), 3.0f) / abs(dot(normal_1, toward_0));
+}
+
+fn pickChild( first_0 : LightBounds,  second_0 : LightBounds,  p_1 : vec3<f32>,  normal_2 : vec3<f32>,  pick_0 : ptr<function, f32>,  probability_1 : ptr<function, f32>) -> u32
+{
+    var _S267 : f32 = importance(first_0, p_1, normal_2);
+    var _S268 : f32 = importance(second_0, p_1, normal_2);
+    var _S269 : vec2<f32> = vec2<f32>(_S267, _S268);
+    var _S270 : bool = _S267 == 0.0f;
+    var _S271 : bool;
+    if(_S270)
+    {
+        _S271 = _S268 == 0.0f;
+    }
+    else
+    {
+        _S271 = false;
+    }
+    if(_S271)
+    {
+        return u32(2);
+    }
+    var _S272 : f32 = _S267 + _S268;
+    var _S273 : bool = _S268 > 0.0f;
+    if(_S273)
+    {
+        _S271 = ((*pick_0) * _S272) >= _S267;
+    }
+    else
+    {
+        _S271 = false;
+    }
+    var _S274 : u32 = select(u32(0), u32(1), _S271);
+    var _S275 : f32 = min(((*pick_0) * _S272 - f32(_S274) * _S267) / _S269[_S274], 0.99999994039535522f);
+    (*pick_0) = _S275;
+    var _S276 : f32 = (*probability_1) * (_S269[_S274] / _S272);
+    (*probability_1) = _S276;
+    return _S274;
+}
+
+fn childShare( first_1 : LightBounds,  second_1 : LightBounds,  p_2 : vec3<f32>,  normal_3 : vec3<f32>,  child_0 : u32) -> f32
+{
+    var _S277 : f32 = importance(first_1, p_2, normal_3);
+    var _S278 : f32 = importance(second_1, p_2, normal_3);
+    var _S279 : vec2<f32> = vec2<f32>(_S277, _S278);
+    var _S280 : f32 = _S279[child_0] / (_S277 + _S278);
+    var _S281 : bool = (_S279[child_0]) > 0.0f;
+    var _S282 : f32 = select(0.0f, _S280, _S281);
+    return _S282;
+}
+
+fn powerHeuristic( a_5 : f32,  b_1 : f32) -> f32
+{
+    var _S283 : f32 = 1.0f / (1.0f + b_1 / a_5 * (b_1 / a_5));
+    var _S284 : bool = b_1 > 0.0f;
+    var _S285 : f32 = select(1.0f, _S283, _S284);
+    return _S285;
+}
+
+fn sphereDensity( center_0 : vec3<f32>,  radius_1 : f32,  p_3 : vec3<f32>) -> f32
+{
+    var _S286 : vec3<f32> = center_0 - p_3;
+    var _S287 : f32 = radius_1 * radius_1 / dot(_S286, _S286);
+    var _S288 : bool = _S287 >= 1.0f;
+    if(_S288)
+    {
+        return 0.07957746833562851f;
+    }
+    return (1.0f + sqrt(1.0f - _S287)) / (6.28318548202514648f * _S287);
+}
+
+fn sampleSphere( center_1 : vec3<f32>,  radius_2 : f32,  p_4 : vec3<f32>,  u1_0 : f32,  u2_0 : f32) -> vec3<f32>
+{
+    var _S289 : vec3<f32> = center_1 - p_4;
+    var _S290 : f32 = radius_2 * radius_2 / dot(_S289, _S289);
+    var _S291 : f32 = u1_0 * _S290 / (1.0f + sqrt(max(1.0f - _S290, 0.0f)));
+    var _S292 : f32 = 2.0f * u1_0;
+    var _S293 : bool = _S290 >= 1.0f;
+    var _S294 : f32 = select(_S291, _S292, _S293);
+    var _S295 : f32 = sqrt(max(_S294 * (2.0f - _S294), 0.0f));
+    var _S296 : f32 = 6.28318548202514648f * u2_0;
+    var _S297 : vec3<f32> = vec3<f32>(_S295 * cos(_S296), 1.0f - _S294, _S295 * sin(_S296));
+    var _S298 : vec3<f32> = (normalize((_S289)));
+    var _S299 : vec3<f32> = tangentToWorld(_S297, _S298);
+    return _S299;
+}
+
