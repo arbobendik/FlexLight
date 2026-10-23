@@ -607,7 +607,7 @@ SampledColor reservoirSample(Material material, float eta_i, float eta_o, Ray ca
         // Apply inverse square law
         vec3 brightness = light.color * intensity / max(len * len, BIAS);
         // Calculate BSDF for light, its visible normal from a stream of its own, apart from the selection's numbers
-        vec3 color_with_smooth = BSDF(camera_ray.unit_direction, l, smooth_n, geometry_n, material, eta_i, eta_o, ~random_state);
+        vec3 color_with_smooth = BSDF(camera_ray.unit_direction, l, smooth_n, geometry_n, material, eta_i, eta_o, stream(random_state, 1u));
         vec3 color_for_light = color_with_smooth * brightness;
         float w_i = rgb_to_greyscale(color_for_light);
         // Skip light if its contribution is too small
@@ -920,7 +920,7 @@ void main() {
         // Generate hit struct for pathtracer
         Hit init_hit = Hit(uvw.yz, instance_index, triangle_index, 0u, distance(absolute_position, camera_position));
         // Init random state
-        uint random_state = (temporal_target + 1u) * (row * render_size.x + uint(screen_pos.x));
+        uint random_state = stream(hash(frame), uint(screen_pos.x) + render_size.x * row);
         // Generate multiple samples
         for (uint i = 0u; i < samples; i++) {
             SampledColor sampled_color = lightTrace(init_hit, absolute_position, camera_position, random_state);
