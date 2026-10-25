@@ -119,6 +119,8 @@ struct Material {
 
 // Whether the scene has a translucent material: without, materials read as none, and translucency compiles out
 override TRANSLUCENT: bool = false;
+// Whether the scene has a transmissive material of IOR 1: without, every occluder blocks shadow rays
+override STRAIGHT_THROUGH: bool = false;
 
 struct Light {
     position: vec3<f32>,
@@ -335,7 +337,7 @@ fn raySphere(center: vec3<f32>, radius: f32, ray: Ray, max_len: f32) -> f32 {
 }
 
 // Test for closest ray triangle intersection
-fn traverseTriangleBVH(instance_index: u32, ray: Ray, max_len: f32) -> Hit {
+fn traverseTriangleBVH(instance_index: u32, ray: Ray, max_len: f32, skip: Hit) -> Hit {
     // Maximal distance a triangle can be away from the ray origin
     let instance_uint_offset = instance_index * INSTANCE_UINT_SIZE;
 
@@ -379,7 +381,8 @@ fn traverseTriangleBVH(instance_index: u32, ray: Ray, max_len: f32) -> Hit {
             // Run Moeller-Trumbore algorithm for both triangles
             // Test if ray even intersects
             let intersect0: Intersect = moellerTrumbore(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, hit.distance * len_factor);
-            if (intersect0.distance != 0.0) {
+            if (intersect0.distance != 0.0 && !(instance_index == skip.instance_index
+                && triangle_instance_offset / TRIANGLE_SIZE + indicator_and_children.y == skip.triangle_index)) {
                 // Calculate intersection point
                 hit.distance = intersect0.distance * len_factor_inv;
                 hit.uv = intersect0.uv;
@@ -390,7 +393,8 @@ fn traverseTriangleBVH(instance_index: u32, ray: Ray, max_len: f32) -> Hit {
             if (indicator_and_children.z != UINT_MAX) {
                 // Test if ray even intersects
                 let intersect1: Intersect = moellerTrumbore(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, hit.distance * len_factor);
-                if (intersect1.distance != 0.0) {
+                if (intersect1.distance != 0.0 && !(instance_index == skip.instance_index
+                    && triangle_instance_offset / TRIANGLE_SIZE + indicator_and_children.z == skip.triangle_index)) {
                     // Calculate intersection point
                     hit.distance = intersect1.distance * len_factor_inv;
                     hit.uv = intersect1.uv;
@@ -427,7 +431,8 @@ fn traverseTriangleBVH(instance_index: u32, ray: Ray, max_len: f32) -> Hit {
 }
 
 // Simplified rayTracer to only test if ray intersects anything
-fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32) -> Hit {
+// skip: the triangle a straight pass leaves by, which its continuing ray ignores; instance UINT_MAX for none
+fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip: Hit) -> Hit {
     // Hit object
     // Maximal distance a triangle can be away from the ray origin is max_len at initialisation
     var hit: Hit = Hit(vec2<f32>(0.0f, 0.0f), UINT_MAX, UINT_MAX, 0u, max_len);
@@ -486,13 +491,13 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32) -> H
         if (indicator == 0u) {
             // If node is an instance, test for intersection, closest first
             if (dist_near != POW32) {
-                let new_hit: Hit = traverseTriangleBVH(near_child, ray, hit.distance);
+                let new_hit: Hit = traverseTriangleBVH(near_child, ray, hit.distance, skip);
                 if (new_hit.distance < hit.distance) {
                     hit = new_hit;
                 }
             }
             if (dist_far != POW32 && dist_far < hit.distance) {
-                let new_hit: Hit = traverseTriangleBVH(far_child, ray, hit.distance);
+                let new_hit: Hit = traverseTriangleBVH(far_child, ray, hit.distance, skip);
                 if (new_hit.distance < hit.distance) {
                     hit = new_hit;
                 }
@@ -516,7 +521,7 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32) -> H
 }
 
 // Simplified rayTracer to only test if ray intersects anything
-fn shadowTraverseTriangleBVH(instance_index: u32, ray: Ray, l: f32, two_sided: bool, skip: vec2<u32>) -> bool {
+fn shadowTraverseTriangleBVH(instance_index: u32, ray: Ray, l: f32, two_sided: bool) -> bool {
     // Maximal distance a triangle can be away from the ray origin
     let instance_uint_offset = instance_index * INSTANCE_UINT_SIZE;
 
@@ -549,14 +554,14 @@ fn shadowTraverseTriangleBVH(instance_index: u32, ray: Ray, l: f32, two_sided: b
         let bv2 = access_triangle_bounding_vertices(vertex_offset + 2u);
 
         if (indicator_and_children.x == 0u) {
-            if (any(vec2<u32>(instance_index, indicator_and_children.y) != skip) && moellerTrumboreCull(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, max_len, two_sided)) {
+            if (moellerTrumboreCull(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, max_len, two_sided)) {
                 return true;
             }
 
             if (indicator_and_children.z != UINT_MAX) {
                 let bv3 = access_triangle_bounding_vertices(vertex_offset + 3u);
                 let bv4 = access_triangle_bounding_vertices(vertex_offset + 4u);
-                if (any(vec2<u32>(instance_index, indicator_and_children.z) != skip) && moellerTrumboreCull(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, max_len, two_sided)) {
+                if (moellerTrumboreCull(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, max_len, two_sided)) {
                     return true;
                 }
             }
@@ -586,7 +591,7 @@ fn shadowTraverseTriangleBVH(instance_index: u32, ray: Ray, l: f32, two_sided: b
 }
 
 // Simplified rayTracer to only test if ray intersects anything
-fn shadowTraverseInstanceBVH(ray: Ray, l: f32, two_sided: bool, skip: vec2<u32>) -> bool {
+fn shadowTraverseInstanceBVH(ray: Ray, l: f32, two_sided: bool) -> bool {
     // Get texture size as max iteration value
     var stack = array<u32, 16>();
     var stack_index: u32 = 1u;
@@ -624,12 +629,12 @@ fn shadowTraverseInstanceBVH(ray: Ray, l: f32, two_sided: bool, skip: vec2<u32>)
         if (indicator == 0u) {
             // If node is a triangle, test for intersection, closest first
             if (dist_near != POW32) {
-                if (shadowTraverseTriangleBVH(near_child, ray, l, two_sided, skip)) {
+                if (shadowTraverseTriangleBVH(near_child, ray, l, two_sided)) {
                     return true;
                 }
             }
             if (dist_far != POW32) {
-                if (shadowTraverseTriangleBVH(far_child, ray, l, two_sided, skip)) {
+                if (shadowTraverseTriangleBVH(far_child, ray, l, two_sided)) {
                     return true;
                 }
             }
@@ -661,18 +666,42 @@ struct SampledColor {
     random_state: u32
 }
 
-// Shadow test toward a light sample, including the quick exit for lights behind the shading normal, skipping the light's
-// triangle it ends on, by instance and local index
-fn occluded(origin: vec3<f32>, smooth_n: vec3<f32>, geometry_offset: f32, light_dir: vec3<f32>, skip: vec2<u32>) -> bool {
+// Light let through along a shadow ray of length l: occluders of IOR 1 pass it straight through, layer by layer from the
+// nearest, by FlexKernels' occluderTransmittance, as flex-cuda-pt's light sampling; any other occluder blocks it. Each
+// layer lies beyond BIAS from the last, so the layers end with the length left
+fn shadowTransmittance(ray: Ray, l: f32) -> vec3<f32> {
+    if (!shadowTraverseInstanceBVH(ray, l, true)) {
+        return vec3<f32>(1.0f);
+    }
+    var transmitted: vec3<f32> = vec3<f32>(f32(STRAIGHT_THROUGH));
+    var start: vec3<f32> = ray.origin;
+    var left: f32 = l;
+    while (any(transmitted > vec3<f32>(0.0f))) {
+        let hit: Hit = traverseInstanceBVH(Ray(start, ray.unit_direction), false, left,
+            Hit(vec2<f32>(0.0f, 0.0f), UINT_MAX, UINT_MAX, 0u, 0.0f));
+        if (hit.instance_index == UINT_MAX) {
+            return transmitted;
+        }
+        let surface: Surface = surfaceAt(hit, start, 0u);
+        transmitted *= occluderTransmittance(ray.unit_direction, surface.smooth_n, surface.material, 1.0f);
+        start += ray.unit_direction * hit.distance;
+        left -= hit.distance;
+    }
+    return transmitted;
+}
+
+// Shadow test toward a light sample, including the quick exit for lights behind the shading normal, along the shared
+// segment: short of its end
+fn lightTransmittance(origin: vec3<f32>, smooth_n: vec3<f32>, geometry_offset: f32, light_dir: vec3<f32>) -> vec3<f32> {
     let unit_light_dir: vec3<f32> = normalize(light_dir);
     // Compute quick exit criterion to potentially skip expensive shadow test
     if (dot(smooth_n, unit_light_dir) < 0.0f) {
-        return true;
+        return vec3<f32>(0.0f);
     }
     // Apply geometry offset
     let offset_target: vec3<f32> = origin + geometry_offset * smooth_n;
     let light_ray: Ray = Ray(offset_target, unit_light_dir);
-    return shadowTraverseInstanceBVH(light_ray, length(light_dir), true, skip);
+    return shadowTransmittance(light_ray, shadowLength(light_dir));
 }
 
 fn access_light_tree(index: u32) -> vec4<u32> {
@@ -705,34 +734,46 @@ struct TreeSample {
     random_state: u32
 }
 
+// Whether material has Blender's Translucent BSDF, a thin surface transmitting diffusely
+fn isTranslucent(material: Material) -> bool {
+    return rgb_to_greyscale(material.translucent) > 0.0f;
+}
+
 // Light sampling, as flex-cuda-pt's sampleLight: a light the light BVH picks by its importance to origin, a uniform point
-// on it or a direction in the cone of its sphere, seen from origin lifted by geometry_offset in front of smooth_n
-fn sampleLightTree(origin: vec3<f32>, smooth_n: vec3<f32>, geometry_offset: f32, init_random_state: u32) -> TreeSample {
+// on it or a direction in the cone of its sphere, seen from origin lifted by geometry_offset in front of smooth_n. Sided,
+// for translucent surfaces, light all around, origin lifted to the side of the face geometry_n the light lies on
+fn sampleLightTree(origin: vec3<f32>, smooth_n: vec3<f32>, geometry_n: vec3<f32>, geometry_offset: f32, sided: bool, init_random_state: u32) -> TreeSample {
     let random_pick: Random = pcg(init_random_state);
     let random_side: Random = pcg(random_pick.state);
     let random_along: Random = pcg(random_side.state);
     var sample: TreeSample = TreeSample(vec3<f32>(0.0f), vec3<f32>(0.0f), 0.0f, random_along.state);
-    let start: vec3<f32> = origin + geometry_offset * smooth_n;
+    let normal: vec3<f32> = select(smooth_n, vec3<f32>(0.0f), sided);
+    var lift_n: vec3<f32> = smooth_n;
+    var start: vec3<f32> = origin + geometry_offset * lift_n;
     // From the root down to either child by its share of importance (pbrt-v4's BVHLightSampler::Sample)
     var pick: f32 = random_pick.value;
     var probability: f32 = 1.0f;
     var n: u32 = 0u;
     while (access_light_tree(4u + 4u * n).x == 0u) {
         let second: u32 = access_light_tree(3u + 4u * n).w;
-        let child: u32 = pickChild(lightBounds(n + 1u), lightBounds(second), origin, smooth_n, &pick, &probability);
+        let child: u32 = pickChild(lightBounds(n + 1u), lightBounds(second), origin, normal, &pick, &probability);
         if (child > 1u) {
             return sample;
         }
         n = select(n + 1u, second, child == 1u);
     }
-    if (n == 0u && !(importance(lightBounds(0u), origin, smooth_n) > 0.0f)) {
+    if (n == 0u && !(importance(lightBounds(0u), origin, normal) > 0.0f)) {
         return sample;
     }
     let leaf: vec4<u32> = access_light_tree(4u + 4u * n);
-    // Vector from start to the end of the shadow ray, as occluded() casts it from there
+    // Vector from start to the end of the shadow ray, as lightTransmittance() casts it from there
     var shadow: vec3<f32>;
     if (leaf.x == 2u) {
         let light: Light = lights[leaf.y];
+        if (sided) {
+            lift_n = smooth_n * sign(dot(geometry_n, light.position - origin));
+            start = origin + geometry_offset * lift_n;
+        }
         if (light.variance == 0.0f) {
             // Delta light at the center
             shadow = light.position - start;
@@ -750,20 +791,22 @@ fn sampleLightTree(origin: vec3<f32>, smooth_n: vec3<f32>, geometry_offset: f32,
         let side: f32 = sqrt(random_side.value);
         let uv: vec2<f32> = vec2<f32>(side * (1.0f - random_along.value), side * random_along.value);
         let point: vec3<f32> = t * vec3<f32>(1.0f - side, uv);
-        if (!(dot(smooth_n, point - origin) > 0.0f)) {
+        if (sided) {
+            lift_n = smooth_n * sign(dot(geometry_n, point - origin));
+            start = origin + geometry_offset * lift_n;
+        } else if (!(dot(smooth_n, point - origin) > 0.0f)) {
             return sample;
         }
-        // Emission at the point as the path tracer shades it, toward its smooth normal, the shadow ray ending in front of it
+        // Emission at the point as the path tracer shades it, toward its smooth normal, the shadow ray ending short of it
         let surface: Surface = surfaceAt(Hit(uv, leaf.y, triangle_index, 0u, 0.0f), point, random_along.state);
         sample.random_state = surface.random_state;
         sample.dir = normalize(point - start);
         sample.density = solidAngle(probability, cross(t[1] - t[0], t[2] - t[0]), point - start);
         sample.radiance = select(surface.material.emissive * max(sign(dot(- sample.dir, surface.smooth_n)), 0.0f), vec3<f32>(0.0f), surface.skip) / sample.density;
-        shadow = point + surface.smooth_n * surface.geometry_offset - start;
+        shadow = point - start;
     }
-    if (occluded(origin, smooth_n, geometry_offset, shadow, select(vec2<u32>(UINT_MAX), leaf.yz, leaf.x == 1u))) {
-        sample.radiance = vec3<f32>(0.0f);
-    }
+    let transmitted: vec3<f32> = lightTransmittance(origin, lift_n, geometry_offset, shadow);
+    sample.radiance = select(sample.radiance * transmitted, vec3<f32>(0.0f), all(transmitted == vec3<f32>(0.0f)));
     return sample;
 }
 
@@ -776,7 +819,7 @@ fn lightSlot(hit: Hit) -> u32 {
 }
 
 // Density in solid angle of light sampling from origin, lifted to start, picking point on the light of trail slot j, down
-// its trail (pbrt-v4's BVHLightSampler::PMF), as flex-cuda-pt's lightPdf
+// its trail (pbrt-v4's BVHLightSampler::PMF), as flex-cuda-pt's lightPdf; with no smooth_n, sided, all around
 fn lightPdf(origin: vec3<f32>, smooth_n: vec3<f32>, start: vec3<f32>, j: u32, point: vec3<f32>) -> f32 {
     let trail_texel: vec4<u32> = access_light_tree(access_light_tree(0u).y + j);
     var trail: vec2<u32> = trail_texel.xy;
@@ -788,7 +831,7 @@ fn lightPdf(origin: vec3<f32>, smooth_n: vec3<f32>, start: vec3<f32>, j: u32, po
         n = select(n + 1u, second, (trail.x & 1u) == 1u);
         trail = vec2<u32>((trail.x >> 1u) | (trail.y << 31u), trail.y >> 1u);
     }
-    if (n != trail_texel.z || !(importance(lightBounds(n), origin, smooth_n) > 0.0f) || !(dot(smooth_n, point - origin) > 0.0f)) {
+    if (n != trail_texel.z || !(importance(lightBounds(n), origin, smooth_n) > 0.0f) || (dot(smooth_n, smooth_n) > 0.0f && !(dot(smooth_n, point - origin) > 0.0f))) {
         return 0.0f;
     }
     let leaf: vec4<u32> = access_light_tree(4u + 4u * n);
@@ -821,7 +864,8 @@ fn lightBSDF(in_dir: vec3<f32>, light: TreeSample, smooth_n: vec3<f32>, geometry
 }
 
 // Light sampling at the vertex a ray left, which the emission the ray meets weighs against: whether there was none, the
-// density of the lobe the ray was sampled with, the vertex, its smooth normal and the start of its shadow rays
+// density of the lobe the ray was sampled with, the vertex, the normal its light sampling orients by, none sided, and the
+// start of its shadow rays
 struct NEEVertex {
     none: bool,
     pdf: f32,
@@ -1002,7 +1046,7 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, init_random_s
                 // Light sampling where neeDecision chooses it, weighted against sampling the BSDF
                 let nee: bool = neeDecision(material, n_dot_v, eta_i, eta_o);
                 if (nee) {
-                    let light: TreeSample = sampleLightTree(ray.origin, smooth_n, geometry_offset, random_state);
+                    let light: TreeSample = sampleLightTree(ray.origin, smooth_n, geometry_n, geometry_offset, isTranslucent(material), random_state);
                     final_color += lightBSDF(ray.unit_direction, light, smooth_n, geometry_n, material, eta_i, eta_o, i < uniforms_uint.max_bounces, hash(random_state)) * importancy_factor;
                     random_state = light.random_state;
                 }
@@ -1053,21 +1097,23 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, init_random_s
                 }
                 // Delta lobes have no competing light sample, straight transmission keeps the preceding vertex's weights
                 let delta: bool = bsdf_sampled.lobe != LOBE_DIFFUSE && (material.roughness == 0.0f || (bsdf_sampled.lobe == LOBE_REFRACT && eta_i == eta_o));
+                // Translucent surfaces are thin: the diffuse lobe leaves through to the other side of the face, into no medium
+                let through: bool = isTranslucent(material) && bsdf_sampled.lobe == LOBE_DIFFUSE && dot(bsdf_sampled.unit_direction, geometry_n) < 0.0f;
                 // Rays sampled to the wrong side of the face, sampled again or mirrored, have no density: no light sample competes
                 if (nee && !delta && expected_out_dir_normal_aligned == out_dir_normal_aligned) {
-                    nee_vertex = NEEVertex(false, bsdf_sampled.pdf, ray.origin, smooth_n, ray.origin + geometry_offset * smooth_n);
+                    nee_vertex = NEEVertex(false, bsdf_sampled.pdf, ray.origin, select(smooth_n, vec3<f32>(0.0f), isTranslucent(material)), ray.origin + geometry_offset * select(smooth_n, - smooth_n, through));
                 } else if (bsdf_sampled.lobe != LOBE_REFRACT || eta_i != eta_o) {
                     nee_vertex.none = true;
                 }
                 // If the scattered ray is on the opposite side of the surface, we have entered or exited the medium.
-                if (bsdf_sampled.refracted) {
+                if (bsdf_sampled.refracted && !through) {
                     is_inside = !is_inside;
                 }
 
                 ray.unit_direction = bsdf_sampled.unit_direction;
                 importancy_factor *= max(bsdf_sampled.throughput, vec3<f32>(0.0f));
 
-                let out_dir_aligned_normal: vec3<f32> = select(smooth_n, - smooth_n, is_inside);
+                let out_dir_aligned_normal: vec3<f32> = select(smooth_n, - smooth_n, is_inside != through);
                 ray.origin += geometry_offset * out_dir_aligned_normal;
             }
         }
@@ -1168,7 +1214,7 @@ fn searchCDF(start: vec2<u32>, step: vec2<u32>, count: u32, u: f32) -> u32 {
 fn skyRadiance(origin: vec3<f32>, surface: Surface, is_inside: bool, dir: vec3<f32>) -> vec3<f32> {
     let inside: bool = is_inside != wrongSide(is_inside, false, dir, surface.geometry_n);
     let ray: Ray = Ray(origin + surface.geometry_offset * select(surface.smooth_n, - surface.smooth_n, inside), dir);
-    return select(env_map_sample(dir), vec3<f32>(0.0f), shadowTraverseInstanceBVH(ray, POW32, true, vec2<u32>(UINT_MAX)));
+    return env_map_sample(dir) * shadowTransmittance(ray, POW32);
 }
 
 struct SkySample {
@@ -1590,7 +1636,7 @@ fn walk(dom: Domain, r: Reservoir, replay: bool, scale: f32, sel: ptr<function, 
             }
             // Light sampling at the reconnection vertex replays its random numbers, as the light may have moved
             if (k == end && end_type == END_NEE) {
-                let light: TreeSample = sampleLightTree(ray.origin, surface.smooth_n, surface.geometry_offset, stream(r.seed, b + STREAM_NEE));
+                let light: TreeSample = sampleLightTree(ray.origin, surface.smooth_n, surface.geometry_n, surface.geometry_offset, isTranslucent(material), stream(r.seed, b + STREAM_NEE));
                 if (!nee || !(rgb_to_greyscale(light.radiance) > 0.0f)) {
                     return fail;
                 }
@@ -1614,7 +1660,7 @@ fn walk(dom: Domain, r: Reservoir, replay: bool, scale: f32, sel: ptr<function, 
             if (rc == RC_LIGHT && nee && !footprint) {
                 // Forced reconnection to the light vertex of next event estimation (Sec. 6.2.3), the point its replayed
                 // random numbers pick again (unit Jacobian)
-                let light: TreeSample = sampleLightTree(ray.origin, surface.smooth_n, surface.geometry_offset, stream(r.seed, b + STREAM_NEE));
+                let light: TreeSample = sampleLightTree(ray.origin, surface.smooth_n, surface.geometry_n, surface.geometry_offset, isTranslucent(material), stream(r.seed, b + STREAM_NEE));
                 if (!(rgb_to_greyscale(light.radiance) > 0.0f)) {
                     return fail;
                 }
@@ -1640,7 +1686,7 @@ fn walk(dom: Domain, r: Reservoir, replay: bool, scale: f32, sel: ptr<function, 
                 offer(sel, withEnd(candidate, END_EMIT, b, throughput * emission), throughput * emission * scale / density);
             }
             if (nee) {
-                let light: TreeSample = sampleLightTree(ray.origin, surface.smooth_n, surface.geometry_offset, stream(r.seed, b + STREAM_NEE));
+                let light: TreeSample = sampleLightTree(ray.origin, surface.smooth_n, surface.geometry_n, surface.geometry_offset, isTranslucent(material), stream(r.seed, b + STREAM_NEE));
                 let f: vec3<f32> = throughput * lightBSDF(ray.unit_direction, light, surface.smooth_n, surface.geometry_n, material, eta.x, eta.y, b < uniforms_uint.max_bounces, surface.random_state);
                 var candidate: Reservoir = chain;
                 if (chain_found) {
