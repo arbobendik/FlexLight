@@ -113,6 +113,7 @@ interface EngineState {
   restir: boolean;
   translucent: boolean;
   sheen: boolean;
+  anisotropic: boolean;
   straightThrough: boolean;
   renderResolution: number;
   antialiasing: WebGPUAntialiasingType;
@@ -140,7 +141,7 @@ export class PathTracerWGPU extends RendererWGPU {
   private previousCamera: Array<number> = [];
   private framesAtRest: number = 0;
   private engineState: EngineState = {
-    temporal: false, restir: false, translucent: false, sheen: false, straightThrough: false,
+    temporal: false, restir: false, translucent: false, sheen: false, anisotropic: false, straightThrough: false,
     renderResolution: 0, antialiasing: undefined
   };
 
@@ -393,7 +394,7 @@ export class PathTracerWGPU extends RendererWGPU {
     const rasterPipeline = this.createRenderPipeline(device, PathtracerRasterShader, "raster pipeline", bindGroupLayouts.rasterRenderGroupLayout, bindGroupLayouts.rasterGeometryGroupLayout, bindGroupLayouts.rasterDynamicGroupLayout);
     const computePipeline = device.createComputePipeline({ label: "compute pipeline",
       layout: device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayouts.computeRenderGroupLayout, bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout] }),
-      compute: { module: device.createShaderModule({ code: PATHTRACER_COMPUTE_SHADER }), entryPoint: "compute", constants: { TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) } } });
+      compute: { module: device.createShaderModule({ code: PATHTRACER_COMPUTE_SHADER }), entryPoint: "compute", constants: { TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) } } });
 
     let shiftPipeline: GPUComputePipeline | undefined = undefined;
     let selectiveAveragePipeline: GPUComputePipeline | undefined = undefined;
@@ -424,7 +425,7 @@ export class PathTracerWGPU extends RendererWGPU {
 
     const bindGroupLayouts = this.createBindGroupLayouts(device);
     const pipelines = this.createPipelines(device, bindGroupLayouts);
-    this.restir = this.engineState.restir ? new ReSTIR(device, PATHTRACER_COMPUTE_SHADER, [bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout], { TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) }) : undefined;
+    this.restir = this.engineState.restir ? new ReSTIR(device, PATHTRACER_COMPUTE_SHADER, [bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout], { TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) }) : undefined;
     // Render passes are given attachments to write into.
     const renderPassColorAttachment: GPURenderPassColorAttachment = { view: context.getCurrentTexture().createView(), clearValue: [0, 0, 0, 0], loadOp: "clear", storeOp: "store" };
     const renderPassDescriptor = { colorAttachments: [renderPassColorAttachment] };
@@ -470,11 +471,12 @@ export class PathTracerWGPU extends RendererWGPU {
   ) {
     if (!this.isRunning) return;
     // Check if recompile is required
-    if (this.engineState.temporal !== this.config.temporal || this.engineState.restir !== this.config.restir || this.engineState.renderResolution !== this.config.renderResolution || this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.straightThrough !== this.scene.straightThrough) {
+    if (this.engineState.temporal !== this.config.temporal || this.engineState.restir !== this.config.restir || this.engineState.renderResolution !== this.config.renderResolution || this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.straightThrough !== this.scene.straightThrough) {
       this.engineState.temporal = this.config.temporal;
       this.engineState.restir = this.config.restir;
       this.engineState.translucent = this.scene.translucent;
       this.engineState.sheen = this.scene.sheen;
+      this.engineState.anisotropic = this.scene.anisotropic;
       this.engineState.straightThrough = this.scene.straightThrough;
       this.engineState.renderResolution = this.config.renderResolution;
       // Unbind GPUBuffers
