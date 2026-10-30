@@ -404,6 +404,8 @@ struct SampleBSDF {
     vec3 throughput;
     uint random_state;
     bool refracted;
+    // Whether the diffuse lobe drew it
+    bool diffuse;
 };
 
 // SampleBSDF takes in incoming direction, surface normal, material and random state and returns an outgoing direction with throughput according to the BSDF for global illumination
@@ -452,7 +454,7 @@ SampleBSDF sampleBSDF(vec3 in_dir, vec3 n, Material material, float eta_i, float
     float p_reflect = reflect_component * total_component_inv;
     float p_refract = refract_component * total_component_inv;
 
-    SampleBSDF bsdf_sample = SampleBSDF(vec3(1.0), vec3(1.0), 0u, false);
+    SampleBSDF bsdf_sample = SampleBSDF(vec3(1.0), vec3(1.0), 0u, false, false);
     Random random_p = pcg(random_state);
     random_state = random_p.state;
     // Diffuse case
@@ -472,6 +474,7 @@ SampleBSDF sampleBSDF(vec3 in_dir, vec3 n, Material material, float eta_i, float
         // translucent color over its share through, the albedo over the rest
         bsdf_sample.throughput = diffuse_weight * (through ? material.translucent / share : material.albedo / (1.0 - share)) / p_diffuse;
         bsdf_sample.refracted = through;
+        bsdf_sample.diffuse = true;
         return bsdf_sample;
     }
     // Refractive case
@@ -638,15 +641,17 @@ SampledColor reservoirSample(Material material, float eta_i, float eta_o, Ray ca
         }
     }
 
-    vec3 unit_light_dir = normalize(reservoir_dir - geometry_offset * smooth_n);
+    // Translucent surfaces see light all around, the shadow ray lifted to the side of the face the light lies on
+    vec3 lift_n = rgb_to_greyscale(material.translucent) > 0.0 ? smooth_n * sign(dot(geometry_n, reservoir_dir)) : smooth_n;
+    vec3 unit_light_dir = normalize(reservoir_dir - geometry_offset * lift_n);
     // Compute quick exit criterion to potentially skip expensive shadow test
-    bool show_shadow = w_sum == 0.0 || dot(smooth_n, unit_light_dir) < 0.0;
+    bool show_shadow = w_sum == 0.0 || dot(lift_n, unit_light_dir) < 0.0;
     // Test if in shadow
     if (show_shadow) {
         return SampledColor(vec3(0.0), random_state);
     }
     // Apply geometry offset
-    vec3 offset_target = camera_ray.origin + geometry_offset * smooth_n;
+    vec3 offset_target = camera_ray.origin + geometry_offset * lift_n;
     vec3 shadow = camera_ray.origin + reservoir_dir - offset_target;
     Ray light_ray = Ray(offset_target, normalize(shadow));
 
@@ -682,7 +687,6 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
     Ray ray = Ray(origin, normalize(origin - camera));
     uint random_state = init_random_state;
     bool add_ambient = false;
-    bool is_inside = false;
     uint i = 0u;
     // Precalculate random sphere
     RandomSphere light_offset_sphere = random_sphere(random_state);
@@ -746,6 +750,9 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
             vec2 barycentric = fract(mat3x2(t4.zw, t5.xy, t5.zw) * geometry_uvw);
             // Sample material
             Material material = access_instance_material(hit.instance_index);
+            // Told by the face each ray meets, not kept along the path: a translucent face that transmits lets rays through by its
+            // diffuse lobe too, which counts as no way into glass
+            bool is_inside = material.transmission > 0.0 && dot(ray.unit_direction, geometry_n) > 0.0;
             // If the ray is inside a medium, apply Beer's law for absorption.
             if (is_inside) {
                 // The amount of light transmitted is T = exp(-sigma_a * d).
@@ -853,21 +860,17 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                         // Redirect outgoing ray according to new bsdf sample.
                         bsdf_sampled.unit_direction = geometry_bsdf_sampled.unit_direction;
                         bsdf_sampled.refracted = geometry_bsdf_sampled.refracted;
+                        bsdf_sampled.diffuse = geometry_bsdf_sampled.diffuse;
                         // Multiply to compute combined throughput, doing proper self shadowing.
                         bsdf_sampled.throughput = geometry_bsdf_sampled.throughput;
                     } else {
                         bsdf_sampled.unit_direction -= 2.0 * dot(bsdf_sampled.unit_direction, geometry_n) * geometry_n;
                     }
                 }
-                // If the scattered ray is on the opposite side of the surface, we have entered or exited the medium.
-                if (bsdf_sampled.refracted) {
-                    is_inside = !is_inside;
-                }
-
                 ray.unit_direction = bsdf_sampled.unit_direction;
                 importancy_factor *= max(bsdf_sampled.throughput, vec3(0.0));
 
-                vec3 out_dir_aligned_normal = is_inside ? - smooth_n : smooth_n;
+                vec3 out_dir_aligned_normal = dot(bsdf_sampled.unit_direction, geometry_n) < 0.0 ? - smooth_n : smooth_n;
                 ray.origin += geometry_offset * out_dir_aligned_normal;
             }
         }
