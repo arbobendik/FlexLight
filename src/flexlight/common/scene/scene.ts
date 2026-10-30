@@ -61,6 +61,12 @@ export class Scene {
         return false;
     }
 
+    // Whether an instance's material has a sheen, which the path tracer compiles sheen in for alone
+    get sheen () {
+        for (const instance of this.instances) if (instance._material.sheen.x + instance._material.sheen.y + instance._material.sheen.z > 0) return true;
+        return false;
+    }
+
     // Whether an instance's material transmits at IOR 1, which shadow rays pass straight through, compiled in for it alone
     get straightThrough () {
         for (const instance of this.instances) if (instance._material.ior === 1 && instance._material.transmission > 0) return true;
