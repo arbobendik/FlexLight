@@ -67,6 +67,12 @@ export class Scene {
         return false;
     }
 
+    // Whether an instance's material is anisotropic, which the path tracer compiles anisotropy in for alone
+    get anisotropic () {
+        for (const instance of this.instances) if (instance._material.anisotropy !== 0) return true;
+        return false;
+    }
+
     // Whether an instance's material transmits at IOR 1, which shadow rays pass straight through, compiled in for it alone
     get straightThrough () {
         for (const instance of this.instances) if (instance._material.ior === 1 && instance._material.transmission > 0) return true;
