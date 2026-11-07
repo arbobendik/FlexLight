@@ -100,11 +100,6 @@ override SHEEN: bool = false;
 // Whether the scene has an anisotropic material: without, materials read as isotropic, and anisotropy compiles out
 override ANISOTROPY: bool = false;
 
-struct Intersect{
-    uv: vec2<f32>,
-    distance: f32
-};
-
 struct Hit {
     uv: vec2<f32>,
     instance_index: u32,
@@ -112,35 +107,6 @@ struct Hit {
     is_point_light: u32,
     distance: f32,
 };
-
-
-fn moellerTrumbore(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, l: f32) -> Intersect {
-    let edge1: vec3<f32> = b - a;
-    let edge2: vec3<f32> = c - a;
-    let pvec: vec3<f32> = cross(ray.unit_direction, edge2);
-    let det: f32 = dot(edge1, pvec);
-    if(abs(det) < BIAS) {
-        return Intersect(vec2<f32>(0.0f, 0.0f), 0.0f);
-    }
-    let inv_det: f32 = 1.0f / det;
-    let tvec: vec3<f32> = ray.origin - a;
-    let u: f32 = dot(tvec, pvec) * inv_det;
-    if(u < BIAS || u > 1.0f) {
-        return Intersect(vec2<f32>(0.0f, 0.0f), 0.0f);
-    }
-    let qvec: vec3<f32> = cross(tvec, edge1);
-    let v: f32 = dot(ray.unit_direction, qvec) * inv_det;
-    let uv_sum: f32 = u + v;
-    if(v < BIAS || uv_sum > 1.0f) {
-        return Intersect(vec2<f32>(0.0f, 0.0f), 0.0f);
-    }
-    let s: f32 = dot(edge2, qvec) * inv_det;
-    if(s <= l && s > BIAS) {
-        return Intersect(vec2<f32>(u, v), s);
-    } else {
-        return Intersect(vec2<f32>(0.0f, 0.0f), 0.0f);
-    }
-}
 
 // Ray sphere intersection test.
 fn raySphere(center: vec3<f32>, radius: f32, ray: Ray, max_len: f32) -> f32 {
@@ -211,22 +177,22 @@ fn traverseTriangleBVH(instance_index: u32, ray: Ray, max_len: f32) -> Hit {
         if (indicator_and_children.x == 0u) {
             // Run Moeller-Trumbore algorithm for both triangles
             // Test if ray even intersects
-            let intersect0: Intersect = moellerTrumbore(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, hit.distance * len_factor);
-            if (intersect0.distance != 0.0) {
+            let intersect0: vec3<f32> = rayTriangle(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, hit.distance * len_factor, true);
+            if (intersect0.z != 0.0) {
                 // Calculate intersection point
-                hit.distance = intersect0.distance * len_factor_inv;
-                hit.uv = intersect0.uv;
+                hit.distance = intersect0.z * len_factor_inv;
+                hit.uv = intersect0.xy;
                 hit.instance_index = instance_index;
                 hit.triangle_index = triangle_instance_offset / TRIANGLE_SIZE + indicator_and_children.y;
             }
 
             if (indicator_and_children.z != UINT_MAX) {
                 // Test if ray even intersects
-                let intersect1: Intersect = moellerTrumbore(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, hit.distance * len_factor);
-                if (intersect1.distance != 0.0) {
+                let intersect1: vec3<f32> = rayTriangle(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, hit.distance * len_factor, true);
+                if (intersect1.z != 0.0) {
                     // Calculate intersection point
-                    hit.distance = intersect1.distance * len_factor_inv;
-                    hit.uv = intersect1.uv;
+                    hit.distance = intersect1.z * len_factor_inv;
+                    hit.uv = intersect1.xy;
                     hit.instance_index = instance_index;
                     hit.triangle_index = triangle_instance_offset / TRIANGLE_SIZE + indicator_and_children.z;
                 }
@@ -346,76 +312,6 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32) -> H
     }
     // Return hit object
     return hit;
-}
-
-// Simplified rayTracer to only test if ray intersects anything
-fn shadowTraverseTriangleBVH(instance_index: u32, ray: Ray, l: f32, two_sided: bool) -> bool {
-    // Maximal distance a triangle can be away from the ray origin
-    let instance_uint_offset = instance_index * INSTANCE_UINT_SIZE;
-
-    let inverse_transform: Transform = instance_transform[instance_index * 2u + 1u];
-    let inverse_dir = inverse_transform.rotation * ray.unit_direction;
-
-    let t_ray = Ray(
-        inverse_transform.rotation * (ray.origin + inverse_transform.shift),
-        normalize(inverse_dir)
-    );
-    let max_len: f32 = length(inverse_dir) * l;
-
-    let instance_bvh_offset: u32 = instance_uint[instance_uint_offset + 1u];
-    let instance_vertex_offset: u32 = instance_uint[instance_uint_offset + 2u];
-
-    var stack: array<u32, 24> = array<u32, 24>();
-    var stack_index: u32 = 1u;
-
-    while (stack_index > 0u && stack_index < 24u) {
-        stack_index -= 1u;
-        let node_index: u32 = stack[stack_index];
-
-        let bvh_offset: u32 = instance_bvh_offset + node_index * BVH_TRIANGLE_SIZE;
-        let vertex_offset: u32 = instance_vertex_offset + node_index * TRIANGLE_BOUNDING_VERTICES_SIZE;
-
-        let indicator_and_children: vec3<u32> = access_triangle_bvh(bvh_offset).xyz;
-
-        let bv0 = access_triangle_bounding_vertices(vertex_offset);
-        let bv1 = access_triangle_bounding_vertices(vertex_offset + 1u);
-        let bv2 = access_triangle_bounding_vertices(vertex_offset + 2u);
-
-        if (indicator_and_children.x == 0u) {
-            if (moellerTrumboreCull(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, max_len, two_sided)) {
-                return true;
-            }
-
-            if (indicator_and_children.z != UINT_MAX) {
-                let bv3 = access_triangle_bounding_vertices(vertex_offset + 3u);
-                let bv4 = access_triangle_bounding_vertices(vertex_offset + 4u);
-                if (moellerTrumboreCull(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, max_len, two_sided)) {
-                    return true;
-                }
-            }
-        } else {
-            let dist0: f32 = rayBoundingVolume(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), t_ray, max_len);
-            var dist1: f32 = POW32;
-            if (indicator_and_children.z != UINT_MAX) {
-                dist1 = rayBoundingVolume(vec3<f32>(bv1.zw, bv2.x), bv2.yzw, t_ray, max_len);
-            }
-
-            let near_child = select(indicator_and_children.z, indicator_and_children.y, dist0 < dist1);
-            let far_child = select(indicator_and_children.y, indicator_and_children.z, dist0 < dist1);
-
-            if (max(dist0, dist1) != POW32) {
-                stack[stack_index] = far_child;
-                stack_index += 1u;
-            }
-            if (min(dist0, dist1) != POW32) {
-                stack[stack_index] = near_child;
-                stack_index += 1u;
-            }
-        }
-    }
-
-    // If nothing was hit, return false (not in shadow)
-    return false;
 }
 
 struct SamplePreCalc {

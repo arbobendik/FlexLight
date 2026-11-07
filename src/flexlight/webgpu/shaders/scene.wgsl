@@ -125,28 +125,104 @@ fn rayBoundingVolume(min_corner: vec3<f32>, max_corner: vec3<f32>, ray: Ray, max
     }
 }
 
-// Simplified Moeller-Trumbore algorithm for detecting only forward facing triangles, or both sides if two_sided
-fn moellerTrumboreCull(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, l: f32, two_sided: bool) -> bool {
+// Where a ray meets a triangle: the weights of b and c and the distance along the ray, 0 for no hit. By Moeller and Trumbore, each
+// edge let out across the ray by eight roundings of a's distance and the edges, more than this test's own rounding: triangles that
+// share an edge overlap there, where a gap let light through. But by an eighth of a weight at most, as one seen nearly from its side
+// would else be met far from its place, and one thinner than the room is no hit, as the ones beside it are
+fn rayTriangle(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, l: f32, two_sided: bool) -> vec3<f32> {
     let edge1: vec3<f32> = b - a;
     let edge2: vec3<f32> = c - a;
+    let tvec: vec3<f32> = ray.origin - a;
     let pvec: vec3<f32> = cross(ray.unit_direction, edge2);
     let det: f32 = dot(edge1, pvec);
-    let inv_det: f32 = 1.0f / det;
-    if(select(det, abs(det), two_sided) < BIAS) {
-        return false;
-    }
-    let tvec: vec3<f32> = ray.origin - a;
-    let u: f32 = dot(tvec, pvec) * inv_det;
-    if(u < BIAS || u > 1.0f) {
-        return false;
+    let size: f32 = select(det, abs(det), two_sided);
+    let extent: vec3<f32> = abs(tvec) + abs(edge1) + abs(edge2);
+    let room: vec2<f32> = max(max(extent.x, extent.y), extent.z) * exp2(-21.0f) * vec2<f32>(dot(abs(pvec), vec3<f32>(1.0f)), dot(abs(edge1), vec3<f32>(1.0f)));
+    let turn: f32 = sign(det);
+    let u: f32 = dot(tvec, pvec) * turn;
+    if (size <= room.x + room.y || u < - min(room.x, 0.125f * size) || u > size + min(room.x + room.y, 0.125f * size)) {
+        return vec3<f32>(0.0f);
     }
     let qvec: vec3<f32> = cross(tvec, edge1);
-    let v: f32 = dot(ray.unit_direction, qvec) * inv_det;
-    if(v < BIAS || u + v > 1.0f) {
-        return false;
+    let v: f32 = dot(ray.unit_direction, qvec) * turn;
+    if (v < - min(room.y, 0.125f * size) || u + v > size + min(room.x + room.y, 0.125f * size)) {
+        return vec3<f32>(0.0f);
     }
-    let s: f32 = dot(edge2, qvec) * inv_det;
-    return (s <= l && s > BIAS);
+    let first: f32 = clamp(u / size, 0.0f, 1.0f);
+    let second: f32 = clamp(v / size, 0.0f, 1.0f - first);
+    // The distance to the place named, so that both agree on a triangle seen nearly from its side too
+    let s: f32 = dot(first * edge1 + second * edge2 - tvec, ray.unit_direction);
+    return select(vec3<f32>(0.0f), vec3<f32>(first, second, s), s <= l && s > BIAS);
+}
+
+// Simplified rayTracer to only test if ray intersects anything
+fn shadowTraverseTriangleBVH(instance_index: u32, ray: Ray, l: f32, two_sided: bool) -> bool {
+    // Maximal distance a triangle can be away from the ray origin
+    let instance_uint_offset = instance_index * INSTANCE_UINT_SIZE;
+
+    let inverse_transform: Transform = instance_transform[instance_index * 2u + 1u];
+    let inverse_dir = inverse_transform.rotation * ray.unit_direction;
+
+    let t_ray = Ray(
+        inverse_transform.rotation * (ray.origin + inverse_transform.shift),
+        normalize(inverse_dir)
+    );
+    let max_len: f32 = length(inverse_dir) * l;
+
+    let instance_bvh_offset: u32 = instance_uint[instance_uint_offset + 1u];
+    let instance_vertex_offset: u32 = instance_uint[instance_uint_offset + 2u];
+
+    var stack: array<u32, 24> = array<u32, 24>();
+    var stack_index: u32 = 1u;
+
+    while (stack_index > 0u && stack_index < 24u) {
+        stack_index -= 1u;
+        let node_index: u32 = stack[stack_index];
+
+        let bvh_offset: u32 = instance_bvh_offset + node_index * BVH_TRIANGLE_SIZE;
+        let vertex_offset: u32 = instance_vertex_offset + node_index * TRIANGLE_BOUNDING_VERTICES_SIZE;
+
+        let indicator_and_children: vec3<u32> = access_triangle_bvh(bvh_offset).xyz;
+
+        let bv0 = access_triangle_bounding_vertices(vertex_offset);
+        let bv1 = access_triangle_bounding_vertices(vertex_offset + 1u);
+        let bv2 = access_triangle_bounding_vertices(vertex_offset + 2u);
+
+        if (indicator_and_children.x == 0u) {
+            if (rayTriangle(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, max_len, two_sided).z != 0.0f) {
+                return true;
+            }
+
+            if (indicator_and_children.z != UINT_MAX) {
+                let bv3 = access_triangle_bounding_vertices(vertex_offset + 3u);
+                let bv4 = access_triangle_bounding_vertices(vertex_offset + 4u);
+                if (rayTriangle(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, max_len, two_sided).z != 0.0f) {
+                    return true;
+                }
+            }
+        } else {
+            let dist0: f32 = rayBoundingVolume(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), t_ray, max_len);
+            var dist1: f32 = POW32;
+            if (indicator_and_children.z != UINT_MAX) {
+                dist1 = rayBoundingVolume(vec3<f32>(bv1.zw, bv2.x), bv2.yzw, t_ray, max_len);
+            }
+
+            let near_child = select(indicator_and_children.z, indicator_and_children.y, dist0 < dist1);
+            let far_child = select(indicator_and_children.y, indicator_and_children.z, dist0 < dist1);
+
+            if (max(dist0, dist1) != POW32) {
+                stack[stack_index] = far_child;
+                stack_index += 1u;
+            }
+            if (min(dist0, dist1) != POW32) {
+                stack[stack_index] = near_child;
+                stack_index += 1u;
+            }
+        }
+    }
+
+    // If nothing was hit, return false (not in shadow)
+    return false;
 }
 
 // Simplified rayTracer to only test if ray intersects anything
