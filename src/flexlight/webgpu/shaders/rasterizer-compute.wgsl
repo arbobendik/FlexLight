@@ -90,65 +90,6 @@ struct Hit {
 };
 
 
-fn textureSample(index: u32, uv: vec2<f32>) -> vec4<f32> {
-    let texture_instance_offset: u32 = index * TEXTURE_INSTANCE_SIZE;
-    // Fetch data from texture instance buffer
-    let texture_data_offset: u32 = texture_instance[texture_instance_offset];
-    let width: u32 = texture_instance[texture_instance_offset + 2u];
-    let height: u32 = texture_instance[texture_instance_offset + 3u];
-
-    // WebGPU quirk of having upsidedown height for textures
-    let texel_position: vec2<f32> = uv * vec2<f32>(f32(width), f32(height));
-    let texel_position_u32: vec2<u32> = vec2<u32>(u32(texel_position.x), u32(texel_position.y));
-
-    let texel_position_mat: mat4x2<f32> = mat4x2<f32>(texel_position, texel_position, texel_position, texel_position);
-
-
-    let t_texel_pos_u32_x: vec4<u32> = vec4<u32>(texel_position_u32.x + 0u, texel_position_u32.x + 1u, texel_position_u32.x + 0u, texel_position_u32.x + 1u);
-    let t_texel_pos_u32_y: vec4<u32> = vec4<u32>(texel_position_u32.y + 0u, texel_position_u32.y + 0u, texel_position_u32.y + 1u, texel_position_u32.y + 1u);
-
-    let texel_pos: mat4x2<f32> = mat4x2<f32>(
-        floor(texel_position + vec2<f32>(0.0f, 0.0f)),
-        floor(texel_position + vec2<f32>(1.0f, 0.0f)),
-        floor(texel_position + vec2<f32>(0.0f, 1.0f)),
-        floor(texel_position + vec2<f32>(1.0f, 1.0f))
-    );
-
-    let difference: mat4x2<f32> = texel_pos - texel_position_mat;
-
-    var texel_weights: vec4<f32> = vec4<f32>(
-        abs(difference[0].x * difference[0].y),
-        abs(difference[1].x * difference[1].y),
-        abs(difference[2].x * difference[2].y),
-        abs(difference[3].x * difference[3].y),
-    );
-
-    // Convert to index
-
-    // let texel_index_00: u32 = texture_data_offset + u32(texel_pos[0].x) + u32(texel_pos[0].y) * width;
-    // let texel_index_10: u32 = texture_data_offset + u32(texel_pos[1].x) + u32(texel_pos[1].y) * width;
-    // let texel_index_01: u32 = texture_data_offset + u32(texel_pos[2].x) + u32(texel_pos[2].y) * width;
-    //let texel_index_11: u32 = texture_data_offset + u32(texel_pos[3].x) + u32(texel_pos[3].y) * width;
-
-    let texel_index: vec4<u32> = texture_data_offset + t_texel_pos_u32_x + t_texel_pos_u32_y * width;
-    // Fetch texel and return result
-    let uint_data_00: vec4<u32> = access_texture_data(texel_index.x);
-    let uint_data_10: vec4<u32> = access_texture_data(texel_index.y);
-    let uint_data_01: vec4<u32> = access_texture_data(texel_index.z);
-    let uint_data_11: vec4<u32> = access_texture_data(texel_index.w);
-
-    let float_data: mat4x4<f32> = mat4x4<f32>(
-        f32(uint_data_00.x), f32(uint_data_00.y), f32(uint_data_00.z), f32(uint_data_00.w),
-        f32(uint_data_10.x), f32(uint_data_10.y), f32(uint_data_10.z), f32(uint_data_10.w),
-        f32(uint_data_01.x), f32(uint_data_01.y), f32(uint_data_01.z), f32(uint_data_01.w),
-        f32(uint_data_11.x), f32(uint_data_11.y), f32(uint_data_11.z), f32(uint_data_11.w)
-    );
-
-
-    // Add weighted texels
-    return float_data * texel_weights.wzyx;
-}
-
 // The share of a triangle by which each of its edges is let out
 const EDGE_ROOM: f32 = exp2(-14.0f);
 
