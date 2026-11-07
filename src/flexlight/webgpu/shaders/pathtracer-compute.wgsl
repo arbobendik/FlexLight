@@ -166,29 +166,6 @@ fn moellerTrumboreCull(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, l: f3
     return (s <= l && s > BIAS);
 }
 
-// Bounding volume intersection test
-fn rayBoundingVolume(min_corner: vec3<f32>, max_corner: vec3<f32>, ray: Ray, max_len: f32) -> f32 {
-    let inv_dir: vec3<f32> = 1.0f / ray.unit_direction;
-    let v0: vec3<f32> = (min_corner - ray.origin) * inv_dir;
-    let v1: vec3<f32> = (max_corner - ray.origin) * inv_dir;
-    let tmin: f32 = max(max(min(v0.x, v1.x), min(v0.y, v1.y)), min(v0.z, v1.z));
-    // Corner less start rounds by its own size alone => a few steps of the distance as room
-    let tmax: f32 = min(min(max(v0.x, v1.x), max(v0.y, v1.y)), max(v0.z, v1.z)) * (1.0f + exp2(-20.0f));
-
-    if (tmax >= max(tmin, BIAS) && tmin < max_len) {
-        return tmin;
-    } else {
-        return POW32;
-    }
-}
-
-// Bounding volume intersection test of an instance's box, let out by the room rounding needs between the world and the instance: eight
-// roundings of the ray's start, or of 2048 units nearer to the origin
-fn rayInstanceBox(min_corner: vec3<f32>, max_corner: vec3<f32>, ray: Ray, max_len: f32) -> f32 {
-    let room: f32 = max(max(max(abs(ray.origin.x), abs(ray.origin.y)), abs(ray.origin.z)), 2048.0f) * exp2(-21.0f);
-    return rayBoundingVolume(min_corner - room, max_corner + room, Ray(ray.origin, ray.unit_direction + 1e-20f), max_len);
-}
-
 // Ray sphere intersection test.
 fn raySphere(center: vec3<f32>, radius: f32, ray: Ray, max_len: f32) -> f32 {
     let L: vec3<f32> = center - ray.origin;
