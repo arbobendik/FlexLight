@@ -20,6 +20,7 @@ const POINT_LIGHT_SIZE: u32 = 3u;
 const PI: f32 = 3.141592653589793;
 const POW32: f32 = 4294967296.0;
 const UINT_MAX: u32 = 4294967295u;
+const UINT_MAX_M1: u32 = 4294967294u;
 const BIAS: f32 = 0.0000152587890625;
 const INV_PI: f32 = 0.3183098861837907;
 const INV_255: f32 = 0.00392156862745098;
@@ -94,16 +95,16 @@ struct Hit {
 const EDGE_ROOM: f32 = exp2(-14.0f);
 
 // Simplified Moeller-Trumbore algorithm for detecting only forward facing triangles
-fn moellerTrumboreCull(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, l: f32) -> bool {
-    let edge1 = b - a;
-    let edge2 = c - a;
-    let pvec = cross(ray.unit_direction, edge2);
-    let det = dot(edge1, pvec);
-    let inv_det = 1.0f / det;
-    let tvec = ray.origin - a;
+fn moellerTrumboreCull(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, l: f32, two_sided: bool) -> bool {
+    let edge1: vec3<f32> = b - a;
+    let edge2: vec3<f32> = c - a;
+    let pvec: vec3<f32> = cross(ray.unit_direction, edge2);
+    let det: f32 = dot(edge1, pvec);
+    let inv_det: f32 = 1.0f / det;
+    let tvec: vec3<f32> = ray.origin - a;
     let u: f32 = dot(tvec, pvec) * inv_det;
     let rounding: f32 = exp2(-20.0f) * sqrt(dot(tvec, tvec) * (dot(edge1, edge1) + dot(edge2, edge2))) * abs(inv_det);
-    if (!(rounding <= 0.25f) || !(det > 0.0f) || u < - EDGE_ROOM || u > 1.0f + EDGE_ROOM) {
+    if (!(rounding <= 0.25f) || !(two_sided || det > 0.0f) || u < - EDGE_ROOM || u > 1.0f + EDGE_ROOM) {
         return false;
     }
     let qvec: vec3<f32> = cross(tvec, edge1);
@@ -116,7 +117,7 @@ fn moellerTrumboreCull(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, l: f3
 }
 
 // Simplified rayTracer to only test if ray intersects anything
-fn shadowTraverseTriangleBVH(instance_index: u32, ray: Ray, l: f32, skip: vec2<u32>) -> bool {
+fn shadowTraverseTriangleBVH(instance_index: u32, ray: Ray, l: f32, two_sided: bool) -> bool {
     // Maximal distance a triangle can be away from the ray origin
     let instance_uint_offset = instance_index * INSTANCE_UINT_SIZE;
 
@@ -149,16 +150,16 @@ fn shadowTraverseTriangleBVH(instance_index: u32, ray: Ray, l: f32, skip: vec2<u
         let bv2 = access_triangle_bounding_vertices(vertex_offset + 2u);
 
         if (indicator_and_children.x == 0u) {
-            if (any(vec2<u32>(instance_index, indicator_and_children.y) != skip) && moellerTrumboreCull(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, max_len)) {
+            if (moellerTrumboreCull(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, max_len, two_sided)) {
                 return true;
             }
 
             if (indicator_and_children.z != UINT_MAX) {
                 let bv3 = access_triangle_bounding_vertices(vertex_offset + 3u);
                 let bv4 = access_triangle_bounding_vertices(vertex_offset + 4u);
-                if (any(vec2<u32>(instance_index, indicator_and_children.z) != skip) && moellerTrumboreCull(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, max_len)) {
+                if (moellerTrumboreCull(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, max_len, two_sided)) {
                     return true;
-                }   
+                }
             }
         } else {
             let dist0: f32 = rayBoundingVolume(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), t_ray, max_len);
@@ -186,7 +187,7 @@ fn shadowTraverseTriangleBVH(instance_index: u32, ray: Ray, l: f32, skip: vec2<u
 }
 
 // Simplified rayTracer to only test if ray intersects anything
-fn shadowTraverseInstanceBVH(ray: Ray, l: f32, skip: vec2<u32>) -> bool {
+fn shadowTraverseInstanceBVH(ray: Ray, l: f32, two_sided: bool) -> bool {
     // Get texture size as max iteration value
     var stack = array<u32, 16>();
     var stack_index: u32 = 1u;
@@ -206,10 +207,13 @@ fn shadowTraverseInstanceBVH(ray: Ray, l: f32, skip: vec2<u32>) -> bool {
         let bv1 = instance_bounding_vertices[vertex_offset + 1u];
         let bv2 = instance_bounding_vertices[vertex_offset + 2u];
 
-        let dist0 = rayInstanceBox(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), ray, l);
-
+        var dist0: f32 = POW32;
         var dist1: f32 = POW32;
-        if (child1 != UINT_MAX) {
+        if (child0 != UINT_MAX_M1) {
+            dist0 = rayInstanceBox(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), ray, l);
+        }
+
+        if (child1 != UINT_MAX && child1 != UINT_MAX_M1) {
             dist1 = rayInstanceBox(vec3<f32>(bv1.zw, bv2.x), bv2.yzw, ray, l);
         }
 
@@ -221,12 +225,12 @@ fn shadowTraverseInstanceBVH(ray: Ray, l: f32, skip: vec2<u32>) -> bool {
         if (indicator == 0u) {
             // If node is a triangle, test for intersection, closest first
             if (dist_near != POW32) {
-                if (shadowTraverseTriangleBVH(near_child, ray, l, skip)) {
+                if (shadowTraverseTriangleBVH(near_child, ray, l, two_sided)) {
                     return true;
                 }
             }
             if (dist_far != POW32) {
-                if (shadowTraverseTriangleBVH(far_child, ray, l, skip)) {
+                if (shadowTraverseTriangleBVH(far_child, ray, l, two_sided)) {
                     return true;
                 }
             }
@@ -285,7 +289,6 @@ fn sample(material: Material, camera_ray: Ray, init_random_state: u32, smooth_n:
 
         var light_dir: vec3<f32> = vec3<f32>(0.0f);
         var color_for_light: vec3<f32> = vec3<f32>(0.0f);
-        var light_target: vec2<u32> = vec2<u32>(UINT_MAX);
 
         // Handle if light is an area light
         if (light.is_area_light == 1.0f) {
@@ -299,8 +302,7 @@ fn sample(material: Material, camera_ray: Ray, init_random_state: u32, smooth_n:
             let triangle_instance_offset: u32 = instance_uint[instance_id * INSTANCE_UINT_SIZE];
 
             // Choose random triangle from instance
-            light_target = vec2<u32>(instance_id, u32(random_triangle.value * triangle_count));
-            let triangle_offset: u32 = triangle_instance_offset + light_target.y * TRIANGLE_SIZE;
+            let triangle_offset: u32 = triangle_instance_offset + u32(random_triangle.value * triangle_count) * TRIANGLE_SIZE;
             // Fetch triangle coordinates from scene graph texture
             let t0 = access_triangle(triangle_offset);
             let t1 = access_triangle(triangle_offset + 1u); 
@@ -318,16 +320,6 @@ fn sample(material: Material, camera_ray: Ray, init_random_state: u32, smooth_n:
             // Compute edge vectors
             let edge1: vec3<f32> = t[1] - t[0];
             let edge2: vec3<f32> = t[2] - t[0];
-            let edge3: vec3<f32> = t[2] - t[1];
-
-            let min_edge_length: f32 = min(length(edge1), min(length(edge2), length(edge3)));
-
-            let light_geometry_n: vec3<f32> = normalize(cross(edge2, edge1));
-            let diffs: vec3<f32> = vec3<f32>(
-                distance(camera_ray.origin, t[0]),
-                distance(camera_ray.origin, t[1]),
-                distance(camera_ray.origin, t[2])
-            );
             // Choose random barycentric coordinates
             let random_value_0: Random = pcg(random_state);
             let random_value_1: Random = pcg(random_value_0.state);
@@ -340,16 +332,6 @@ fn sample(material: Material, camera_ray: Ray, init_random_state: u32, smooth_n:
             let geometry_uvw: vec3<f32> = vec3<f32>(1.0f - u.x - u.y, u.x, u.y);
             // Interpolate smooth normal
             var light_smooth_n: vec3<f32> = normalize(normals * geometry_uvw);
-            // to prevent unnatural hard shadow / reflection borders due to the difference between the smooth normal and geometry
-            let angles: vec3<f32> = acos(abs(vec3<f32>(
-                dot(light_geometry_n, normalize(normals[0])),
-                dot(light_geometry_n, normalize(normals[1])),
-                dot(light_geometry_n, normalize(normals[2]))
-            )));
-            // Limit angles to 45 degrees
-            let angle_tan: vec3<f32> = clamp(tan(angles), vec3<f32>(0.0f), vec3<f32>(PI * 0.25f));
-            // Keep geometry offset within reasonable range
-            let light_geometry_offset: f32 = clamp(dot(diffs * angle_tan, geometry_uvw), 0.0f, min_edge_length * 0.5f);
             // Interpolate point on triangle
             let light_position_raw: vec3<f32> = t * geometry_uvw;
             // Calculate normal
@@ -370,7 +352,7 @@ fn sample(material: Material, camera_ray: Ray, init_random_state: u32, smooth_n:
             color_for_light = BSDF(camera_ray.unit_direction, l, smooth_n, shaded, eta_i, eta_o,
                 dot(geometry_n, - camera_ray.unit_direction) * dot(geometry_n, l) <= 0.0f, random_state,
                 &throughputs, &pdfs) * brightness;
-            light_dir = dir + light_smooth_n * light_geometry_offset;
+            light_dir = dir;
         } else if (light.is_area_light == 0.0f) {
             // CASE 1: Point light
             // Yeild random values and update state
@@ -413,7 +395,7 @@ fn sample(material: Material, camera_ray: Ray, init_random_state: u32, smooth_n:
             let offset_target: vec3<f32> = camera_ray.origin + geometry_offset * smooth_n;
             let shadow: vec3<f32> = camera_ray.origin + light_dir - offset_target;
             let light_ray: Ray = Ray(offset_target, normalize(shadow));
-            if (!shadowTraverseInstanceBVH(light_ray, length(shadow), light_target)) {
+            if (!shadowTraverseInstanceBVH(light_ray, shadowLength(shadow), true)) {
                 local_color += color_for_light;
             }
         }
