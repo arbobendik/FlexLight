@@ -1,0 +1,134 @@
+// The ray, the lights and the reads of the scene's textures the path tracer and the rasterizer share, composed before
+// each, which declares the bindings they read
+// The least a ray leaves a face at p by, where another came to it a way long: four steps of the larger of that way and p's largest
+// coordinate, by which p and the face may lie apart by rounding
+fn roundingLift(p: vec3<f32>, way: f32) -> f32 {
+    return max(max(max(abs(p.x), abs(p.y)), abs(p.z)), way) * exp2(-21.0f);
+}
+
+struct Ray {
+    origin: vec3<f32>,
+    unit_direction: vec3<f32>,
+};
+
+struct Light {
+    position: vec3<f32>,
+    is_area_light: f32,
+    color: vec3<f32>,
+    intensity: f32,
+    variance: f32
+};
+
+fn access_triangle(index: u32) -> vec4<f32> {
+    // Divide triangle index by 2048 * 2048 to get layer
+    let layer: u32 = index >> 22u;
+    // Get height of triangle
+    let height: u32 = (index >> 11u) & 0x7FFu;
+    // Get width of triangle
+    let width: u32 = index & 0x7FFu;
+    // Return triangle
+    return textureLoad(triangles, vec2<u32>(width, height), layer, 0);
+}
+
+fn access_triangle_bvh(index: u32) -> vec4<u32> {
+    // Divide triangle index by 2048 * 2048 to get layer
+    let layer: u32 = index >> 22u;
+    // Get height of triangle
+    let height: u32 = (index >> 11u) & 0x7FFu;
+    // Get width of triangle
+    let width: u32 = index & 0x7FFu;
+    // Return triangle
+    return textureLoad(triangle_bvh, vec2<u32>(width, height), layer, 0);
+}
+
+fn access_triangle_bounding_vertices(index: u32) -> vec4<f32> {
+    // Fetch from texture
+    // Divide triangle index by 2048 * 2048 to get layer
+    let layer: u32 = index >> 22u;
+    // Get height of triangle
+    let height: u32 = (index >> 11u) & 0x7FFu;
+    // Get width of triangle
+    let width: u32 = index & 0x7FFu;
+    return textureLoad(triangle_bounding_vertices, vec2<u32>(width, height), layer, 0);
+}
+
+fn access_texture_data(index: u32) -> vec4<u32> {
+    // Divide triangle index by 2048 * 2048 to get layer
+    let layer: u32 = index >> 22u;
+    // Get height of triangle
+    let height: u32 = (index >> 11u) & 0x7FFu;
+    // Get width of triangle
+    let width: u32 = index & 0x7FFu;
+    return textureLoad(texture_data, vec2<u32>(width, height), layer, 0);
+    // return vec4<u32>(255u, 255u, 255u, 1u);
+}
+
+fn textureSample(index: u32, uv: vec2<f32>) -> vec4<f32> {
+    let texture_instance_offset: u32 = index * TEXTURE_INSTANCE_SIZE;
+    // Fetch data from texture instance buffer
+    let texture_data_offset: u32 = texture_instance[texture_instance_offset];
+    let width: u32 = texture_instance[texture_instance_offset + 2u];
+    let height: u32 = texture_instance[texture_instance_offset + 3u];
+
+    let texel_position: vec2<f32> = uv * vec2<f32>(f32(width), f32(height));
+    let texel_position_u32: vec2<u32> = vec2<u32>(u32(texel_position.x), u32(texel_position.y));
+    let texel_position_mat: mat4x2<f32> = mat4x2<f32>(texel_position, texel_position, texel_position, texel_position);
+
+    let texel_pos: mat4x2<f32> = mat4x2<f32>(
+        floor(texel_position + vec2<f32>(0.0f, 0.0f)),
+        floor(texel_position + vec2<f32>(1.0f, 0.0f)),
+        floor(texel_position + vec2<f32>(0.0f, 1.0f)),
+        floor(texel_position + vec2<f32>(1.0f, 1.0f))
+    );
+
+    let difference: mat4x2<f32> = texel_pos - texel_position_mat;
+
+    var texel_weights: vec4<f32> = vec4<f32>(
+        abs(difference[0].x * difference[0].y),
+        abs(difference[1].x * difference[1].y),
+        abs(difference[2].x * difference[2].y),
+        abs(difference[3].x * difference[3].y),
+    );
+    // Convert to index, the neighbours of the last column and row being the first ones, as the texture repeats
+    let next_texel: vec2<u32> = select(texel_position_u32 + 1u, vec2<u32>(0u), texel_position_u32 + 1u >= vec2<u32>(width, height));
+    let t_texel_pos_u32_x: vec4<u32> = vec4<u32>(texel_position_u32.x, next_texel.x, texel_position_u32.x, next_texel.x);
+    let t_texel_pos_u32_y: vec4<u32> = vec4<u32>(texel_position_u32.y, texel_position_u32.y, next_texel.y, next_texel.y);
+    let texel_index: vec4<u32> = texture_data_offset + t_texel_pos_u32_x + t_texel_pos_u32_y * width;
+    // Fetch texel and return result
+    let uint_data_00: vec4<u32> = access_texture_data(texel_index.x);
+    let uint_data_10: vec4<u32> = access_texture_data(texel_index.y);
+    let uint_data_01: vec4<u32> = access_texture_data(texel_index.z);
+    let uint_data_11: vec4<u32> = access_texture_data(texel_index.w);
+
+    let float_data: mat4x4<f32> = mat4x4<f32>(
+        vec4<f32>(uint_data_00),
+        vec4<f32>(uint_data_10),
+        vec4<f32>(uint_data_01),
+        vec4<f32>(uint_data_11)
+    );
+    // Add weighted texels
+    return float_data * texel_weights.wzyx;
+}
+
+// Bounding volume intersection test
+fn rayBoundingVolume(min_corner: vec3<f32>, max_corner: vec3<f32>, ray: Ray, max_len: f32) -> f32 {
+    let inv_dir: vec3<f32> = 1.0f / ray.unit_direction;
+    let v0: vec3<f32> = (min_corner - ray.origin) * inv_dir;
+    let v1: vec3<f32> = (max_corner - ray.origin) * inv_dir;
+    let tmin: f32 = max(max(min(v0.x, v1.x), min(v0.y, v1.y)), min(v0.z, v1.z));
+    // Corner less start rounds by its own size alone => a few steps of the distance as room
+    let tmax: f32 = min(min(max(v0.x, v1.x), max(v0.y, v1.y)), max(v0.z, v1.z)) * (1.0f + exp2(-20.0f));
+
+    if (tmax >= max(tmin, BIAS) && tmin < max_len) {
+        return tmin;
+    } else {
+        return POW32;
+    }
+}
+
+// Bounding volume intersection test of an instance's box, let out by the room rounding needs between the world and the instance: eight
+// roundings of the ray's start, or of 2048 units nearer to the origin
+fn rayInstanceBox(min_corner: vec3<f32>, max_corner: vec3<f32>, ray: Ray, max_len: f32) -> f32 {
+    let room: f32 = max(max(max(abs(ray.origin.x), abs(ray.origin.y)), abs(ray.origin.z)), 2048.0f) * exp2(-21.0f);
+    return rayBoundingVolume(min_corner - room, max_corner + room, Ray(ray.origin, ray.unit_direction + 1e-20f), max_len);
+}
