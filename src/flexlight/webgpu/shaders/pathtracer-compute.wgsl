@@ -116,9 +116,6 @@ struct Hit {
 };
 
 
-// The share of a triangle by which each of its edges is let out
-const EDGE_ROOM: f32 = exp2(-14.0f);
-
 fn moellerTrumbore(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, l: f32) -> Intersect {
     let edge1: vec3<f32> = b - a;
     let edge2: vec3<f32> = c - a;
@@ -144,28 +141,6 @@ fn moellerTrumbore(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, l: f32) -
     } else {
         return Intersect(vec2<f32>(0.0f, 0.0f), 0.0f);
     }
-}
-
-// Simplified Moeller-Trumbore algorithm for detecting only forward facing triangles, or both sides if two_sided
-fn moellerTrumboreCull(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, l: f32, two_sided: bool) -> bool {
-    let edge1: vec3<f32> = b - a;
-    let edge2: vec3<f32> = c - a;
-    let pvec: vec3<f32> = cross(ray.unit_direction, edge2);
-    let det: f32 = dot(edge1, pvec);
-    let inv_det: f32 = 1.0f / det;
-    let tvec: vec3<f32> = ray.origin - a;
-    let u: f32 = dot(tvec, pvec) * inv_det;
-    let rounding: f32 = exp2(-20.0f) * sqrt(dot(tvec, tvec) * (dot(edge1, edge1) + dot(edge2, edge2))) * abs(inv_det);
-    if (!(rounding <= 0.25f) || !(two_sided || det > 0.0f) || u < - EDGE_ROOM || u > 1.0f + EDGE_ROOM) {
-        return false;
-    }
-    let qvec: vec3<f32> = cross(tvec, edge1);
-    let v: f32 = dot(ray.unit_direction, qvec) * inv_det;
-    if (v < - EDGE_ROOM || u + v > 1.0f + EDGE_ROOM) {
-        return false;
-    }
-    let s: f32 = dot(edge2, qvec) * inv_det;
-    return (s <= l && s > BIAS);
 }
 
 // Ray sphere intersection test.
