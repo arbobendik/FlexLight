@@ -1119,12 +1119,6 @@ fn straightThrough( material_17 : Material) -> vec3<f32>
     return vec3<f32>((material_17.transmission * (1.0f - material_17.metallic))) * sqrt(material_17.albedo);
 }
 
-fn shadowLift( light_n_0 : vec3<f32>,  light_offset_0 : f32,  start_0 : vec3<f32>,  end_0 : vec3<f32>) -> vec3<f32>
-{
-    var _S383 : f32 = (sign((dot(light_n_0, start_0 - end_0))));
-    return light_n_0 * vec3<f32>((_S383 * light_offset_0));
-}
-
 fn shadowLength( shadow_0 : vec3<f32>) -> f32
 {
     return length(shadow_0) * 0.99989998340606689f;
@@ -1132,33 +1126,33 @@ fn shadowLength( shadow_0 : vec3<f32>) -> f32
 
 fn occluderTransmittance( toward_0 : vec3<f32>,  n_8 : vec3<f32>,  material_18 : Material,  coverage_0 : f32) -> vec3<f32>
 {
-    var _S384 : vec3<f32>;
+    var _S383 : vec3<f32>;
     if((material_18.ior) == 1.0f)
     {
-        var _S385 : vec3<f32> = straightThrough(material_18);
-        _S384 = _S385;
+        var _S384 : vec3<f32> = straightThrough(material_18);
+        _S383 = _S384;
     }
     else
     {
-        _S384 = vec3<f32>(0.0f);
+        _S383 = vec3<f32>(0.0f);
     }
-    return _S384 * vec3<f32>(coverage_0) + vec3<f32>((1.0f - coverage_0));
+    return _S383 * vec3<f32>(coverage_0) + vec3<f32>((1.0f - coverage_0));
 }
 
 fn stream( seed_0 : u32,  index_0 : u32) -> u32
 {
-    var _S386 : u32 = hash(index_0);
-    var _S387 : u32 = hash((seed_0 ^ (_S386)));
-    return _S387;
+    var _S385 : u32 = hash(index_0);
+    var _S386 : u32 = hash((seed_0 ^ (_S385)));
+    return _S386;
 }
 
 fn safeDivide( a_4 : vec3<f32>,  b_0 : vec3<f32>) -> vec3<f32>
 {
-    var _S388 : vec3<f32> = a_4 / b_0;
-    var _S389 : vec3<f32> = vec3<f32>(0.0f);
-    var _S390 : vec3<bool> = b_0 == _S389;
-    var _S391 : vec3<f32> = select(_S388, _S389, _S390);
-    return _S391;
+    var _S387 : vec3<f32> = a_4 / b_0;
+    var _S388 : vec3<f32> = vec3<f32>(0.0f);
+    var _S389 : vec3<bool> = b_0 == _S388;
+    var _S390 : vec3<f32> = select(_S387, _S388, _S389);
+    return _S390;
 }
 
 struct Reservoir
@@ -1184,30 +1178,30 @@ struct Selection
 
 fn offer( sel_0 : ptr<function, Selection>,  candidate_0 : Reservoir,  weight_0 : vec3<f32>)
 {
-    var _S392 : f32 = rgb_to_greyscale(weight_0);
-    var _S393 : bool = _S392 > 0.0f;
-    var _S394 : bool;
-    if(_S393)
+    var _S391 : f32 = rgb_to_greyscale(weight_0);
+    var _S392 : bool = _S391 > 0.0f;
+    var _S393 : bool;
+    if(_S392)
     {
-        _S394 = _S392 < 3.00000000549775576e+38f;
+        _S393 = _S391 < 3.00000000549775576e+38f;
     }
     else
     {
-        _S394 = false;
+        _S393 = false;
     }
-    var _S395 : bool = !_S394;
-    if(_S395)
+    var _S394 : bool = !_S393;
+    if(_S394)
     {
         return;
     }
-    var _S396 : f32 = (*sel_0).w_sum + _S392;
-    (*sel_0).w_sum = _S396;
-    var _S397 : vec3<f32> = (*sel_0).color + weight_0;
-    (*sel_0).color = _S397;
-    var _S398 : Random = pcg((*sel_0).random_state);
-    (*sel_0).random_state = _S398.state;
-    var _S399 : bool = (_S398.value * (*sel_0).w_sum) <= _S392;
-    if(_S399)
+    var _S395 : f32 = (*sel_0).w_sum + _S391;
+    (*sel_0).w_sum = _S395;
+    var _S396 : vec3<f32> = (*sel_0).color + weight_0;
+    (*sel_0).color = _S396;
+    var _S397 : Random = pcg((*sel_0).random_state);
+    (*sel_0).random_state = _S397.state;
+    var _S398 : bool = (_S397.value * (*sel_0).w_sum) <= _S391;
+    if(_S398)
     {
         (*sel_0).r = candidate_0;
     }
@@ -1223,10 +1217,10 @@ struct Shift
 fn offerShifted( sel_1 : ptr<function, Selection>,  r_0 : Reservoir,  shifted_0 : Shift,  mis_0 : f32)
 {
     var candidate_1 : Reservoir = r_0;
-    var _S400 : vec3<f32> = shifted_0.f / vec3<f32>(shifted_0.jac);
-    candidate_1.f = _S400;
-    var _S401 : f32 = r_0.jac * shifted_0.jac;
-    candidate_1.jac = _S401;
+    var _S399 : vec3<f32> = shifted_0.f / vec3<f32>(shifted_0.jac);
+    candidate_1.f = _S399;
+    var _S400 : f32 = r_0.jac * shifted_0.jac;
+    candidate_1.jac = _S400;
     offer(&((*sel_1)), candidate_1, vec3<f32>(mis_0) * shifted_0.f * vec3<f32>(r_0.w));
     return;
 }
@@ -1234,53 +1228,53 @@ fn offerShifted( sel_1 : ptr<function, Selection>,  r_0 : Reservoir,  shifted_0 
 fn finalize( sel_2 : Selection,  c_0 : f32) -> Reservoir
 {
     var r_1 : Reservoir = sel_2.r;
-    var _S402 : f32 = rgb_to_greyscale(r_1.f);
-    var _S403 : f32 = sel_2.w_sum / _S402;
-    var _S404 : bool = _S402 > 0.0f;
-    var _S405 : f32 = select(0.0f, _S403, _S404);
-    r_1.w = _S405;
+    var _S401 : f32 = rgb_to_greyscale(r_1.f);
+    var _S402 : f32 = sel_2.w_sum / _S401;
+    var _S403 : bool = _S401 > 0.0f;
+    var _S404 : f32 = select(0.0f, _S402, _S403);
+    r_1.w = _S404;
     r_1.c = c_0;
     return r_1;
 }
 
-fn withEnd( r_2 : Reservoir,  end_type_0 : u32,  end_1 : u32,  f_1 : vec3<f32>) -> Reservoir
+fn withEnd( r_2 : Reservoir,  end_type_0 : u32,  end_0 : u32,  f_1 : vec3<f32>) -> Reservoir
 {
     var candidate_2 : Reservoir = r_2;
-    var _S406 : u32 = (insertBits((r_2.path), (end_1), (u32(0)), (u32(5))));
-    var _S407 : u32 = (insertBits((_S406), (end_type_0), (u32(12)), (u32(3))));
-    candidate_2.path = _S407;
+    var _S405 : u32 = (insertBits((r_2.path), (end_0), (u32(0)), (u32(5))));
+    var _S406 : u32 = (insertBits((_S405), (end_type_0), (u32(12)), (u32(3))));
+    candidate_2.path = _S406;
     candidate_2.f = f_1;
     return candidate_2;
 }
 
 fn facingSign( transmission_0 : f32,  face_0 : vec3<f32>,  direction_0 : vec3<f32>) -> f32
 {
-    var _S408 : bool = transmission_0 > 0.0f;
-    var _S409 : bool;
-    if(_S408)
+    var _S407 : bool = transmission_0 > 0.0f;
+    var _S408 : bool;
+    if(_S407)
     {
-        _S409 = true;
+        _S408 = true;
     }
     else
     {
-        _S409 = (dot(face_0, direction_0)) < 0.0f;
+        _S408 = (dot(face_0, direction_0)) < 0.0f;
     }
-    var _S410 : f32 = select(-1.0f, 1.0f, _S409);
-    return _S410;
+    var _S409 : f32 = select(-1.0f, 1.0f, _S408);
+    return _S409;
 }
 
 fn survivalProbability( throughput_1 : vec3<f32>,  density_0 : f32) -> f32
 {
-    var _S411 : vec3<f32> = throughput_1 / vec3<f32>(density_0);
-    return clamp(max(_S411.x, max(_S411.y, _S411.z)), 0.0f, 1.0f);
+    var _S410 : vec3<f32> = throughput_1 / vec3<f32>(density_0);
+    return clamp(max(_S410.x, max(_S410.y, _S410.z)), 0.0f, 1.0f);
 }
 
 fn cosSubClamped( sin_a_0 : f32,  cos_a_0 : f32,  sin_b_0 : f32,  cos_b_0 : f32) -> f32
 {
-    var _S412 : f32 = cos_a_0 * cos_b_0 + sin_a_0 * sin_b_0;
-    var _S413 : bool = cos_a_0 > cos_b_0;
-    var _S414 : f32 = select(_S412, 1.0f, _S413);
-    return _S414;
+    var _S411 : f32 = cos_a_0 * cos_b_0 + sin_a_0 * sin_b_0;
+    var _S412 : bool = cos_a_0 > cos_b_0;
+    var _S413 : f32 = select(_S411, 1.0f, _S412);
+    return _S413;
 }
 
 fn sine( c_1 : f32) -> f32
@@ -1299,42 +1293,43 @@ struct LightBounds
 
 fn importance( node_0 : LightBounds,  p_0 : vec3<f32>,  normal_0 : vec3<f32>) -> f32
 {
-    var _S415 : vec3<f32> = (node_0.low + node_0.high) * vec3<f32>(0.5f);
-    var _S416 : vec3<f32> = node_0.high - node_0.low;
-    var _S417 : vec3<f32> = p_0 - _S415;
-    var _S418 : vec3<f32> = (normalize((_S417)));
-    var _S419 : f32 = dot(_S417, _S417);
-    var _S420 : f32 = dot(_S416, _S416) / 4.0f;
-    var _S421 : f32 = abs(dot(node_0.w, _S418));
-    var _S422 : f32 = sine(node_0.cos_theta_o);
-    var _S423 : f32 = sqrt(max(1.0f - _S420 / _S419, 0.0f));
-    var _S424 : bool = _S419 < _S420;
-    var _S425 : f32 = select(_S423, -1.0f, _S424);
-    var _S426 : f32 = sine(_S425);
-    var _S427 : f32 = sine(_S421);
-    var _S428 : f32 = cosSubClamped(_S427, _S421, _S422, node_0.cos_theta_o);
-    var _S429 : f32 = sine(_S421);
-    var _S430 : f32 = _S429 * node_0.cos_theta_o - _S421 * _S422;
-    var _S431 : bool = _S421 > (node_0.cos_theta_o);
-    var _S432 : f32 = select(_S430, 0.0f, _S431);
-    var _S433 : f32 = cosSubClamped(_S432, _S428, _S426, _S425);
-    var _S434 : bool = _S433 <= 0.0f;
-    if(_S434)
+    var _S414 : vec3<f32> = (node_0.low + node_0.high) * vec3<f32>(0.5f);
+    var _S415 : vec3<f32> = node_0.high - node_0.low;
+    var _S416 : vec3<f32> = p_0 - _S414;
+    var _S417 : vec3<f32> = (normalize((_S416)));
+    var _S418 : f32 = dot(_S416, _S416);
+    var _S419 : f32 = dot(_S415, _S415) / 4.0f;
+    var _S420 : f32 = abs(dot(node_0.w, _S417));
+    var _S421 : f32 = sine(node_0.cos_theta_o);
+    var _S422 : f32 = sqrt(max(1.0f - _S419 / _S418, 0.0f));
+    var _S423 : bool = _S418 < _S419;
+    var _S424 : f32 = select(_S422, -1.0f, _S423);
+    var _S425 : f32 = sine(_S424);
+    var _S426 : f32 = sine(_S420);
+    var _S427 : f32 = cosSubClamped(_S426, _S420, _S421, node_0.cos_theta_o);
+    var _S428 : f32 = sine(_S420);
+    var _S429 : f32 = _S428 * node_0.cos_theta_o - _S420 * _S421;
+    var _S430 : bool = _S420 > (node_0.cos_theta_o);
+    var _S431 : f32 = select(_S429, 0.0f, _S430);
+    var _S432 : f32 = cosSubClamped(_S431, _S427, _S425, _S424);
+    var _S433 : bool = _S432 <= 0.0f;
+    if(_S433)
     {
         return 0.0f;
     }
-    var _S435 : f32 = - dot(_S418, normal_0);
-    var _S436 : f32 = node_0.phi * _S433 / max(_S419, length(_S416) / 2.0f);
-    var _S437 : f32 = sine(_S435);
-    var _S438 : f32 = cosSubClamped(_S437, _S435, _S426, _S425);
-    var _S439 : bool = (dot(normal_0, normal_0)) == 0.0f;
-    var _S440 : f32 = select(_S438, 1.0f, _S439);
-    return max(_S436 * _S440, 0.0f);
+    var _S434 : f32 = - dot(_S417, normal_0);
+    var _S435 : f32 = node_0.phi * _S432 / max(_S418, length(_S415) / 2.0f);
+    var _S436 : f32 = sine(_S434);
+    var _S437 : f32 = cosSubClamped(_S436, _S434, _S425, _S424);
+    var _S438 : bool = (dot(normal_0, normal_0)) == 0.0f;
+    var _S439 : f32 = select(_S437, 1.0f, _S438);
+    return max(_S435 * _S439, 0.0f);
 }
 
 fn solidAngle( probability_0 : f32,  normal_1 : vec3<f32>,  toward_1 : vec3<f32>) -> f32
 {
-    return 2.0f * probability_0 * pow(length(toward_1), 3.0f) / abs(dot(normal_1, toward_1));
+    var _S440 : f32 = dot(toward_1, toward_1);
+    return 2.0f * probability_0 * _S440 * sqrt(_S440) / abs(dot(normal_1, toward_1));
 }
 
 fn pickChild( first_0 : LightBounds,  second_0 : LightBounds,  p_1 : vec3<f32>,  normal_2 : vec3<f32>,  pick_0 : ptr<function, f32>,  probability_1 : ptr<function, f32>) -> u32
