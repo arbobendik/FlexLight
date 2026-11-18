@@ -572,7 +572,7 @@ fn compute(
 
     // A colour that is infinite or no number would stay in the pixel's average for good: black in its place, for this frame
     // alone. Asked by its size, as compilers take neither to occur and drop a question for them, even one on the bits
-    final_color = max(select(vec3<f32>(0.0f), final_color, all(abs(final_color) < vec3<f32>(1e37f))), vec3<f32>(0.0f));
+    final_color = select(vec3<f32>(0.0f), final_color, all(abs(final_color) < vec3<f32>(1e37f)));
     // Write to additional textures for temporal pass
     if (uniforms_uint.is_temporal == 1u) {
         // Render to compute target
