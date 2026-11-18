@@ -1309,6 +1309,12 @@ vec3 safeDivide(vec3 a_5, vec3 b_0)
     return _S422;
 }
 
+float resamplingTarget(vec3 f_2)
+{
+    float _S423 = rgb_to_greyscale(abs(f_2));
+    return _S423;
+}
+
 struct Reservoir
 {
     uint seed;
@@ -1332,30 +1338,30 @@ struct Selection
 
 void offer(inout Selection sel_0, Reservoir candidate_0, vec3 weight_0)
 {
-    float _S423 = rgb_to_greyscale(weight_0);
-    bool _S424 = _S423 > 0.0;
-    bool _S425;
-    if(_S424)
+    float _S424 = resamplingTarget(weight_0);
+    bool _S425 = _S424 > 0.0;
+    bool _S426;
+    if(_S425)
     {
-        _S425 = _S423 < 3.00000000549775576e+38;
+        _S426 = _S424 < 3.00000000549775576e+38;
     }
     else
     {
-        _S425 = false;
+        _S426 = false;
     }
-    bool _S426 = !_S425;
-    if(_S426)
+    bool _S427 = !_S426;
+    if(_S427)
     {
         return;
     }
-    float _S427 = sel_0.w_sum + _S423;
-    sel_0.w_sum = _S427;
-    vec3 _S428 = sel_0.color + weight_0;
-    sel_0.color = _S428;
-    Random _S429 = pcg(sel_0.random_state);
-    sel_0.random_state = _S429.state;
-    bool _S430 = (_S429.value * sel_0.w_sum) <= _S423;
-    if(_S430)
+    float _S428 = sel_0.w_sum + _S424;
+    sel_0.w_sum = _S428;
+    vec3 _S429 = sel_0.color + weight_0;
+    sel_0.color = _S429;
+    Random _S430 = pcg(sel_0.random_state);
+    sel_0.random_state = _S430.state;
+    bool _S431 = (_S430.value * sel_0.w_sum) <= _S424;
+    if(_S431)
     {
         sel_0.r = candidate_0;
     }
@@ -1371,10 +1377,10 @@ struct Shift
 void offerShifted(inout Selection sel_1, Reservoir r_0, Shift shifted_0, float mis_0)
 {
     Reservoir candidate_1 = r_0;
-    vec3 _S431 = shifted_0.f / shifted_0.jac;
-    candidate_1.f = _S431;
-    float _S432 = r_0.jac * shifted_0.jac;
-    candidate_1.jac = _S432;
+    vec3 _S432 = shifted_0.f / shifted_0.jac;
+    candidate_1.f = _S432;
+    float _S433 = r_0.jac * shifted_0.jac;
+    candidate_1.jac = _S433;
     offer(sel_1, candidate_1, mis_0 * shifted_0.f * r_0.w);
     return;
 }
@@ -1382,45 +1388,45 @@ void offerShifted(inout Selection sel_1, Reservoir r_0, Shift shifted_0, float m
 Reservoir finalize(Selection sel_2, float c_0)
 {
     Reservoir r_1 = sel_2.r;
-    float _S433 = rgb_to_greyscale(r_1.f);
-    float _S434 = sel_2.w_sum / _S433;
-    bool _S435 = _S433 > 0.0;
-    float _S436 = _S435 ? _S434 : 0.0;
-    r_1.w = _S436;
+    float _S434 = resamplingTarget(r_1.f);
+    float _S435 = sel_2.w_sum / _S434;
+    bool _S436 = _S434 > 0.0;
+    float _S437 = _S436 ? _S435 : 0.0;
+    r_1.w = _S437;
     r_1.c = c_0;
     return r_1;
 }
 
 uint insertBits_0(uint e_1, uint newbits_0, uint offset_0, uint count_0)
 {
-    uint _S437 = (1U << count_0) - 1U;
-    return (e_1 & (~(_S437 << offset_0))) | ((newbits_0 & _S437) << offset_0);
+    uint _S438 = (1U << count_0) - 1U;
+    return (e_1 & (~(_S438 << offset_0))) | ((newbits_0 & _S438) << offset_0);
 }
 
-Reservoir withEnd(Reservoir r_2, uint end_type_0, uint end_0, vec3 f_2)
+Reservoir withEnd(Reservoir r_2, uint end_type_0, uint end_0, vec3 f_3)
 {
     Reservoir candidate_2 = r_2;
-    uint _S438 = insertBits_0(r_2.path, end_0, 0U, 5U);
-    uint _S439 = insertBits_0(_S438, end_type_0, 12U, 3U);
-    candidate_2.path = _S439;
-    candidate_2.f = f_2;
+    uint _S439 = insertBits_0(r_2.path, end_0, 0U, 5U);
+    uint _S440 = insertBits_0(_S439, end_type_0, 12U, 3U);
+    candidate_2.path = _S440;
+    candidate_2.f = f_3;
     return candidate_2;
 }
 
 float facingSign(float transmission_0, vec3 face_0, vec3 direction_0)
 {
-    bool _S440 = transmission_0 > 0.0;
-    bool _S441;
-    if(_S440)
+    bool _S441 = transmission_0 > 0.0;
+    bool _S442;
+    if(_S441)
     {
-        _S441 = true;
+        _S442 = true;
     }
     else
     {
-        _S441 = (dot(face_0, direction_0)) < 0.0;
+        _S442 = (dot(face_0, direction_0)) < 0.0;
     }
-    float _S442 = _S441 ? 1.0 : -1.0;
-    return _S442;
+    float _S443 = _S442 ? 1.0 : -1.0;
+    return _S443;
 }
 
 float survivalProbability(vec3 throughput_1, float density_0)
@@ -1430,10 +1436,10 @@ float survivalProbability(vec3 throughput_1, float density_0)
 
 float cosSubClamped(float sin_a_0, float cos_a_0, float sin_b_0, float cos_b_0)
 {
-    float _S443 = cos_a_0 * cos_b_0 + sin_a_0 * sin_b_0;
-    bool _S444 = cos_a_0 > cos_b_0;
-    float _S445 = _S444 ? 1.0 : _S443;
-    return _S445;
+    float _S444 = cos_a_0 * cos_b_0 + sin_a_0 * sin_b_0;
+    bool _S445 = cos_a_0 > cos_b_0;
+    float _S446 = _S445 ? 1.0 : _S444;
+    return _S446;
 }
 
 float sine(float c_1)
@@ -1452,126 +1458,126 @@ struct LightBounds
 
 float importance(LightBounds node_0, vec3 p_0, vec3 normal_0)
 {
-    vec3 _S446 = (node_0.low + node_0.high) * 0.5;
-    vec3 _S447 = node_0.high - node_0.low;
-    vec3 _S448 = p_0 - _S446;
-    vec3 _S449 = normalize_0(_S448);
-    float _S450 = dot(_S448, _S448);
-    float _S451 = dot(_S447, _S447) / 4.0;
-    float _S452 = abs(dot(node_0.w, _S449));
-    float _S453 = sine(node_0.cos_theta_o);
-    float _S454 = sqrt(max(1.0 - _S451 / _S450, 0.0));
-    bool _S455 = _S450 < _S451;
-    float _S456 = _S455 ? -1.0 : _S454;
-    float _S457 = sine(_S456);
-    float _S458 = sine(_S452);
-    float _S459 = cosSubClamped(_S458, _S452, _S453, node_0.cos_theta_o);
-    float _S460 = sine(_S452);
-    float _S461 = _S460 * node_0.cos_theta_o - _S452 * _S453;
-    bool _S462 = _S452 > (node_0.cos_theta_o);
-    float _S463 = _S462 ? 0.0 : _S461;
-    float _S464 = cosSubClamped(_S463, _S459, _S457, _S456);
-    bool _S465 = _S464 <= 0.0;
-    if(_S465)
+    vec3 _S447 = (node_0.low + node_0.high) * 0.5;
+    vec3 _S448 = node_0.high - node_0.low;
+    vec3 _S449 = p_0 - _S447;
+    vec3 _S450 = normalize_0(_S449);
+    float _S451 = dot(_S449, _S449);
+    float _S452 = dot(_S448, _S448) / 4.0;
+    float _S453 = abs(dot(node_0.w, _S450));
+    float _S454 = sine(node_0.cos_theta_o);
+    float _S455 = sqrt(max(1.0 - _S452 / _S451, 0.0));
+    bool _S456 = _S451 < _S452;
+    float _S457 = _S456 ? -1.0 : _S455;
+    float _S458 = sine(_S457);
+    float _S459 = sine(_S453);
+    float _S460 = cosSubClamped(_S459, _S453, _S454, node_0.cos_theta_o);
+    float _S461 = sine(_S453);
+    float _S462 = _S461 * node_0.cos_theta_o - _S453 * _S454;
+    bool _S463 = _S453 > (node_0.cos_theta_o);
+    float _S464 = _S463 ? 0.0 : _S462;
+    float _S465 = cosSubClamped(_S464, _S460, _S458, _S457);
+    bool _S466 = _S465 <= 0.0;
+    if(_S466)
     {
         return 0.0;
     }
-    float _S466 = - dot(_S449, normal_0);
-    float _S467 = node_0.phi * _S464 / max(_S450, length(_S447) / 2.0);
-    float _S468 = sine(_S466);
-    float _S469 = cosSubClamped(_S468, _S466, _S457, _S456);
-    bool _S470 = (dot(normal_0, normal_0)) == 0.0;
-    float _S471 = _S470 ? 1.0 : _S469;
-    return max(_S467 * _S471, 0.0);
+    float _S467 = - dot(_S450, normal_0);
+    float _S468 = node_0.phi * _S465 / max(_S451, length(_S448) / 2.0);
+    float _S469 = sine(_S467);
+    float _S470 = cosSubClamped(_S469, _S467, _S458, _S457);
+    bool _S471 = (dot(normal_0, normal_0)) == 0.0;
+    float _S472 = _S471 ? 1.0 : _S470;
+    return max(_S468 * _S472, 0.0);
 }
 
 float solidAngle(float probability_0, vec3 normal_1, vec3 toward_1)
 {
-    float _S472 = dot(toward_1, toward_1);
-    return 2.0 * probability_0 * _S472 * sqrt(_S472) / abs(dot(normal_1, toward_1));
+    float _S473 = dot(toward_1, toward_1);
+    return 2.0 * probability_0 * _S473 * sqrt(_S473) / abs(dot(normal_1, toward_1));
 }
 
 uint pickChild(LightBounds first_0, LightBounds second_0, vec3 p_1, vec3 normal_2, inout float pick_0, inout float probability_1)
 {
-    float _S473 = importance(first_0, p_1, normal_2);
-    float _S474 = importance(second_0, p_1, normal_2);
-    vec2 _S475 = vec2(_S473, _S474);
-    bool _S476 = _S473 == 0.0;
-    bool _S477;
-    if(_S476)
+    float _S474 = importance(first_0, p_1, normal_2);
+    float _S475 = importance(second_0, p_1, normal_2);
+    vec2 _S476 = vec2(_S474, _S475);
+    bool _S477 = _S474 == 0.0;
+    bool _S478;
+    if(_S477)
     {
-        _S477 = _S474 == 0.0;
+        _S478 = _S475 == 0.0;
     }
     else
     {
-        _S477 = false;
+        _S478 = false;
     }
-    if(_S477)
+    if(_S478)
     {
         return 2U;
     }
-    float _S478 = _S473 + _S474;
-    bool _S479 = _S474 > 0.0;
-    if(_S479)
+    float _S479 = _S474 + _S475;
+    bool _S480 = _S475 > 0.0;
+    if(_S480)
     {
-        _S477 = (pick_0 * _S478) >= _S473;
+        _S478 = (pick_0 * _S479) >= _S474;
     }
     else
     {
-        _S477 = false;
+        _S478 = false;
     }
-    uint _S480 = uint(_S477);
-    float _S481 = min((pick_0 * _S478 - float(_S480) * _S473) / _S475[_S480], 0.99999994039535522);
-    pick_0 = _S481;
-    float _S482 = probability_1 * (_S475[_S480] / _S478);
-    probability_1 = _S482;
-    return _S480;
+    uint _S481 = uint(_S478);
+    float _S482 = min((pick_0 * _S479 - float(_S481) * _S474) / _S476[_S481], 0.99999994039535522);
+    pick_0 = _S482;
+    float _S483 = probability_1 * (_S476[_S481] / _S479);
+    probability_1 = _S483;
+    return _S481;
 }
 
 float childShare(LightBounds first_1, LightBounds second_1, vec3 p_2, vec3 normal_3, uint child_0)
 {
-    float _S483 = importance(first_1, p_2, normal_3);
-    float _S484 = importance(second_1, p_2, normal_3);
-    vec2 _S485 = vec2(_S483, _S484);
-    float _S486 = _S485[child_0] / (_S483 + _S484);
-    bool _S487 = (_S485[child_0]) > 0.0;
-    float _S488 = _S487 ? _S486 : 0.0;
-    return _S488;
+    float _S484 = importance(first_1, p_2, normal_3);
+    float _S485 = importance(second_1, p_2, normal_3);
+    vec2 _S486 = vec2(_S484, _S485);
+    float _S487 = _S486[child_0] / (_S484 + _S485);
+    bool _S488 = (_S486[child_0]) > 0.0;
+    float _S489 = _S488 ? _S487 : 0.0;
+    return _S489;
 }
 
 float powerHeuristic(float a_6, float b_1)
 {
-    float _S489 = 1.0 / (1.0 + b_1 / a_6 * (b_1 / a_6));
-    bool _S490 = b_1 > 0.0;
-    float _S491 = _S490 ? _S489 : 1.0;
-    return _S491;
+    float _S490 = 1.0 / (1.0 + b_1 / a_6 * (b_1 / a_6));
+    bool _S491 = b_1 > 0.0;
+    float _S492 = _S491 ? _S490 : 1.0;
+    return _S492;
 }
 
 float sphereDensity(vec3 center_0, float radius_1, vec3 p_3)
 {
-    vec3 _S492 = center_0 - p_3;
-    float _S493 = radius_1 * radius_1 / dot(_S492, _S492);
-    bool _S494 = _S493 >= 1.0;
-    if(_S494)
+    vec3 _S493 = center_0 - p_3;
+    float _S494 = radius_1 * radius_1 / dot(_S493, _S493);
+    bool _S495 = _S494 >= 1.0;
+    if(_S495)
     {
         return 0.07957746833562851;
     }
-    return (1.0 + sqrt(1.0 - _S493)) / (6.28318548202514648 * _S493);
+    return (1.0 + sqrt(1.0 - _S494)) / (6.28318548202514648 * _S494);
 }
 
 vec3 sampleSphere(vec3 center_1, float radius_2, vec3 p_4, float u1_0, float u2_0)
 {
-    vec3 _S495 = center_1 - p_4;
-    float _S496 = radius_2 * radius_2 / dot(_S495, _S495);
-    float _S497 = u1_0 * _S496 / (1.0 + sqrt(max(1.0 - _S496, 0.0)));
-    float _S498 = 2.0 * u1_0;
-    bool _S499 = _S496 >= 1.0;
-    float _S500 = _S499 ? _S498 : _S497;
-    float _S501 = sqrt(max(_S500 * (2.0 - _S500), 0.0));
-    float _S502 = 6.28318548202514648 * u2_0;
-    vec3 _S503 = vec3(_S501 * cos(_S502), 1.0 - _S500, _S501 * sin(_S502));
-    vec3 _S504 = normalize_0(_S495);
-    vec3 _S505 = tangentToWorld(_S503, _S504);
-    return _S505;
+    vec3 _S496 = center_1 - p_4;
+    float _S497 = radius_2 * radius_2 / dot(_S496, _S496);
+    float _S498 = u1_0 * _S497 / (1.0 + sqrt(max(1.0 - _S497, 0.0)));
+    float _S499 = 2.0 * u1_0;
+    bool _S500 = _S497 >= 1.0;
+    float _S501 = _S500 ? _S499 : _S498;
+    float _S502 = sqrt(max(_S501 * (2.0 - _S501), 0.0));
+    float _S503 = 6.28318548202514648 * u2_0;
+    vec3 _S504 = vec3(_S502 * cos(_S503), 1.0 - _S501, _S502 * sin(_S503));
+    vec3 _S505 = normalize_0(_S496);
+    vec3 _S506 = tangentToWorld(_S504, _S505);
+    return _S506;
 }
 
