@@ -678,7 +678,7 @@ void main() {
         final_color *= 1.0 / float(samples);
         // A colour that is infinite or no number would stay in the pixel's average for good: black in its place, for this
         // frame alone. Asked by its size, as compilers take neither to occur and drop a question for them, even one on the bits
-        final_color = all(lessThan(abs(final_color), vec3(1e37))) ? max(final_color, vec3(0.0)) : vec3(0.0);
+        final_color = all(lessThan(abs(final_color), vec3(1e37))) ? final_color : vec3(0.0);
     }
     // Average with previous frames while camera is still, skip read on reset to not carry over invalid values
     if (accumulation_count > 0.0) {
