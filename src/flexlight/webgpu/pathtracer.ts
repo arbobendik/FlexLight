@@ -141,6 +141,8 @@ export class PathTracerWGPU extends RendererWGPU {
   private triangleEmissionPass: Promise<void> | undefined;
   // View matrix and camera position of the previous frame for reprojection
   private previousView: Array<number> = new Array(16).fill(0);
+  // Samples per pixel drawn so far
+  private samplesDrawn: number = 0;
   private engineState: EngineState = {
     temporal: false, restir: false, translucent: false, sheen: false, anisotropic: false, straightThrough: false,
     renderResolution: 0, antialiasing: undefined
@@ -744,6 +746,10 @@ export class PathTracerWGPU extends RendererWGPU {
     //let firstEnvMapSide: HTMLImageElement | undefined = this.scene.environmentMap.cubeSideImages[0];
     let envMapSize: Vector<2> = this.scene.environmentMap.imageSize;
 
+    // A frame's n samples are numbered from the frame's number times n on, which goes on past those drawn already where n fell
+    const sampleFrame: number = Math.max(this.frameCounter, Math.ceil(this.samplesDrawn / this.config.samplesPerPixel));
+    this.samplesDrawn = (sampleFrame + 1) * this.config.samplesPerPixel;
+
     if (uniformUintBuffer) device.queue.writeBuffer(uniformUintBuffer, 0, new Uint32Array([
       // Render size
       this.canvas.width, this.canvas.height,
@@ -764,7 +770,7 @@ export class PathTracerWGPU extends RendererWGPU {
       // Environment map size
       envMapSize.x, envMapSize.y,
       // Point light count, frame index, ReSTIR decorrelation and spatial neighbours
-      this.scene.lightCount, this.frameCounter, (this.config.restirDecorrelation ? 1 : 0), this.config.restirNeighbours
+      this.scene.lightCount, sampleFrame, (this.config.restirDecorrelation ? 1 : 0), this.config.restirNeighbours
       // Environment map mip level count
       // gpuBufferManagers.environmentMapGPUManager.mipLevelCount
     ]));
