@@ -28,7 +28,7 @@ export class Instance {
         // Set transform
         this.transform = new Transform(scene.instanceTransformManager);
         // Set material
-        this._material = new InstanceMaterial(scene.instanceMaterialManager, prototype.material);
+        this._material = new InstanceMaterial(scene.instanceMaterialManager, prototype.material, prototype.closed);
     }
 
     set material(material: Material) {
