@@ -1995,7 +1995,7 @@ fn importance( node_0 : LightBounds,  p_0 : vec3<f32>,  normal_1 : vec3<f32>) ->
         return 0.0f;
     }
     var _S720 : f32 = - dot(_S703, normal_1);
-    var _S721 : f32 = node_0.phi * _S718 / max(_S704, length(_S701) / 2.0f);
+    var _S721 : f32 = node_0.phi * _S718 / max(_S704, _S705);
     var _S722 : f32 = sine(_S720);
     var _S723 : f32 = cosSubClamped(_S722, _S720, _S711, _S710);
     var _S724 : bool = (dot(normal_1, normal_1)) == 0.0f;

@@ -2085,7 +2085,7 @@ float importance(LightBounds node_0, vec3 p_0, vec3 normal_1)
         return 0.0;
     }
     float _S718 = - dot(_S701, normal_1);
-    float _S719 = node_0.phi * _S716 / max(_S702, length(_S699) / 2.0);
+    float _S719 = node_0.phi * _S716 / max(_S702, _S703);
     float _S720 = sine(_S718);
     float _S721 = cosSubClamped(_S720, _S718, _S709, _S708);
     bool _S722 = (dot(normal_1, normal_1)) == 0.0;
