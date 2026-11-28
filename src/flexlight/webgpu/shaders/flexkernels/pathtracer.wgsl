@@ -1132,10 +1132,10 @@ fn draw( address_0 : u32,  variable_0 : u32) -> Random
         var _S500 : f32 = select(_S497.value, _S499.value, _S495);
         return Random_x24init_0(address_0, _S500);
     }
-    var _S501 : u32 = (_S494 & (u32(65535)));
-    var _S502 : u32 = (_S494 >> (u32(16)));
-    var _S503 : u32 = select(_S501, _S502, _S495);
-    return Random_x24init_0(address_0, (f32(_S503) + 0.5f) / 6.5536e+04f);
+    var _S501 : u32 = select(u32(0), u32(16), _S495);
+    var _S502 : u32 = (_S494 >> (_S501));
+    var _S503 : u32 = stream(_S485, _S487);
+    return Random_x24init_0(address_0, (f32(((_S502 + ((_S503 >> (_S501)))) & (u32(65535)))) + 0.5f) / 6.5536e+04f);
 }
 
 fn sampleHalfVector( v_9 : vec3<f32>,  n_i_7 : vec3<f32>,  alpha_6 : f32,  frame_4 : AnisotropicFrame,  random_state_0 : ptr<function, u32>,  first_0 : u32) -> vec3<f32>

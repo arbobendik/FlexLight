@@ -442,9 +442,9 @@ fn draw( address_0 : u32,  variable_0 : u32) -> Random
         var _S136 : f32 = select(_S133.value, _S135.value, _S131);
         return Random_x24init_0(address_0, _S136);
     }
-    var _S137 : u32 = (_S130 & (u32(65535)));
-    var _S138 : u32 = (_S130 >> (u32(16)));
-    var _S139 : u32 = select(_S137, _S138, _S131);
-    return Random_x24init_0(address_0, (f32(_S139) + 0.5f) / 6.5536e+04f);
+    var _S137 : u32 = select(u32(0), u32(16), _S131);
+    var _S138 : u32 = (_S130 >> (_S137));
+    var _S139 : u32 = stream(_S121, _S123);
+    return Random_x24init_0(address_0, (f32(((_S138 + ((_S139 >> (_S137)))) & (u32(65535)))) + 0.5f) / 6.5536e+04f);
 }
 

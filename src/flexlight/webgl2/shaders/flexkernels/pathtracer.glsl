@@ -1221,10 +1221,10 @@ Random draw(uint address_0, uint variable_0)
         float _S502 = _S497 ? _S501.value : _S499.value;
         return Random_x24init_0(address_0, _S502);
     }
-    uint _S503 = _S496 & 65535U;
-    uint _S504 = _S496 >> 16U;
-    uint _S505 = _S497 ? _S504 : _S503;
-    return Random_x24init_0(address_0, (float(_S505) + 0.5) / 6.5536e+04);
+    uint _S503 = _S497 ? 16U : 0U;
+    uint _S504 = _S496 >> _S503;
+    uint _S505 = stream(_S487, _S489);
+    return Random_x24init_0(address_0, (float((_S504 + (_S505 >> _S503)) & 65535U) + 0.5) / 6.5536e+04);
 }
 
 vec3 sampleHalfVector(vec3 v_9, vec3 n_i_7, float alpha_6, AnisotropicFrame frame_4, inout uint random_state_0, uint first_0)

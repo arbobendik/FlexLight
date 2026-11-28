@@ -479,10 +479,10 @@ fn draw( address_0 : u32,  variable_0 : u32) -> Random
         var _S108 : f32 = select(_S105.value, _S107.value, _S103);
         return Random_x24init_0(address_0, _S108);
     }
-    var _S109 : u32 = (_S102 & (u32(65535)));
-    var _S110 : u32 = (_S102 >> (u32(16)));
-    var _S111 : u32 = select(_S109, _S110, _S103);
-    return Random_x24init_0(address_0, (f32(_S111) + 0.5f) / 6.5536e+04f);
+    var _S109 : u32 = select(u32(0), u32(16), _S103);
+    var _S110 : u32 = (_S102 >> (_S109));
+    var _S111 : u32 = stream(_S93, _S95);
+    return Random_x24init_0(address_0, (f32(((_S110 + ((_S111 >> (_S109)))) & (u32(65535)))) + 0.5f) / 6.5536e+04f);
 }
 
 fn anisotropicLocal( w_1 : vec3<f32>,  t_0 : vec3<f32>,  n_1 : vec3<f32>) -> vec3<f32>
