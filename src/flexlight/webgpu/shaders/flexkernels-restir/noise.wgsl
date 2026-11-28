@@ -336,24 +336,22 @@ fn noiseSweepBlock_0( _S81 : u32,  _S82 : u32,  _S83 : u32,  _S84 : u32)
         var _S97 : u32 = _S95 * _S84;
         var _S98 : u32 = (_S97 + _S92.y) * _S84 + _S92.x;
         var _S99 : u32 = (_S97 + _S94) * _S84 + _S93;
-        var _S100 : u32 = entryPointParams_tensor_1[_S98];
-        var _S101 : u32 = entryPointParams_tensor_1[_S99];
-        var _S102 : vec2<u32> = noiseEnergy_0(_S92, _S100, _S101, _S96, _S84);
-        var _S103 : vec2<u32> = noiseEnergy_0(_S96, _S101, _S100, _S92, _S84);
-        var _S104 : bool = _S98 != _S99;
-        var _S105 : bool;
-        if(_S104)
+        var _S100 : bool = _S98 == _S99;
+        if(_S100)
         {
-            _S105 = (_S102.y + _S103.y) < (_S102.x + _S103.x);
+            var attempt_1 : u32 = attempt_0 + u32(1);
+            attempt_0 = attempt_1;
+            continue;
         }
-        else
-        {
-            _S105 = false;
-        }
+        var _S101 : u32 = entryPointParams_tensor_1[_S98];
+        var _S102 : u32 = entryPointParams_tensor_1[_S99];
+        var _S103 : vec2<u32> = noiseEnergy_0(_S92, _S101, _S102, _S96, _S84);
+        var _S104 : vec2<u32> = noiseEnergy_0(_S96, _S102, _S101, _S92, _S84);
+        var _S105 : bool = (_S103.y + _S104.y) < (_S103.x + _S104.x);
         if(_S105)
         {
-            entryPointParams_tensor_1[_S98] = _S101;
-            entryPointParams_tensor_1[_S99] = _S100;
+            entryPointParams_tensor_1[_S98] = _S102;
+            entryPointParams_tensor_1[_S99] = _S101;
         }
         var attempt_1 : u32 = attempt_0 + u32(1);
         attempt_0 = attempt_1;
@@ -395,18 +393,18 @@ fn pcg( state_1 : u32) -> Random
     return Random_x24init_0(_S109, f32(_S110) / 4.294967296e+09f);
 }
 
-fn noiseOffset( k_2 : u32) -> vec2<u32>
+fn noiseOffset( k_2 : u32,  size_4 : u32) -> vec2<u32>
 {
     var _S111 : vec2<u32> = vec2<u32>(u32(16));
-    var _S112 : vec2<u32> = (vec2<u32>(k_2 * u32(3242174889), k_2 * u32(2447445414)) >> (_S111));
-    var _S113 : u32 = (fkBlueNoiseSize());
-    return ((_S112 * vec2<u32>(_S113)) >> (_S111));
+    return ((((vec2<u32>(k_2 * u32(3242174889), k_2 * u32(2447445414)) >> (_S111))) * vec2<u32>(size_4)) >> (_S111));
 }
 
 fn noiseOrigin( p_0 : vec2<u32>,  k_3 : u32) -> u32
 {
-    var _S114 : u32 = ((((p_0.x) >> (u32(11)))) | ((((((p_0.y) >> (u32(11)))) << (u32(4))))));
-    var _S115 : vec2<u32> = noiseOffset(u32(8192) + ((k_3 >> (u32(10)))) + ((_S114 << (u32(20)))));
+    var _S112 : u32 = ((((p_0.x) >> (u32(11)))) | ((((((p_0.y) >> (u32(11)))) << (u32(4))))));
+    var _S113 : u32 = u32(8192) + ((k_3 >> (u32(10)))) + ((_S112 << (u32(20))));
+    var _S114 : u32 = (fkBlueNoiseSize());
+    var _S115 : vec2<u32> = noiseOffset(_S113, _S114);
     var _S116 : vec2<u32> = ((p_0 + _S115) & (vec2<u32>(u32(2047))));
     return ((((_S116.x) | ((((_S116.y) << (u32(11))))))) | (((((k_3 & (u32(1023)))) << (u32(22))))));
 }
@@ -414,37 +412,75 @@ fn noiseOrigin( p_0 : vec2<u32>,  k_3 : u32) -> u32
 fn noiseAddress( origin_0 : u32,  bounce_0 : u32) -> u32
 {
     var _S117 : vec2<u32> = vec2<u32>((origin_0 & (u32(2047))), (((origin_0 >> (u32(11)))) & (u32(2047))));
-    var _S118 : vec2<u32> = noiseOffset(u32(64) + bounce_0 * u32(17));
-    var _S119 : vec2<u32> = ((_S117 + _S118) & (vec2<u32>(u32(2047))));
-    return ((((_S119.x) | ((((_S119.y) << (u32(11))))))) | (((((origin_0 >> (u32(22)))) << (u32(22))))));
+    var _S118 : u32 = u32(64) + bounce_0 * u32(17);
+    var _S119 : u32 = (fkBlueNoiseSize());
+    var _S120 : vec2<u32> = noiseOffset(_S118, _S119);
+    var _S121 : vec2<u32> = ((_S117 + _S120) & (vec2<u32>(u32(2047))));
+    return ((((_S121.x) | ((((_S121.y) << (u32(11))))))) | (((((origin_0 >> (u32(22)))) << (u32(22))))));
 }
 
-fn draw( address_0 : u32,  variable_0 : u32) -> Random
+fn noiseTexel_0( address_0 : u32,  variable_0 : u32) -> u32
 {
-    var _S120 : u32 = (address_0 >> (u32(22)));
-    var _S121 : u32 = _S120 / u32(32);
-    var _S122 : vec2<u32> = vec2<u32>((address_0 & (u32(2047))), (((address_0 >> (u32(11)))) & (u32(2047))));
-    var _S123 : u32 = (variable_0 & (u32(2147483647)));
-    var _S124 : vec2<u32> = noiseOffset(_S123);
-    var _S125 : vec2<u32> = _S122 + _S124;
-    var _S126 : vec2<u32> = noiseOffset(u32(4096) + _S121);
+    var _S122 : u32 = (address_0 >> (u32(22)));
+    var _S123 : u32 = _S122 / u32(32);
+    var _S124 : u32 = (fkBlueNoiseSize());
+    var _S125 : vec2<u32> = vec2<u32>((address_0 & (u32(2047))), (((address_0 >> (u32(11)))) & (u32(2047))));
+    var _S126 : vec2<u32> = noiseOffset((variable_0 & (u32(2147483647))), _S124);
     var _S127 : vec2<u32> = _S125 + _S126;
-    var _S128 : u32 = (fkBlueNoiseSize());
-    var _S129 : vec2<u32> = (_S127 & (vec2<u32>((_S128 - u32(1)))));
-    var _S130 : u32 = (fkBlueNoise((_S129.x), (_S129.y), ((_S120 + (((_S121 * u32(2654435769)) >> (u32(27))))) % u32(32))));
-    var _S131 : bool = ((variable_0 & (u32(2147483648)))) != u32(0);
-    var _S132 : u32 = stream(address_0, _S123);
-    var _S133 : Random = pcg(_S132);
-    var _S134 : bool = _S130 == u32(4294967295);
+    var _S128 : vec2<u32> = noiseOffset(u32(4096) + _S123, _S124);
+    var _S129 : vec2<u32> = ((_S127 + _S128) & (vec2<u32>((_S124 - u32(1)))));
+    var _S130 : u32 = (fkBlueNoise((_S129.x), (_S129.y), ((_S122 + (((_S123 * u32(2654435769)) >> (u32(27))))) % u32(32))));
+    return _S130;
+}
+
+fn noiseRotation_0( address_1 : u32,  variable_1 : u32) -> u32
+{
+    var _S131 : u32 = stream(((address_1 >> (u32(22)))) / u32(32), (variable_1 & (u32(2147483647))));
+    return _S131;
+}
+
+fn noiseValue_0( rotated_0 : u32) -> f32
+{
+    return (f32((rotated_0 & (u32(65535)))) + 0.5f) / 6.5536e+04f;
+}
+
+fn draw( address_2 : u32,  variable_2 : u32) -> Random
+{
+    var _S132 : u32 = noiseTexel_0(address_2, variable_2);
+    var _S133 : bool = ((variable_2 & (u32(2147483648)))) != u32(0);
+    var _S134 : bool = _S132 == u32(4294967295);
     if(_S134)
     {
-        var _S135 : Random = pcg(_S133.state);
-        var _S136 : f32 = select(_S133.value, _S135.value, _S131);
-        return Random_x24init_0(address_0, _S136);
+        var _S135 : u32 = stream(address_2, (variable_2 & (u32(2147483647))));
+        var _S136 : Random = pcg(_S135);
+        if(_S133)
+        {
+            var _S137 : Random = pcg(_S136.state);
+            return Random_x24init_0(address_2, _S137.value);
+        }
+        return Random_x24init_0(address_2, _S136.value);
     }
-    var _S137 : u32 = select(u32(0), u32(16), _S131);
-    var _S138 : u32 = (_S130 >> (_S137));
-    var _S139 : u32 = stream(_S121, _S123);
-    return Random_x24init_0(address_0, (f32(((_S138 + ((_S139 >> (_S137)))) & (u32(65535)))) + 0.5f) / 6.5536e+04f);
+    var _S138 : u32 = select(u32(0), u32(16), _S133);
+    var _S139 : u32 = (_S132 >> (_S138));
+    var _S140 : u32 = noiseRotation_0(address_2, variable_2);
+    var _S141 : f32 = noiseValue_0(_S139 + ((_S140 >> (_S138))));
+    return Random_x24init_0(address_2, _S141);
+}
+
+fn drawPair( address_3 : u32,  variable_3 : u32) -> vec2<f32>
+{
+    var _S142 : u32 = noiseTexel_0(address_3, variable_3);
+    var _S143 : bool = _S142 == u32(4294967295);
+    if(_S143)
+    {
+        var _S144 : u32 = stream(address_3, variable_3);
+        var _S145 : Random = pcg(_S144);
+        var _S146 : Random = pcg(_S145.state);
+        return vec2<f32>(_S145.value, _S146.value);
+    }
+    var _S147 : u32 = noiseRotation_0(address_3, variable_3);
+    var _S148 : f32 = noiseValue_0(_S142 + _S147);
+    var _S149 : f32 = noiseValue_0(((_S142 >> (u32(16)))) + ((_S147 >> (u32(16)))));
+    return vec2<f32>(_S148, _S149);
 }
 
