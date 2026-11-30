@@ -65,7 +65,8 @@
 // (argument dispersive), returns white at every wavelength its path draws, and the channels' weights each integrate
 // to one over the spectrum, integral w_c(λ) dλ = 1, so each channel meets one: within four standard errors path traced
 // and, through ReSTIR, its channels' means over eight independent realisations within 2%, its single pixels above one
-// or black at one wavelength.
+// or black at one wavelength. Path traced, its wavelength stratified over each pixel's samples, the pixels' spread
+// about each channel's mean stays under 0.06 (0.03 measured; 0.18 drawn unstratified).
 import { spawnSync } from "node:child_process";
 import { create, globals } from "webgpu";
 import { deviation, instanceCylinders } from "./cylinder.mjs";
@@ -316,7 +317,7 @@ engine.renderer.renderFrame = async (...args) => {
       && mean <= 1 + 4 * error
     : aniso ? meets(mean, error, ANISO[Number(MATERIAL === "anisoturned")])
     : MATERIAL === "tint" ? tinted.every(([m, e], k) => meets(m, e, TINT[k]))
-    : MATERIAL === "dispersive" ? MODE === "restir" || tinted.every(([m, e]) => meets(m, e, 1))
+    : MATERIAL === "dispersive" ? MODE === "restir" || tinted.every(([m, e]) => meets(m, e, 1) && e * SIZE < 0.06)
     // White under the coat returns all it receives exactly where every sample does, without a spread: 1e-5 of rounding
     // beside it, one-sided for white, which never comes out above one beyond its four standard errors and that rounding
     : MATERIAL in COATED ? MODE === "restir"
