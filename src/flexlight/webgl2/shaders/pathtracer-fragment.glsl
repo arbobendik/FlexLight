@@ -271,6 +271,27 @@ struct SampledColor {
     uint random_state;
 };
 
+// Density per solid angle of light sampling meeting a point at distance d on a triangle of area A of an emitter of n
+// triangles, its cosine cos_l there, as reservoirSample draws a candidate: a triangle uniformly, a point uniformly
+// on it; 0 for an emitter among no lights
+// => p_light = d^2 / (A * n * cos_l)
+float lightDensity(uint instance_index, float area, float d, float cos_l) {
+    for (uint i = 0u; i < light_count; i++) {
+        Light light = access_light(i + 1u);
+        if (light.is_area_light == 1.0 && uint(light.position.x) == instance_index) {
+            return d * d / max(area * light.position.y * cos_l, BIAS);
+        }
+    }
+    return 0.0;
+}
+
+// The start a ray toward point leaves the surface by: lifted by the geometry offset along the smooth normal,
+// translucent surfaces to the side of the face the point lies on
+vec3 liftedStart(vec3 origin, vec3 smooth_n, vec3 geometry_n, float geometry_offset, Material material, vec3 point) {
+    float side = rgb_to_greyscale(material.translucent) > 0.0 ? sign(dot(geometry_n, point - origin)) : 1.0;
+    return origin + geometry_offset * side * smooth_n;
+}
+
 // sigma_a = -ln(absorption) of a glass, by Beer's law e^(-sigma_a * d) through d of it
 vec3 glassExtinction(Material material) {
     return - log(max(material.absorption, vec3(BIAS)));
@@ -287,6 +308,8 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
     float w_sum = 0.0;
     vec3 reservoir_color = vec3(0.0);
     vec3 reservoir_dir = vec3(0.0);
+    // The kept light's lifted start, which its shadow ray leaves by
+    vec3 reservoir_start = camera_ray.origin;
     uvec2 reservoir_target = uvec2(UINT_MAX);
     uint random_state = init_random_state;
     // Iterate over lights
@@ -298,6 +321,7 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
         vec3 dir = vec3(0.0);
         float intensity = 0.0;
         uvec2 target = uvec2(UINT_MAX);
+        vec3 start = camera_ray.origin;
         // Handle if light is an area light
         if (light.is_area_light == 1.0) {
             // CASE 0: Area ligh
@@ -348,8 +372,9 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
             vec3 edge_cross = cross(edge1, edge2);
             float light_area = max(length(edge_cross) * 0.5, BIAS);
 
-            // Calculate light direction
-            dir = light_position - camera_ray.origin;
+            // Calculate light direction, from the lifted start, as FlexKernels' walk measures its lights
+            start = liftedStart(camera_ray.origin, smooth_n, geometry_n, geometry_offset, material, light_position);
+            dir = light_position - start;
             // Outgoing angle at light source
             float light_n_dot_ml = max(dot(light_smooth_n, - normalize(dir)), 0.0);
             // Calculate intensity with respect to sampling probability of triangle and point on triangle
@@ -360,7 +385,8 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
             float d = distance(light.position, camera_ray.origin);
             light_position = camera_ray.origin + d * sampleSphere(light.position, light.variance, camera_ray.origin, light_offset.x, light_offset.y);
             // Calculate light direction
-            dir = light_position - camera_ray.origin;
+            start = liftedStart(camera_ray.origin, smooth_n, geometry_n, geometry_offset, material, light_position);
+            dir = light_position - start;
             // Radiance I / (PI R^2) times the cone's solid angle, 2 PI sin^2 / (1 + cos_theta_max), 4 PI inside, sin^2 = (R / d)^2
             // => I / d^2 * 2 / (1 + cos_theta_max), I / d^2 * 4 / sin^2 inside
             float sin2 = light.variance * light.variance / (d * d);
@@ -377,9 +403,14 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
         vec3 throughputs[6];
         float pdfs[6];
         BSDF(camera_ray.unit_direction, l, smooth_n, material, eta_i, eta_o, refracted, facets, throughputs, pdfs);
+        // An area light's point weighed against each lobe's sampling of it by the balance heuristic, as FlexKernels'
+        // walk weighs it, the emission the lobe's ray meets taking the rest; a point light, which no ray meets, in full
+        // => w_light = p_light / (p_light + PDF_lobe), p_light = d^2 / (A * n * cos_l)
+        float light_density = light.is_area_light == 1.0 ? len * len / max(intensity, BIAS) : 0.0;
         vec3 color_with_smooth = vec3(0.0);
         for (int i = 0; i < 6; i++) {
-            if (pdfs[i] > 0.0) color_with_smooth += throughputs[i] * pdfs[i];
+            if (pdfs[i] > 0.0) color_with_smooth += throughputs[i] * pdfs[i]
+                * (light.is_area_light == 1.0 ? light_density / (light_density + pdfs[i]) : 1.0);
         }
         vec3 color_for_light = color_with_smooth * brightness;
         float w_i = rgb_to_greyscale(color_for_light);
@@ -395,23 +426,25 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
         if (random_value.value * w_sum <= w_i) {
             reservoir_color = color_for_light / w_i;
             reservoir_dir = dir;
+            reservoir_start = start;
             reservoir_target = target;
         }
     }
 
     // Translucent surfaces see light all around, the shadow ray lifted to the side of the face the light lies on
-    vec3 lift_n = rgb_to_greyscale(material.translucent) > 0.0 ? smooth_n * sign(dot(geometry_n, reservoir_dir)) : smooth_n;
+    vec3 reservoir_point = reservoir_start + reservoir_dir;
+    vec3 lift_n = rgb_to_greyscale(material.translucent) > 0.0
+        ? smooth_n * sign(dot(geometry_n, reservoir_point - camera_ray.origin)) : smooth_n;
     // Compute quick exit criterion to potentially skip expensive shadow test, behind the normal seen from the surface, as the
     // BSDF weighs the light: seen from the lifted start, it would drop those lying less than the lift above its tangent plane
-    bool show_shadow = w_sum == 0.0 || dot(lift_n, reservoir_dir) < 0.0;
+    bool show_shadow = w_sum == 0.0 || dot(lift_n, reservoir_point - camera_ray.origin) < 0.0;
     // Test if in shadow
     if (show_shadow) {
         return SampledColor(vec3(0.0), random_state);
     }
-    // Apply geometry offset
-    vec3 offset_target = camera_ray.origin + geometry_offset * lift_n;
-    vec3 shadow = camera_ray.origin + reservoir_dir - offset_target;
-    Ray light_ray = Ray(offset_target, normalize(shadow));
+    // Apply geometry offset: the lifted start the light was measured from
+    vec3 shadow = reservoir_dir;
+    Ray light_ray = Ray(reservoir_start, normalize(shadow));
 
     if (shadowTraverseInstanceBVH(light_ray, length(shadow), true, reservoir_target)) {
         return SampledColor(vec3(0.0), random_state);
@@ -459,6 +492,8 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
 
     random_state = light_offset_v.state;
     bool direct_light_emission = true;
+    // The sampled lobe's density of the ray leaving a vertex that sampled lights, 0 where it sampled none
+    float nee_pdf = 0.0;
     // The path's wavelength, 0 while it is RGB, and its colour weight w_c(λ) / p(λ) once spectral, as FlexKernels'
     // walk keeps them
     float wavelength = 0.0;
@@ -592,6 +627,15 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                     final_color += pathColor(material.emissive * importancy_factor, spectral_weight, wavelength)
                         * max(sign(dot(- ray.unit_direction, smooth_n)), 0.0);
                     direct_light_emission = false;
+                } else if (nee_pdf > 0.0) {
+                    // The vertex the ray left sampled lights too: its BSDF sample weighed against light sampling of
+                    // this point by the balance heuristic, both from the lifted start the ray left by
+                    // => w_bsdf = p_bsdf / (p_bsdf + p_light)
+                    float cos_l = dot(- ray.unit_direction, smooth_n);
+                    float light_density = lightDensity(hit.instance_index, length(cross(edge1, edge2)) * 0.5, hit.dist,
+                        max(cos_l, 0.0));
+                    final_color += pathColor(material.emissive * importancy_factor, spectral_weight, wavelength)
+                        * max(sign(cos_l), 0.0) * nee_pdf / (nee_pdf + light_density);
                 }
                 // First dispersive hit: λ drawn, which the rest of the path keeps, as FlexKernels' walk does
                 // f_c = integral w_c(λ) f(λ) dλ ≈ w_c(λ) / p(λ) * f(λ)
@@ -624,7 +668,8 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 bool encloses = closed && material.transmission > 0.0;
                 vec3 behind = encloses ? glassExtinction(material) : medium;
                 vec3 front = encloses && dot(ray.unit_direction, geometry_n) > 0.0 ? vec3(0.0) : medium;
-                if (neeDecision(material, n_dot_v, eta_i, eta_o)) {
+                bool nee = neeDecision(material, n_dot_v, eta_i, eta_o);
+                if (nee) {
                     // Do NEE
                     SampledColor local_sampled = reservoirSample(material, front, behind, eta_i, eta_o, ray, random_state, facets, smooth_n, geometry_n, geometry_offset, light_offset);
                     random_state = local_sampled.random_state;
@@ -636,6 +681,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 // Attempt ray bounce with material normal first
                 SampleBSDF bsdf_sampled = sampleBSDF(ray.unit_direction, smooth_n, material, eta_i, eta_o, facets, random_state, vec2(0.0));
                 random_state = bsdf_sampled.random_state;
+                nee_pdf = nee ? bsdf_sampled.pdf : 0.0;
                 // Meassure if outgoing ray points towards incorrect side of the sphere.
                 bool expected_out_dir_normal_aligned = (!is_inside && !bsdf_sampled.refracted) || (is_inside && bsdf_sampled.refracted);
                 bool out_dir_normal_aligned = dot(bsdf_sampled.unit_direction, geometry_n) > 0.0;
@@ -644,6 +690,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 if (expected_out_dir_normal_aligned != out_dir_normal_aligned) {
                     // Light sampling covers no direction it reaches, so the emission it meets counts in full
                     direct_light_emission = true;
+                    nee_pdf = 0.0;
                     if (material.transmission > 0.0) {
                         // Continue ray bounce and pretend the self reflection faces according to the geometry normal, making incorrect bounces impossible.
                         SampleBSDF geometry_bsdf_sampled = sampleBSDF(bsdf_sampled.unit_direction, geometry_n, material, eta_i, eta_o, drawFacets(bsdf_sampled.unit_direction, geometry_n, material, random_state), random_state, vec2(0.0));
