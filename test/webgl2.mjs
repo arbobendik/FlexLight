@@ -21,7 +21,8 @@
 // a half, within the 8-bit canvas's rounding where that passes 0.5%, as the square's pixels share it. The furnace's
 // sheet of glass of IOR 1.5 dispersing, of Abbe number 20 (argument dispersive), returns a half at every wavelength its
 // path draws, the channels' weights each integrating to one over the spectrum: each channel's mean a half within four
-// standard errors of its pixels.
+// standard errors of its pixels, and, its wavelength stratified over each pixel's samples, the pixels' spread about it
+// under 0.01 (0.002 measured, the canvas's rounding; 0.019 to 0.031 drawn unstratified).
 // Under furnace.mjs's coats (arguments coatwhite, coatcolour and coattint) the square holds their values there under
 // the white light, each channel within the 8-bit canvas's rounding where that passes 0.5%. The page posts
 // what it read back to the server that serves it; CHROMIUM names the browser, chromium by default.
@@ -176,7 +177,7 @@ const server = createServer((req, res) => {
       if (HIDDEN) console.log(`wall mean ${mean.toExponential(2)}, ${lit.filter((v) => v > 0).length} of ${lit.length} pixels lit`);
       const within = (v, error, truth) => FURNACE && !GLOSSY ? Math.abs(v - truth) < 4 * error : Math.abs(v / truth - 1) < (SQUARE || GLOSSY ? Math.max(0.005, 0.5 / 255 / truth) : 0.02);
       finish(/SwiftShader/.test(renderer) && (HIDDEN ? mean < 1e-4 && lit.filter((v) => v > 0).length <= 0.01 * lit.length : CASE === "cylinder" ? deviation(value, SIZE) < 0.02 : RASTER ? Math.abs(difference) < 4 * differenceError
-        : DISPERSIVE ? channels.every(([m, e]) => Math.abs(m - 0.5) < 4 * e)
+        : DISPERSIVE ? channels.every(([m, e]) => Math.abs(m - 0.5) < 4 * e && e * SIZE < 0.01)
         : COATED ? channels.every(([m], k) => within(m, 0, 0.9 * COATED[k]))
         : within(left, leftError, LEFT) && within(right, rightError, RIGHT)) ? 0 : 1);
     });
