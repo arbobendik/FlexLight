@@ -600,6 +600,10 @@ fn compute(
     for (var i: u32 = 0u; i < uniforms_uint.samples; i++) {
         var r: Reservoir;
         r.seed = stream(pixel_seed, i);
+        // The wavelength stratified over the pixel's samples, as restir_initial marks it: bit 24 on, bits 25 - 31
+        // FlexKernels' stratum of sample n = frame * samples + i
+        let stratum: u32 = wavelengthStratum(buffer_index, uniforms_uint.frame * uniforms_uint.samples + i);
+        r.path = insertBits(insertBits(0u, 1u, 24u, 1u), stratum, 25u, 7u);
         walk_hook(dom, r, false, 1.0f / f32(uniforms_uint.samples), &sel);
     }
     // The walk leaves out the primary hit's emission
