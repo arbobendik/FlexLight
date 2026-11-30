@@ -427,7 +427,8 @@ vec3 env_map_sample(vec3 dir) {
     return textureLod(environment_map, tex_coord, 0.0).xyz * 255.0;
 }
 
-SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random_state) {
+// pixel and n, the pixel and its sample n = frame * samples + i, over which FlexKernels stratifies the wavelength
+SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random_state, uint pixel, uint n) {
     // Use additive color mixing technique, so start with black
     vec3 final_color = vec3(0.0);
     vec3 importancy_factor = vec3(1.0);
@@ -574,7 +575,8 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 if (wavelength == 0.0 && dispersive(material)) {
                     Random random_wavelength = pcg(random_state);
                     random_state = random_wavelength.state;
-                    vec2 drawn = sampleWavelength(random_wavelength.value);
+                    // λ stratified over the pixel's samples, as FlexKernels' walk draws it
+                    vec2 drawn = sampleWavelength(stratifiedWavelengthU(pixel, n, random_wavelength.value));
                     wavelength = drawn.x;
                     // Spectral from here: the colour weight aside, the RGB throughput so far a reflectance at λ
                     spectral_weight = wavelengthWeights(drawn.x) / drawn.y;
@@ -720,7 +722,8 @@ void main() {
         uint random_state = stream(hash(frame), uint(screen_pos.x) + render_size.x * row);
         // Generate multiple samples
         for (uint i = 0u; i < samples; i++) {
-            SampledColor sampled_color = lightTrace(init_hit, absolute_position, camera_position, random_state);
+            SampledColor sampled_color = lightTrace(init_hit, absolute_position, camera_position, random_state,
+                uint(screen_pos.x) + render_size.x * row, frame * samples + i);
             random_state = sampled_color.random_state;
             final_color += sampled_color.color;
         }
