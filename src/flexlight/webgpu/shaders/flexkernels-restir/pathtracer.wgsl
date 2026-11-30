@@ -3459,16 +3459,16 @@ fn walk_0( dom_3 : Domain,  r_5 : Reservoir,  replay_1 : bool,  scale_2 : f32,  
             scatter_0 = _S1073;
             geometry_density_0 = geometry_density_1;
             threshold_0 = _S1077;
-            surface_5 = surface_6;
             front_n_0 = _S1065.smooth_n;
+            surface_5 = surface_6;
             throughput_4 = _S1076;
         }
         else
         {
             scatter_0 = false;
             geometry_density_0 = 0.0f;
-            surface_5 = _S1062;
             front_n_0 = _S1030;
+            surface_5 = _S1062;
             throughput_4 = throughput_3;
         }
         var _S1078 : bool;
