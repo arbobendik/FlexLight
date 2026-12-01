@@ -64,7 +64,7 @@
 // channel's mean over eight independent realisations within 2%. The prism's glass dispersing, of Abbe number 20
 // (argument dispersive), returns white at every wavelength its path draws, and the channels' weights each integrate
 // to one over the spectrum, integral w_c(λ) dλ = 1, so each channel meets one: within four standard errors path traced
-// and, through ReSTIR, its channels' means over eight independent realisations within 2%, its single pixels above one
+// and, through ReSTIR, its channels' means over 32 independent realisations within 2%, its single pixels above one
 // or black at one wavelength. Path traced, its wavelength stratified over each pixel's samples, the pixels' spread
 // about each channel's mean stays under 0.06 (0.03 measured; 0.18 drawn unstratified). A closed slab 4 x 4 x 0.05,
 // smooth, its corner normals the diagonals of the faces meeting there, lets light through from where rays enter it,
@@ -84,17 +84,18 @@ const TINT = [0.0593, 0.0498, 0.0450];
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712] };
 // The channels' values a coat or the dispersive prism meets
 const CHANNELS = MATERIAL === "dispersive" ? [1, 1, 1] : COATED[MATERIAL];
-// Through ReSTIR, whose pixels share samples, a coat row or the dispersive row is eight independent realisations: this
-// file run again with each index as a third argument, which seeds the pairings and starts the frame counter apart, each
-// channel the mean of the eight within 2% of its value
+// Through ReSTIR, whose pixels share samples, a coat row is eight independent realisations and the dispersive row 32,
+// whose eight-realisation mean the 2% bound held to only about 1.3 standard errors (32: about 2.6): this file run again
+// with each index as a third argument, which seeds the pairings and starts the frame counter apart, each channel the
+// mean of them within 2% of its value
 const REALISATION = Number(process.argv[4] ?? 0);
 if (CHANNELS && MODE === "restir" && process.argv[4] === undefined) {
-  const runs = Array.from({ length: 8 }, (_, k) =>
+  const runs = Array.from({ length: MATERIAL === "dispersive" ? 32 : 8 }, (_, k) =>
     spawnSync(process.execPath, [process.argv[1], MATERIAL, MODE, String(k)], { encoding: "utf8" }));
   const realised = runs.map((r) => r.stdout.match(/^channels ([0-9., ]+) of/m)[1].split(", ").map(Number));
   const means = [0, 1, 2].map((k) => realised.reduce((a, r) => a + r[k], 0) / realised.length);
   console.log(`channels ${means.map((m) => m.toFixed(4)).join(", ")} of ${CHANNELS.join(", ")}`
-    + `, of 8 realisations ${realised.map((r) => r.map((m) => m.toFixed(4)).join(" ")).join("; ")}`);
+    + `, of ${realised.length} realisations ${realised.map((r) => r.map((m) => m.toFixed(4)).join(" ")).join("; ")}`);
   process.exit(runs.every((r) => r.status === 0)
     && means.every((m, k) => Math.abs(m / CHANNELS[k] - 1) < 0.02) ? 0 : 1);
 }
