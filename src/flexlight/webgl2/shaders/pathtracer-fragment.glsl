@@ -431,9 +431,9 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
         }
     }
 
-    // Translucent surfaces see light all around, the shadow ray lifted to the side of the face the light lies on
+    // Translucent and transmitting surfaces see light all around, the shadow ray leaving to the side of the face it lies on
     vec3 reservoir_point = reservoir_start + reservoir_dir;
-    vec3 lift_n = rgb_to_greyscale(material.translucent) > 0.0
+    vec3 lift_n = passesLight(material.transmission, material.translucent)
         ? smooth_n * sign(dot(geometry_n, reservoir_point - camera_ray.origin)) : smooth_n;
     // Compute quick exit criterion to potentially skip expensive shadow test, behind the normal seen from the surface, as the
     // BSDF weighs the light: seen from the lifted start, it would drop those lying less than the lift above its tangent plane
@@ -621,6 +621,10 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 // Rays leave on the face's side: against the smooth normal where it, by the mesh or a normal map, points to
                 // the face's back
                 geometry_offset *= sign(dot(smooth_n, geometry_n));
+                // Rays leave a translucent or rough transmitting surface from the hit, not lifted by the geometry offset
+                if (passesLight(material.roughness > 0.0 ? material.transmission : 0.0, material.translucent)) {
+                    geometry_offset = 0.0;
+                }
                 // Determine local color considering PBR attributes and lighting
                 // Hybrid method
                 if (current_direct_light_emission) {

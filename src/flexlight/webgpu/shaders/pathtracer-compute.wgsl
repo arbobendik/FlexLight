@@ -535,8 +535,11 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
             material.metallic = textureSample(metallic_texture_id, barycentric).x * INV_255;
         }
     }
+    // Rays leave a translucent or rough transmitting surface from the hit, not lifted by the geometry offset
+    let passes: bool = passesLight(select(0.0f, material.transmission, material.roughness > 0.0f),
+        material.translucent);
     // Rays leave on the face's side: against the smooth normal where it, by the mesh or a normal map, points to the face's back
-    return Surface(smooth_n, geometry_n, geometry_offset * sign(dot(smooth_n, geometry_n)), material, skip_hit, random_state);
+    return Surface(smooth_n, geometry_n, select(geometry_offset * sign(dot(smooth_n, geometry_n)), 0.0f, passes), material, skip_hit, random_state);
 }
 
 fn env_map_sample(dir: vec3<f32>) -> vec3<f32> {
