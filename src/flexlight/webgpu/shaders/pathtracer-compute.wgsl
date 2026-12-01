@@ -534,7 +534,10 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
             material.metallic = textureSample(metallic_texture_id, barycentric).x * INV_255;
         }
     }
-    return Surface(smooth_n, geometry_n, geometry_offset, material, skip_hit, random_state);
+    // Rays leave a translucent or rough transmitting surface from the hit, not lifted by the geometry offset
+    let passes: bool = passesLight(select(0.0f, material.transmission, material.roughness > 0.0f),
+        material.translucent);
+    return Surface(smooth_n, geometry_n, select(geometry_offset, 0.0f, passes), material, skip_hit, random_state);
 }
 
 fn env_map_sample(dir: vec3<f32>) -> vec3<f32> {

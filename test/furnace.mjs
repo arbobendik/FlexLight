@@ -66,12 +66,19 @@
 // to one over the spectrum, integral w_c(λ) dλ = 1, so each channel meets one: within four standard errors path traced
 // and, through ReSTIR, its channels' means over eight independent realisations within 2%, its single pixels above one
 // or black at one wavelength. Path traced, its wavelength stratified over each pixel's samples, the pixels' spread
-// about each channel's mean stays under 0.06 (0.03 measured; 0.18 drawn unstratified).
+// about each channel's mean stays under 0.06 (0.03 measured; 0.18 drawn unstratified). A closed slab 4 x 4 x 0.05,
+// smooth, its corner normals the diagonals of the faces meeting there, lets light through from where rays enter it,
+// not from a start lifted past its far side: of white Translucent BSDF lit from behind by the black square emitting
+// white a quarter below it (argument slab), more than half of it; of rough clear glass of IOR 1.5 a quarter above the
+// pane's floor (argument glasspane), the floor more than half as bright as without it, path traced.
 import { spawnSync } from "node:child_process";
 import { create, globals } from "webgpu";
 import { deviation, instanceCylinders } from "./cylinder.mjs";
 
-const SIZE = 64, FRAMES = process.argv[2] === "cylinder" ? 1024 : 64, SIDES = 6, METAL = 0.9722, DIELECTRIC = 1, [MATERIAL, MODE] = process.argv.slice(2);
+// The slab's and the pane's means, against half their light, hold at 16 x 16 pixels after 16 frames, far above their
+// noise; glass keeps 64 x 64, its few black pixels the loss it guards against
+const LOW = process.argv[2] === "slab" || process.argv[2] === "glasspane";
+const SIZE = LOW ? 16 : 64, FRAMES = process.argv[2] === "cylinder" ? 1024 : LOW ? 16 : 64, SIDES = 6, METAL = 0.9722, DIELECTRIC = 1, [MATERIAL, MODE] = process.argv.slice(2);
 const S = 2 / Math.hypot(2, 0.25), BACKLIT = 4 / Math.PI * S * Math.atan(S), PANE = 5 * Math.SQRT1_2 / (Math.PI * 4.5), SHEEN = 0.2671, VELVET = 0.2800, GLOSSY = 0.9986, ANISO = [0.7077, 0.6464];
 const TINT = [0.0593, 0.0498, 0.0450];
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712] };
@@ -196,6 +203,29 @@ else if (MATERIAL === "pane") {
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: square(2, 0.25, n), material: new F.Material(white, black, 0.5, 0, 1, 1), label: "pane" }));
   engine.scene.addPointLight(new F.PointLight(new F.Vector(1.5, 0, 1.5), white, 5, 0.1));
 }
+else if (MATERIAL === "slab" || MATERIAL === "glasspane") {
+  // A closed slab 4 x 4 x 0.05 about z = c, smooth, its corner normals the diagonals of the faces meeting there
+  const slab = (c) => { const out = [];
+    for (let k = 0; k < 3; k++) for (const s of [-1, 1]) {
+      const h = [2, 2, 0.025], p = (u, v) => { const q = [0, 0, c]; q[k] += s * h[k];
+        q[(k + 1) % 3] += u * h[(k + 1) % 3]; q[(k + 2) % 3] += v * h[(k + 2) % 3]; return q; };
+      const q = [p(-1, -1), p(1, -1), p(1, 1), p(-1, 1)];
+      const n = (x) => [Math.sign(x[0]), Math.sign(x[1]), Math.sign(x[2] - c)].map((y) => y / Math.sqrt(3));
+      for (const t of s > 0 ? [[0, 1, 2], [0, 2, 3]] : [[0, 2, 1], [0, 3, 2]])
+        out.push(...t.flatMap((i) => q[i]), ...t.flatMap((i) => n(q[i])), 0, 0, 0, 0, 0, 0);
+    } return out; };
+  const black = new F.Vector(0, 0, 0), white = new F.Vector(1, 1, 1);
+  const square = (h, z) => [[[-h, -h], [h, -h], [h, h]], [[-h, -h], [h, h], [-h, h]]].flatMap((t) =>
+    [...t.flatMap(([x, y]) => [x, y, z]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
+  if (MATERIAL === "slab") engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: square(2, -0.25),
+    material: new F.Material(black, white, 1, 0, 0, 1), label: "lamp" }));
+  else engine.scene.addPointLight(new F.PointLight(new F.Vector(1.5, 0, 1.5), white, 5, 0.1)),
+    engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: square(10, 0),
+      material: new F.Material(white, black, 1, 0, 0, 1), label: "floor" }));
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: slab(MATERIAL === "slab" ? 0 : 0.25),
+    material: MATERIAL === "slab" ? new F.Material(black, black, 1, 0, 0, 1, undefined, undefined, undefined, white)
+      : new F.Material(white, black, 0.5, 0, 1, 1.5), label: MATERIAL }));
+}
 else if (MATERIAL === "hidden") {
   const lit = [], dark = [];
   for (let k = 0; k < 3; k++) for (const s of [-1, 1]) {
@@ -246,14 +276,15 @@ if (MATERIAL === "lit" || MATERIAL === "translucent" || MATERIAL === "glossy") {
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: box,
     material: new F.Material(new F.Vector(0, 0, 0), new F.Vector(1, 1, 1), 1, 0, 0, 1), label: "box" }));
 }
-engine.scene.ambientLight = MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "hidden" || MATERIAL === "pane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
+engine.scene.ambientLight = MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "hidden" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
 engine.camera.position = new F.Vector(0, 0.5, 3);
 engine.camera.direction = new F.Vector(0, 0.15);
 if (MODE === "raster") engine.renderer = "rasterizer";
 if (MATERIAL === "raster") engine.renderer = "rasterizer",
   engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 1, 2), new F.Vector(1, 1, 1), 10, 0.5));
 // The wall beside the slab, which the hidden face's smooth normals tilt toward
-if (MATERIAL === "pane") engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 1;
+if (MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane")
+  engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 1;
 else if (MATERIAL === "hidden") engine.camera.position = new F.Vector(5, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 60;
 else if (square || thin || MATERIAL === "cylinder" || MATERIAL === "shell") engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0),
   engine.camera.fov = twin || MATERIAL === "cylinder" || MATERIAL === "shell" ? 40 : 1;
@@ -295,6 +326,9 @@ engine.renderer.renderFrame = async (...args) => {
     process.exit(deviation((p) => pixels[p], SIZE) < 0.02 ? 0 : 1);
   // Two orders above the trace shadow rays ending short of the light let past occluders that close to it, ninety times
   // below the lifted end's; ReSTIR's reuse spreads that trace over every pixel, so its count bounds the other modes alone
+  // Light through a surface letting it through: the slab's half of what it receives, the floor's half under the glass
+  if (MATERIAL === "slab" || MATERIAL === "glasspane") console.log(`${MATERIAL} ${mean.toFixed(4)}`),
+    process.exit(mean > 0.5 * (MATERIAL === "slab" ? 1 : PANE) ? 0 : 1);
   if (MATERIAL === "pane") console.log(`floor ${(mean / PANE).toFixed(4)} of ${PANE.toFixed(4)}`), process.exit(Math.abs(mean / PANE - 1) < 0.03 ? 0 : 1);
   if (MATERIAL === "hidden") process.exit(mean < 1e-4 && (MODE === "restir" || pixels.filter((v) => v > 0).length <= 0.01 * pixels.length) ? 0 : 1);
   // The twins' image leaves pixel 0 in the background, which no random number reaches
