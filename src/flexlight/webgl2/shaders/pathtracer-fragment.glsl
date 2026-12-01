@@ -256,9 +256,9 @@ float lightDensity(uint instance_index, float area, float d, float cos_l) {
 // The vertices a path has at most with its passes through lamps and clear texels, but where its bounces are more
 const uint LAST_VERTEX = 30u;
 // The start a ray toward point leaves the surface by: lifted by the geometry offset along the smooth normal,
-// translucent surfaces to the side of the face the point lies on
+// translucent and transmitting surfaces to the side of the face the point lies on
 vec3 liftedStart(vec3 origin, vec3 smooth_n, vec3 geometry_n, float geometry_offset, Material material, vec3 point) {
-    float side = rgb_to_greyscale(material.translucent) > 0.0 ? sign(dot(geometry_n, point - origin)) : 1.0;
+    float side = passesLight(material.roughness > 0.0 ? material.transmission : 0.0, material.translucent) ? sign(dot(geometry_n, point - origin)) : 1.0;
     return origin + geometry_offset * side * smooth_n;
 }
 
@@ -401,9 +401,9 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
         }
     }
 
-    // Translucent surfaces see light all around, the shadow ray lifted to the side of the face the light lies on
+    // Translucent and transmitting surfaces see light all around, the shadow ray leaving to the side of the face it lies on
     vec3 reservoir_point = reservoir_start + reservoir_dir;
-    vec3 lift_n = rgb_to_greyscale(material.translucent) > 0.0
+    vec3 lift_n = passesLight(material.transmission, material.translucent)
         ? smooth_n * sign(dot(geometry_n, reservoir_point - camera_ray.origin)) : smooth_n;
     // Compute quick exit criterion to potentially skip expensive shadow test, behind the normal seen from the surface, as the
     // BSDF weighs the light: seen from the lifted start, it would drop those lying less than the lift above its tangent plane
@@ -594,6 +594,11 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 uint metallic_texture_id = access_instance_uint(hit_instance_location + 7u);
                 if (metallic_texture_id != UINT_MAX) {
                     material.metallic = textureSample(metallic_texture_id, barycentric).x * INV_255;
+                }
+                // Rays leave a translucent or rough transmitting surface from the hit, lifted by its rounding alone, not by
+                // the geometry offset
+                if (passesLight(material.roughness > 0.0 ? material.transmission : 0.0, material.translucent)) {
+                    geometry_offset = 0.0;
                 }
                 // Rays leave on the face's side: against the smooth normal where it, by the mesh or a normal map, points to
                 // the face's back
