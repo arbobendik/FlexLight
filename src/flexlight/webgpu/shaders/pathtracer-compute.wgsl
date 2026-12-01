@@ -1,6 +1,9 @@
 // FlexKernels' blue-noise tensor, not bound in FlexLight yet: every draw takes its white noise
 fn fkBlueNoise(x: u32, y: u32, t: u32) -> u32 { return 4294967295u; }
 fn fkBlueNoiseSize() -> u32 { return 512u; }
+// FlexKernels' closure hooks: FlexLight mixes no closures, so none is read
+fn fkClosureMaterial(offset: u32, k: u32) -> Material { var material: Material; return material; }
+fn fkClosureWeight(offset: u32, k: u32) -> f32 { return 0.0; }
 
 const TRIANGLE_SIZE: u32 = 6u;
 
@@ -415,7 +418,10 @@ struct Surface {
     geometry_offset: f32,
     material: Material,
     skip: bool,
-    random_state: u32
+    random_state: u32,
+    // FlexKernels' closures, Mix and Add Shaders flattened: FlexLight mixes none
+    closure_offset: u32,
+    closure_count: u32
 }
 
 // Blender's default tangent at the point p of the instance's prototype: radial about z through the middle of the
@@ -537,7 +543,7 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
     // Rays leave a translucent or rough transmitting surface from the hit, not lifted by the geometry offset
     let passes: bool = passesLight(select(0.0f, material.transmission, material.roughness > 0.0f),
         material.translucent);
-    return Surface(smooth_n, geometry_n, select(geometry_offset, 0.0f, passes), material, skip_hit, random_state);
+    return Surface(smooth_n, geometry_n, select(geometry_offset, 0.0f, passes), material, skip_hit, random_state, 0u, 0u);
 }
 
 fn env_map_sample(dir: vec3<f32>) -> vec3<f32> {

@@ -75,6 +75,10 @@ struct Material {
     vec3 coat_normal;
 };
 
+// FlexKernels' closure hooks: FlexLight mixes no closures, so none is read
+Material fkClosureMaterial(uint offset, uint k) { Material material; return material; }
+float fkClosureWeight(uint offset, uint k) { return 0.0; }
+
 struct Light {
     vec3 position;
     float is_area_light;
