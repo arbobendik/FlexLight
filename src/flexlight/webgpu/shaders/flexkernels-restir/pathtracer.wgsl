@@ -4773,6 +4773,14 @@ fn walk_0( dom_3 : Domain,  r_6 : Reservoir,  replay_1 : bool,  scale_2 : f32,  
                     }
                     if(wrong_side_0)
                     {
+                        refracted_8 = (_S1217.roughness) > 0.0f;
+                    }
+                    else
+                    {
+                        refracted_8 = false;
+                    }
+                    if(refracted_8)
+                    {
                         var _S1359 : f32 = _S1219.x;
                         var _S1360 : f32 = _S1219.y;
                         var _S1361 : Facets = drawFacets(bsdf_sampled_0.unit_direction, _S1358.geometry_n, _S1217, bsdf_sampled_0.random_state);
