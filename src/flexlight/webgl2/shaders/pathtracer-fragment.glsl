@@ -271,7 +271,7 @@ struct SampledColor {
     uint random_state;
 };
 
-SampledColor reservoirSample(Material material, float eta_i, float eta_o, Ray camera_ray, uint init_random_state, Facets facets, vec3 smooth_n, vec3 geometry_n, float geometry_offset, vec3 light_offset_dir) {
+SampledColor reservoirSample(Material material, Closures closures, float eta_i, float eta_o, Ray camera_ray, uint init_random_state, Facets facets, vec3 smooth_n, vec3 geometry_n, float geometry_offset, vec3 light_offset_dir) {
     uint m = light_count + 1u;
     // If no lights, return emissive color
     if (m <= 1u) {
@@ -370,6 +370,12 @@ SampledColor reservoirSample(Material material, float eta_i, float eta_o, Ray ca
         vec3 color_with_smooth = vec3(0.0);
         for (int i = 0; i < 6; i++) {
             if (pdfs[i] > 0.0) color_with_smooth += throughputs[i] * pdfs[i];
+        }
+        // A surface mixing closures: all of them toward the light, weighted, as Cycles evaluates them
+        float density;
+        if (closures.count > 1u) {
+            color_with_smooth = closuresBSDF(camera_ray.unit_direction, l, smooth_n, closures, eta_i, eta_o, refracted,
+                init_random_state, density);
         }
         vec3 color_for_light = color_with_smooth * brightness;
         float w_i = rgb_to_greyscale(color_for_light);
@@ -594,11 +600,20 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 float eta_i = eta.x;
                 float eta_o = eta.y;
 
+                // The surface's closures as Cycles shades them, at the path's wavelength; none where it mixes none
+                uvec2 mixed = access_closures(hit.instance_index);
+                Closures closures;
+                closures.count = mixed.y;
+                for (uint k = 0u; k < mixed.y; k++) {
+                    Material closure = materialAt(closure_material, mixed.x + k);
+                    closures.materials[k] = wavelength > 0.0 ? atWavelength(closure, wavelength) : closure;
+                    closures.weights[k] = texelFetch(closure_material, buffer_position((mixed.x + k) * 12u), 0).w;
+                }
                 // The vertex's facets, drawn once for its lights and its bounce
                 Facets facets = drawFacets(ray.unit_direction, smooth_n, material, random_state);
                 if (neeDecision(material, n_dot_v, eta_i, eta_o)) {
                     // Do NEE
-                    SampledColor local_sampled = reservoirSample(material, eta_i, eta_o, ray, random_state, facets, smooth_n, geometry_n, geometry_offset, light_offset_dir);
+                    SampledColor local_sampled = reservoirSample(material, closures, eta_i, eta_o, ray, random_state, facets, smooth_n, geometry_n, geometry_offset, light_offset_dir);
                     random_state = local_sampled.random_state;
                     final_color += pathColor(local_sampled.color * importancy_factor, spectral_weight, wavelength);
                 } else {
@@ -606,7 +621,10 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                     direct_light_emission = true;
                 }
                 // Attempt ray bounce with material normal first
-                SampleBSDF bsdf_sampled = sampleBSDF(ray.unit_direction, smooth_n, material, eta_i, eta_o, facets, random_state, vec2(0.0));
+                // One closure of a mix picked by its weight, the ray's throughput all of theirs, as Cycles samples them
+                SampleBSDF bsdf_sampled = closures.count > 1u
+                    ? sampleClosures(ray.unit_direction, smooth_n, closures, eta_i, eta_o, random_state)
+                    : sampleBSDF(ray.unit_direction, smooth_n, material, eta_i, eta_o, facets, random_state, vec2(0.0));
                 random_state = bsdf_sampled.random_state;
                 // Meassure if outgoing ray points towards incorrect side of the sphere.
                 bool expected_out_dir_normal_aligned = (!is_inside && !bsdf_sampled.refracted) || (is_inside && bsdf_sampled.refracted);

@@ -57,6 +57,7 @@ interface RendererWGL2GPUBufferManagers {
   instanceUintGPUManager: BufferToTexture<Uint32Array<ArrayBuffer>>;
   instanceTransformGPUManager: BufferToTexture<Float32Array<ArrayBuffer>>;
   instanceMaterialGPUManager: BufferToTexture<Float32Array<ArrayBuffer>>;
+  closureGPUManager: BufferToTexture<Float32Array<ArrayBuffer>>;
   instanceBVHGPUManager: BufferToTexture<Uint32Array<ArrayBuffer>>;
   instanceBoundingVertexGPUManager: BufferToTexture<Float32Array<ArrayBuffer>>;
 }
@@ -208,6 +209,7 @@ export abstract class RendererWGL2 extends Renderer {
       instanceUintGPUManager: new BufferToTexture<Uint32Array<ArrayBuffer>>(this.scene.instanceUintManager, gl, R32UI),
       instanceTransformGPUManager: new BufferToTexture<Float32Array<ArrayBuffer>>(this.scene.instanceTransformManager, gl, RGBA32F),
       instanceMaterialGPUManager: new BufferToTexture<Float32Array<ArrayBuffer>>(this.scene.instanceMaterialManager, gl, RGBA32F),
+      closureGPUManager: new BufferToTexture<Float32Array<ArrayBuffer>>(this.scene.closureManager, gl, RGBA32F),
       instanceBVHGPUManager: new BufferToTexture<Uint32Array<ArrayBuffer>>(this.scene.instanceBVHManager, gl, R32UI),
       instanceBoundingVertexGPUManager: new BufferToTexture<Float32Array<ArrayBuffer>>(this.scene.instanceBoundingVertexManager, gl, RGBA32F),
       lightGPUManager: new BufferToTexture<Float32Array<ArrayBuffer>>(this.scene.lightManager, gl, RGBA32F),
@@ -372,6 +374,7 @@ export abstract class RendererWGL2 extends Renderer {
       ["instance_uint", gl.TEXTURE_2D_ARRAY, gpuManagers.instanceUintGPUManager.gpuResource],
       ["instance_transform", gl.TEXTURE_2D_ARRAY, gpuManagers.instanceTransformGPUManager.gpuResource],
       ["instance_material", gl.TEXTURE_2D_ARRAY, gpuManagers.instanceMaterialGPUManager.gpuResource],
+      ["closure_material", gl.TEXTURE_2D_ARRAY, gpuManagers.closureGPUManager.gpuResource],
       ["instance_bvh", gl.TEXTURE_2D_ARRAY, gpuManagers.instanceBVHGPUManager.gpuResource],
       ["instance_bounding_vertices", gl.TEXTURE_2D_ARRAY, gpuManagers.instanceBoundingVertexGPUManager.gpuResource]
     );
