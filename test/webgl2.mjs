@@ -24,7 +24,9 @@
 // standard errors of its pixels, and, its wavelength stratified over each pixel's samples, the pixels' spread about it
 // under 0.01 (0.002 measured, the canvas's rounding; 0.019 to 0.031 drawn unstratified).
 // Under furnace.mjs's coats (arguments coatwhite, coatcolour and coattint) the square holds their values there under
-// the white light, each channel within the 8-bit canvas's rounding where that passes 0.5%. The page posts
+// the white light, each channel within the 8-bit canvas's rounding where that passes 0.5%. furnace.mjs's slab of rough
+// clear glass above the floor under its point light (argument glasspane) leaves the floor more than half as bright as
+// bare; of smooth clear glass a rough roughness texture covers (argument texturedpane), the same. The page posts
 // what it read back to the server that serves it; CHROMIUM names the browser, chromium by default.
 import { createServer } from "node:http";
 import { readFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -33,14 +35,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deviation } from "./cylinder.mjs";
 
-const SIZE = 64, FRAMES = 1364, S = 2 / Math.hypot(2, 0.25), [CASE = "backlit"] = process.argv.slice(2);
+const [CASE = "backlit"] = process.argv.slice(2);
+// The panes' floor, a mean against half the bare floor's, holds at 16 x 16 pixels after 128 frames, far above its noise
+const LOW = CASE === "glasspane" || CASE === "texturedpane";
+const SIZE = LOW ? 16 : 64, FRAMES = LOW ? 128 : 1364, S = 2 / Math.hypot(2, 0.25);
 const ANISO = { aniso: 0.7077, anisoturned: 0.6464, anisolimit: 0.9722, sheen: 0.2671, velvet: 0.2800 }[CASE];
 // furnace.mjs's coats over the square's base, each channel's value
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712] }[CASE];
 const HIDDEN = CASE === "hidden", SQUARE = CASE === "scaled" || CASE === "rasterscaled" || ANISO !== undefined
   || COATED !== undefined, RASTER = CASE === "rasterscaled";
 const GLOSSY = CASE === "glossy", DISPERSIVE = CASE === "dispersive";
-const FURNACE = CASE !== "backlit" && !SQUARE && !HIDDEN, [LEFT, RIGHT] = SQUARE ? [0.9 * (ANISO ?? 0.9722), 0.9 * (ANISO ?? 0.9722)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? 0.9986 * k : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S));
+const PANE = CASE === "glasspane" || CASE === "texturedpane";
+const FURNACE = CASE !== "backlit" && !SQUARE && !HIDDEN && !PANE, [LEFT, RIGHT] = SQUARE ? [0.9 * (ANISO ?? 0.9722), 0.9 * (ANISO ?? 0.9722)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? 0.9986 * k : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S));
 const PAGE = `<!doctype html><style>canvas { width: ${SIZE}px; height: ${SIZE}px }</style><canvas></canvas><script type="module">
 // The drawing buffer is kept for the readback after the last frame, of the canvas WebGL2 replaces the page's with,
 // every animation frame's callbacks dropped once the renderer has rendered a fixed count, its own count, not the
@@ -95,6 +101,36 @@ if (${HIDDEN}) {
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: dark, material: material(0, 0), label: "slab" }));
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-10, -10], [10, -10], [10, 10]], [[-10, -10], [10, 10], [-10, 10]]].flatMap((t) =>
     [...t.flatMap(([x, y]) => [x, y, 0]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]), material: material(1, 0), label: "wall" }));
+} else if (${PANE}) {
+  // A closed slab 4 x 4 x 0.05 about z = c, smooth, its corner normals the diagonals of the faces meeting there
+  const slab = (c) => { const out = [];
+    for (let k = 0; k < 3; k++) for (const s of [-1, 1]) {
+      const h = [2, 2, 0.025], p = (u, v) => { const q = [0, 0, c]; q[k] += s * h[k];
+        q[(k + 1) % 3] += u * h[(k + 1) % 3]; q[(k + 2) % 3] += v * h[(k + 2) % 3]; return q; };
+      const q = [p(-1, -1), p(1, -1), p(1, 1), p(-1, 1)];
+      const n = (x) => [Math.sign(x[0]), Math.sign(x[1]), Math.sign(x[2] - c)].map((y) => y / Math.sqrt(3));
+      for (const t of s > 0 ? [[0, 1, 2], [0, 2, 3]] : [[0, 2, 1], [0, 3, 2]])
+        out.push(...t.flatMap((i) => q[i]), ...t.flatMap((i) => n(q[i])), 0, 0, 0, 0, 0, 0);
+    } return out; };
+  const floor = [[[-10, -10], [10, -10], [10, 10]], [[-10, -10], [10, 10], [-10, 10]]].flatMap((t) =>
+    [...t.flatMap(([x, y]) => [x, y, 0]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
+  engine.scene.addPointLight(new F.PointLight(new F.Vector(1.5, 0, 1.5), new F.Vector(1, 1, 1), 5, 0.1));
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: floor, material: material(1, 0),
+    label: "floor" }));
+  const pane = engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: slab(0.25), material: new F.Material(
+    new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), ${CASE === "texturedpane" ? 0 : 0.5}, 0, 1, 1.5), label: "pane" }));
+  // Smooth glass made rough by its roughness texture, a texel of a half, which the rule reads after the texture
+  if (${CASE === "texturedpane"}) {
+    const texel = document.createElement("canvas");
+    texel.width = texel.height = 1;
+    const context = texel.getContext("2d");
+    context.fillStyle = "rgb(128, 128, 128)";
+    context.fillRect(0, 0, 1, 1);
+    const image = new Image();
+    image.src = texel.toDataURL();
+    await image.decode();
+    pane.roughness = new F.RoughnessTexture(image);
+  }
 } else if (${CASE === "cylinder"}) {
   await (await import("/test/cylinder.mjs")).instanceCylinders(F, engine.scene);
 } else if (${COATED !== undefined}) {
@@ -174,9 +210,11 @@ const server = createServer((req, res) => {
         + " of 0.5");
       if (COATED) console.log(`channels ${channels.map(([m]) => m.toFixed(4)).join(", ")} of `
         + COATED.map((c) => (0.9 * c).toFixed(4)).join(", "));
+      if (PANE) console.log(`floor ${mean.toFixed(4)}`);
       if (HIDDEN) console.log(`wall mean ${mean.toExponential(2)}, ${lit.filter((v) => v > 0).length} of ${lit.length} pixels lit`);
       const within = (v, error, truth) => FURNACE && !GLOSSY ? Math.abs(v - truth) < 4 * error : Math.abs(v / truth - 1) < (SQUARE || GLOSSY ? Math.max(0.005, 0.5 / 255 / truth) : 0.02);
       finish(/SwiftShader/.test(renderer) && (HIDDEN ? mean < 1e-4 && lit.filter((v) => v > 0).length <= 0.01 * lit.length : CASE === "cylinder" ? deviation(value, SIZE) < 0.02 : RASTER ? Math.abs(difference) < 4 * differenceError
+        : PANE ? mean > 0.5 * 5 * Math.SQRT1_2 / (Math.PI * 4.5)
         : DISPERSIVE ? channels.every(([m, e]) => Math.abs(m - 0.5) < 4 * e && e * SIZE < 0.01)
         : COATED ? channels.every(([m], k) => within(m, 0, 0.9 * COATED[k]))
         : within(left, leftError, LEFT) && within(right, rightError, RIGHT)) ? 0 : 1);

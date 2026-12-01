@@ -598,6 +598,10 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 if (metallic_texture_id != UINT_MAX) {
                     material.metallic = textureSample(metallic_texture_id, barycentric).x * INV_255;
                 }
+                // Rays leave a translucent or rough transmitting surface from the hit, not lifted by the geometry offset
+                if (passesLight(material.roughness > 0.0 ? material.transmission : 0.0, material.translucent)) {
+                    geometry_offset = 0.0;
+                }
                 // Determine local color considering PBR attributes and lighting
                 // Hybrid method
                 if (current_direct_light_emission) {
