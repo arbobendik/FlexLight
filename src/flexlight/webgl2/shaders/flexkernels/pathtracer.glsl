@@ -1905,199 +1905,19 @@ vec3 occluderTransmittance(vec3 toward_0, vec3 n_12, Material material_24, float
     return through_2 * coverage_0 + (1.0 - coverage_0);
 }
 
-vec3 closuresBSDF(vec3 in_dir_10, vec3 out_dir_3, vec3 n_13, uint offset_0, uint count_0, float wavelength_7, float eta_i_10, float eta_o_9, bool refracted_6, uint random_state_9, out float density_0)
-{
-    uint k_1 = 0U;
-    float total_0 = 0.0;
-    for(;;)
-    {
-        if(k_1 < count_0)
-        {
-        }
-        else
-        {
-            break;
-        }
-        float _S672 = (fkClosureWeight((offset_0), (k_1)));
-        float total_1 = total_0 + _S672;
-        uint k_2 = k_1 + 1U;
-        k_1 = k_2;
-        total_0 = total_1;
-    }
-    vec3 _S673 = reflectedHalf(in_dir_10, out_dir_3);
-    vec3 _S674 = refractedHalf(in_dir_10, out_dir_3, n_13, eta_i_10, eta_o_9);
-    vec3 _S675 = refracted_6 ? _S674 : _S673;
-    const vec3 _S676 = vec3(0.0);
-    density_0 = 0.0;
-    k_1 = 0U;
-    vec3 f_2 = _S676;
-    for(;;)
-    {
-        if(k_1 < count_0)
-        {
-        }
-        else
-        {
-            break;
-        }
-        Material _S677 = (fkClosureMaterial((offset_0), (k_1)));
-        Material _S678 = pathMaterial(_S677, wavelength_7);
-        Facets _S679 = drawFacets(in_dir_10, n_13, _S678, random_state_9);
-        vec3 _S680 = _S679.coat_h;
-        bool _S681 = (dot(_S680, _S680)) > 0.0;
-        vec3 _S682 = reflectedHalf(in_dir_10, out_dir_3);
-        vec3 _S683 = _S681 ? _S682 : _S676;
-        Facets _S684 = Facets_x24init_0(_S675, _S683);
-        vec3  throughputs_1[6];
-        float  pdfs_1[6];
-        BSDF(in_dir_10, out_dir_3, n_13, _S678, eta_i_10, eta_o_9, refracted_6, _S684, throughputs_1, pdfs_1);
-        float _S685 = (fkClosureWeight((offset_0), (k_1)));
-        uint i_0 = 0U;
-        vec3 f_3 = f_2;
-        for(;;)
-        {
-            if(i_0 < 6U)
-            {
-            }
-            else
-            {
-                break;
-            }
-            bool _S686 = (pdfs_1[i_0]) > 0.0;
-            if(_S686)
-            {
-                vec3 f_4 = f_3 + _S685 * throughputs_1[i_0] * pdfs_1[i_0];
-                float _S687 = density_0 + _S685 / total_0 * pdfs_1[i_0];
-                density_0 = _S687;
-                f_3 = f_4;
-            }
-            uint i_1 = i_0 + 1U;
-            i_0 = i_1;
-        }
-        uint k_3 = k_1 + 1U;
-        k_1 = k_3;
-        f_2 = f_3;
-    }
-    return f_2;
-}
-
-bool closuresNEE(uint offset_1, uint count_1, float wavelength_8, float n_dot_v_3, float eta_i_11, float eta_o_10)
-{
-    bool nee_0 = false;
-    uint k_4 = 0U;
-    for(;;)
-    {
-        if(k_4 < count_1)
-        {
-        }
-        else
-        {
-            break;
-        }
-        if(nee_0)
-        {
-            nee_0 = true;
-        }
-        else
-        {
-            Material _S688 = (fkClosureMaterial((offset_1), (k_4)));
-            Material _S689 = pathMaterial(_S688, wavelength_8);
-            bool _S690 = neeDecision(_S689, n_dot_v_3, eta_i_11, eta_o_10);
-            nee_0 = _S690;
-        }
-        uint k_5 = k_4 + 1U;
-        k_4 = k_5;
-    }
-    return nee_0;
-}
-
-SampleBSDF sampleClosures(vec3 in_dir_11, vec3 n_14, uint offset_2, uint count_2, float wavelength_9, float eta_i_12, float eta_o_11, uint random_init_1)
-{
-    bool _S691;
-    uint k_6 = 0U;
-    float total_2 = 0.0;
-    for(;;)
-    {
-        if(k_6 < count_2)
-        {
-        }
-        else
-        {
-            break;
-        }
-        float _S692 = (fkClosureWeight((offset_2), (k_6)));
-        float total_3 = total_2 + _S692;
-        uint k_7 = k_6 + 1U;
-        k_6 = k_7;
-        total_2 = total_3;
-    }
-    Random _S693 = draw(random_init_1, 2147483650U);
-    float _S694 = _S693.value * total_2;
-    uint pick_0 = 0U;
-    float u_3 = _S694;
-    for(;;)
-    {
-        uint _S695 = pick_0 + 1U;
-        bool _S696 = _S695 < count_2;
-        if(_S696)
-        {
-            float _S697 = (fkClosureWeight((offset_2), (pick_0)));
-            _S691 = u_3 >= _S697;
-        }
-        else
-        {
-            _S691 = false;
-        }
-        if(_S691)
-        {
-        }
-        else
-        {
-            break;
-        }
-        float _S698 = (fkClosureWeight((offset_2), (pick_0)));
-        float u_4 = u_3 - _S698;
-        pick_0 = _S695;
-        u_3 = u_4;
-    }
-    Material _S699 = (fkClosureMaterial((offset_2), (pick_0)));
-    Material _S700 = pathMaterial(_S699, wavelength_9);
-    Facets _S701 = drawFacets(in_dir_11, n_14, _S700, random_init_1);
-    SampleBSDF _S702 = sampleBSDF(in_dir_11, n_14, _S700, eta_i_12, eta_o_11, _S701, random_init_1, vec2(0.0));
-    SampleBSDF sample_0 = _S702;
-    vec3 _S703 = sample_0.throughput * total_2;
-    sample_0.throughput = _S703;
-    bool _S704 = count_2 > 1U;
-    if(_S704)
-    {
-        _S691 = (sample_0.pdf) > 0.0;
-    }
-    else
-    {
-        _S691 = false;
-    }
-    if(_S691)
-    {
-        float density_1;
-        vec3 _S705 = closuresBSDF(in_dir_11, sample_0.unit_direction, n_14, offset_2, count_2, wavelength_9, eta_i_12, eta_o_11, sample_0.refracted, random_init_1, density_1);
-        sample_0.pdf = density_1;
-    }
-    return sample_0;
-}
-
 vec3 safeDivide(vec3 a_6, vec3 b_0)
 {
-    vec3 _S706 = a_6 / b_0;
-    const vec3 _S707 = vec3(0.0);
-    bvec3 _S708 = equal(b_0,_S707);
-    vec3 _S709 = mix(_S706, _S707, _S708);
-    return _S709;
+    vec3 _S672 = a_6 / b_0;
+    const vec3 _S673 = vec3(0.0);
+    bvec3 _S674 = equal(b_0,_S673);
+    vec3 _S675 = mix(_S672, _S673, _S674);
+    return _S675;
 }
 
-float resamplingTarget(vec3 f_5)
+float resamplingTarget(vec3 f_2)
 {
-    float _S710 = rgb_to_greyscale(abs(f_5));
-    return _S710;
+    float _S676 = rgb_to_greyscale(abs(f_2));
+    return _S676;
 }
 
 struct Reservoir
@@ -2123,30 +1943,30 @@ struct Selection
 
 void offer(inout Selection sel_0, Reservoir candidate_0, vec3 weight_1)
 {
-    float _S711 = resamplingTarget(weight_1);
-    bool _S712 = _S711 > 0.0;
-    bool _S713;
-    if(_S712)
+    float _S677 = resamplingTarget(weight_1);
+    bool _S678 = _S677 > 0.0;
+    bool _S679;
+    if(_S678)
     {
-        _S713 = _S711 < 3.00000000549775576e+38;
+        _S679 = _S677 < 3.00000000549775576e+38;
     }
     else
     {
-        _S713 = false;
+        _S679 = false;
     }
-    bool _S714 = !_S713;
-    if(_S714)
+    bool _S680 = !_S679;
+    if(_S680)
     {
         return;
     }
-    float _S715 = sel_0.w_sum + _S711;
-    sel_0.w_sum = _S715;
-    vec3 _S716 = sel_0.color + weight_1;
-    sel_0.color = _S716;
-    Random _S717 = pcg(sel_0.random_state);
-    sel_0.random_state = _S717.state;
-    bool _S718 = (_S717.value * sel_0.w_sum) <= _S711;
-    if(_S718)
+    float _S681 = sel_0.w_sum + _S677;
+    sel_0.w_sum = _S681;
+    vec3 _S682 = sel_0.color + weight_1;
+    sel_0.color = _S682;
+    Random _S683 = pcg(sel_0.random_state);
+    sel_0.random_state = _S683.state;
+    bool _S684 = (_S683.value * sel_0.w_sum) <= _S677;
+    if(_S684)
     {
         sel_0.r = candidate_0;
     }
@@ -2162,10 +1982,10 @@ struct Shift
 void offerShifted(inout Selection sel_1, Reservoir r_0, Shift shifted_0, float mis_0)
 {
     Reservoir candidate_1 = r_0;
-    vec3 _S719 = shifted_0.f / shifted_0.jac;
-    candidate_1.f = _S719;
-    float _S720 = r_0.jac * shifted_0.jac;
-    candidate_1.jac = _S720;
+    vec3 _S685 = shifted_0.f / shifted_0.jac;
+    candidate_1.f = _S685;
+    float _S686 = r_0.jac * shifted_0.jac;
+    candidate_1.jac = _S686;
     offer(sel_1, candidate_1, mis_0 * shifted_0.f * r_0.w);
     return;
 }
@@ -2173,58 +1993,58 @@ void offerShifted(inout Selection sel_1, Reservoir r_0, Shift shifted_0, float m
 Reservoir finalize(Selection sel_2, float c_0)
 {
     Reservoir r_1 = sel_2.r;
-    float _S721 = resamplingTarget(r_1.f);
-    float _S722 = sel_2.w_sum / _S721;
-    bool _S723 = _S721 > 0.0;
-    float _S724 = _S723 ? _S722 : 0.0;
-    r_1.w = _S724;
+    float _S687 = resamplingTarget(r_1.f);
+    float _S688 = sel_2.w_sum / _S687;
+    bool _S689 = _S687 > 0.0;
+    float _S690 = _S689 ? _S688 : 0.0;
+    r_1.w = _S690;
     r_1.c = c_0;
     return r_1;
 }
 
-uint insertBits_0(uint e_1, uint newbits_0, uint offset_3, uint count_3)
+uint insertBits_0(uint e_1, uint newbits_0, uint offset_0, uint count_0)
 {
-    uint _S725 = (1U << count_3) - 1U;
-    return (e_1 & (~(_S725 << offset_3))) | ((newbits_0 & _S725) << offset_3);
+    uint _S691 = (1U << count_0) - 1U;
+    return (e_1 & (~(_S691 << offset_0))) | ((newbits_0 & _S691) << offset_0);
 }
 
-Reservoir withEnd(Reservoir r_2, uint end_type_0, uint end_0, vec3 f_6)
+Reservoir withEnd(Reservoir r_2, uint end_type_0, uint end_0, vec3 f_3)
 {
     Reservoir candidate_2 = r_2;
-    uint _S726 = insertBits_0(r_2.path, end_0, 0U, 5U);
-    uint _S727 = insertBits_0(_S726, end_type_0, 12U, 3U);
-    candidate_2.path = _S727;
-    candidate_2.f = f_6;
+    uint _S692 = insertBits_0(r_2.path, end_0, 0U, 5U);
+    uint _S693 = insertBits_0(_S692, end_type_0, 12U, 3U);
+    candidate_2.path = _S693;
+    candidate_2.f = f_3;
     return candidate_2;
 }
 
 float facingSign(float transmission_1, vec3 face_0, vec3 direction_0)
 {
-    bool _S728 = transmission_1 > 0.0;
-    bool _S729;
-    if(_S728)
+    bool _S694 = transmission_1 > 0.0;
+    bool _S695;
+    if(_S694)
     {
-        _S729 = true;
+        _S695 = true;
     }
     else
     {
-        _S729 = (dot(face_0, direction_0)) < 0.0;
+        _S695 = (dot(face_0, direction_0)) < 0.0;
     }
-    float _S730 = _S729 ? 1.0 : -1.0;
-    return _S730;
+    float _S696 = _S695 ? 1.0 : -1.0;
+    return _S696;
 }
 
-float survivalProbability(vec3 throughput_1, float density_2)
+float survivalProbability(vec3 throughput_1, float density_0)
 {
-    return min(max(max(throughput_1.x, max(throughput_1.y, throughput_1.z)) / density_2, 0.0), 1.0);
+    return min(max(max(throughput_1.x, max(throughput_1.y, throughput_1.z)) / density_0, 0.0), 1.0);
 }
 
 float cosSubClamped(float sin_a_0, float cos_a_0, float sin_b_0, float cos_b_0)
 {
-    float _S731 = cos_a_0 * cos_b_0 + sin_a_0 * sin_b_0;
-    bool _S732 = cos_a_0 > cos_b_0;
-    float _S733 = _S732 ? 1.0 : _S731;
-    return _S733;
+    float _S697 = cos_a_0 * cos_b_0 + sin_a_0 * sin_b_0;
+    bool _S698 = cos_a_0 > cos_b_0;
+    float _S699 = _S698 ? 1.0 : _S697;
+    return _S699;
 }
 
 float sine(float c_1)
@@ -2243,262 +2063,262 @@ struct LightBounds
 
 float importance(LightBounds node_0, vec3 p_0, vec3 normal_1)
 {
-    vec3 _S734 = (node_0.low + node_0.high) * 0.5;
-    vec3 _S735 = node_0.high - node_0.low;
-    vec3 _S736 = p_0 - _S734;
-    vec3 _S737 = normalize_0(_S736);
-    float _S738 = dot(_S736, _S736);
-    float _S739 = dot(_S735, _S735) / 4.0;
-    float _S740 = abs(dot(node_0.w, _S737));
-    float _S741 = sine(node_0.cos_theta_o);
-    float _S742 = sqrt(max(1.0 - _S739 / _S738, 0.0));
-    bool _S743 = _S738 < _S739;
-    float _S744 = _S743 ? -1.0 : _S742;
-    float _S745 = sine(_S744);
-    float _S746 = sine(_S740);
-    float _S747 = cosSubClamped(_S746, _S740, _S741, node_0.cos_theta_o);
-    float _S748 = sine(_S740);
-    float _S749 = _S748 * node_0.cos_theta_o - _S740 * _S741;
-    bool _S750 = _S740 > (node_0.cos_theta_o);
-    float _S751 = _S750 ? 0.0 : _S749;
-    float _S752 = cosSubClamped(_S751, _S747, _S745, _S744);
-    bool _S753 = _S752 <= 0.0;
-    if(_S753)
+    vec3 _S700 = (node_0.low + node_0.high) * 0.5;
+    vec3 _S701 = node_0.high - node_0.low;
+    vec3 _S702 = p_0 - _S700;
+    vec3 _S703 = normalize_0(_S702);
+    float _S704 = dot(_S702, _S702);
+    float _S705 = dot(_S701, _S701) / 4.0;
+    float _S706 = abs(dot(node_0.w, _S703));
+    float _S707 = sine(node_0.cos_theta_o);
+    float _S708 = sqrt(max(1.0 - _S705 / _S704, 0.0));
+    bool _S709 = _S704 < _S705;
+    float _S710 = _S709 ? -1.0 : _S708;
+    float _S711 = sine(_S710);
+    float _S712 = sine(_S706);
+    float _S713 = cosSubClamped(_S712, _S706, _S707, node_0.cos_theta_o);
+    float _S714 = sine(_S706);
+    float _S715 = _S714 * node_0.cos_theta_o - _S706 * _S707;
+    bool _S716 = _S706 > (node_0.cos_theta_o);
+    float _S717 = _S716 ? 0.0 : _S715;
+    float _S718 = cosSubClamped(_S717, _S713, _S711, _S710);
+    bool _S719 = _S718 <= 0.0;
+    if(_S719)
     {
         return 0.0;
     }
-    float _S754 = - dot(_S737, normal_1);
-    float _S755 = node_0.phi * _S752 / max(_S738, _S739);
-    float _S756 = sine(_S754);
-    float _S757 = cosSubClamped(_S756, _S754, _S745, _S744);
-    bool _S758 = (dot(normal_1, normal_1)) == 0.0;
-    float _S759 = _S758 ? 1.0 : _S757;
-    return max(_S755 * _S759, 0.0);
+    float _S720 = - dot(_S703, normal_1);
+    float _S721 = node_0.phi * _S718 / max(_S704, _S705);
+    float _S722 = sine(_S720);
+    float _S723 = cosSubClamped(_S722, _S720, _S711, _S710);
+    bool _S724 = (dot(normal_1, normal_1)) == 0.0;
+    float _S725 = _S724 ? 1.0 : _S723;
+    return max(_S721 * _S725, 0.0);
 }
 
 float solidAngle(float probability_0, vec3 normal_2, vec3 toward_1)
 {
-    float _S760 = dot(toward_1, toward_1);
-    return 2.0 * probability_0 * _S760 * sqrt(_S760) / abs(dot(normal_2, toward_1));
+    float _S726 = dot(toward_1, toward_1);
+    return 2.0 * probability_0 * _S726 * sqrt(_S726) / abs(dot(normal_2, toward_1));
 }
 
-uint pickChild(LightBounds first_1, LightBounds second_0, vec3 p_1, vec3 normal_3, inout float pick_1, inout float probability_1)
+uint pickChild(LightBounds first_1, LightBounds second_0, vec3 p_1, vec3 normal_3, inout float pick_0, inout float probability_1)
 {
-    float _S761 = importance(first_1, p_1, normal_3);
-    float _S762 = importance(second_0, p_1, normal_3);
-    vec2 _S763 = vec2(_S761, _S762);
-    bool _S764 = _S761 == 0.0;
-    bool _S765;
-    if(_S764)
+    float _S727 = importance(first_1, p_1, normal_3);
+    float _S728 = importance(second_0, p_1, normal_3);
+    vec2 _S729 = vec2(_S727, _S728);
+    bool _S730 = _S727 == 0.0;
+    bool _S731;
+    if(_S730)
     {
-        _S765 = _S762 == 0.0;
+        _S731 = _S728 == 0.0;
     }
     else
     {
-        _S765 = false;
+        _S731 = false;
     }
-    if(_S765)
+    if(_S731)
     {
         return 2U;
     }
-    float _S766 = _S761 + _S762;
-    bool _S767 = _S762 > 0.0;
-    if(_S767)
+    float _S732 = _S727 + _S728;
+    bool _S733 = _S728 > 0.0;
+    if(_S733)
     {
-        _S765 = (pick_1 * _S766) >= _S761;
+        _S731 = (pick_0 * _S732) >= _S727;
     }
     else
     {
-        _S765 = false;
+        _S731 = false;
     }
-    uint _S768 = uint(_S765);
-    float _S769 = min((pick_1 * _S766 - float(_S768) * _S761) / _S763[_S768], 0.99999994039535522);
-    pick_1 = _S769;
-    float _S770 = probability_1 * (_S763[_S768] / _S766);
-    probability_1 = _S770;
-    return _S768;
+    uint _S734 = uint(_S731);
+    float _S735 = min((pick_0 * _S732 - float(_S734) * _S727) / _S729[_S734], 0.99999994039535522);
+    pick_0 = _S735;
+    float _S736 = probability_1 * (_S729[_S734] / _S732);
+    probability_1 = _S736;
+    return _S734;
 }
 
 float childShare(LightBounds first_2, LightBounds second_1, vec3 p_2, vec3 normal_4, uint child_0)
 {
-    float _S771 = importance(first_2, p_2, normal_4);
-    float _S772 = importance(second_1, p_2, normal_4);
-    vec2 _S773 = vec2(_S771, _S772);
-    float _S774 = _S773[child_0] / (_S771 + _S772);
-    bool _S775 = (_S773[child_0]) > 0.0;
-    float _S776 = _S775 ? _S774 : 0.0;
-    return _S776;
+    float _S737 = importance(first_2, p_2, normal_4);
+    float _S738 = importance(second_1, p_2, normal_4);
+    vec2 _S739 = vec2(_S737, _S738);
+    float _S740 = _S739[child_0] / (_S737 + _S738);
+    bool _S741 = (_S739[child_0]) > 0.0;
+    float _S742 = _S741 ? _S740 : 0.0;
+    return _S742;
 }
 
 float powerHeuristic(float a_7, float b_1)
 {
-    float _S777 = 1.0 / (1.0 + b_1 / a_7 * (b_1 / a_7));
-    bool _S778 = b_1 > 0.0;
-    float _S779 = _S778 ? _S777 : 1.0;
-    return _S779;
+    float _S743 = 1.0 / (1.0 + b_1 / a_7 * (b_1 / a_7));
+    bool _S744 = b_1 > 0.0;
+    float _S745 = _S744 ? _S743 : 1.0;
+    return _S745;
 }
 
 float sphereDensity(vec3 center_0, float radius_1, vec3 p_3)
 {
-    vec3 _S780 = center_0 - p_3;
-    float _S781 = radius_1 * radius_1 / dot(_S780, _S780);
-    bool _S782 = _S781 >= 1.0;
-    if(_S782)
+    vec3 _S746 = center_0 - p_3;
+    float _S747 = radius_1 * radius_1 / dot(_S746, _S746);
+    bool _S748 = _S747 >= 1.0;
+    if(_S748)
     {
         return 0.07957746833562851;
     }
-    return (1.0 + sqrt(1.0 - _S781)) / (6.28318548202514648 * _S781);
+    return (1.0 + sqrt(1.0 - _S747)) / (6.28318548202514648 * _S747);
 }
 
 vec3 sampleSphere(vec3 center_1, float radius_2, vec3 p_4, float u1_0, float u2_0)
 {
-    vec3 _S783 = center_1 - p_4;
-    float _S784 = radius_2 * radius_2 / dot(_S783, _S783);
-    float _S785 = u1_0 * _S784 / (1.0 + sqrt(max(1.0 - _S784, 0.0)));
-    float _S786 = 2.0 * u1_0;
-    bool _S787 = _S784 >= 1.0;
-    float _S788 = _S787 ? _S786 : _S785;
-    float _S789 = sqrt(max(_S788 * (2.0 - _S788), 0.0));
-    float _S790 = 6.28318548202514648 * u2_0;
-    vec3 _S791 = vec3(_S789 * cos(_S790), 1.0 - _S788, _S789 * sin(_S790));
-    vec3 _S792 = normalize_0(_S783);
-    vec3 _S793 = tangentToWorld(_S791, _S792);
-    return _S793;
+    vec3 _S749 = center_1 - p_4;
+    float _S750 = radius_2 * radius_2 / dot(_S749, _S749);
+    float _S751 = u1_0 * _S750 / (1.0 + sqrt(max(1.0 - _S750, 0.0)));
+    float _S752 = 2.0 * u1_0;
+    bool _S753 = _S750 >= 1.0;
+    float _S754 = _S753 ? _S752 : _S751;
+    float _S755 = sqrt(max(_S754 * (2.0 - _S754), 0.0));
+    float _S756 = 6.28318548202514648 * u2_0;
+    vec3 _S757 = vec3(_S755 * cos(_S756), 1.0 - _S754, _S755 * sin(_S756));
+    vec3 _S758 = normalize_0(_S749);
+    vec3 _S759 = tangentToWorld(_S757, _S758);
+    return _S759;
 }
 
 uint noiseWhite(uint x_4, uint y_0, uint t_3, uint size_1)
 {
     uint  ranks_0[4];
-    uint i_2 = 0U;
+    uint i_0 = 0U;
     for(;;)
     {
-        if(i_2 < 4U)
+        if(i_0 < 4U)
         {
         }
         else
         {
             break;
         }
-        uint _S794 = size_1 - 1U;
-        uint _S795 = (x_4 + size_1 / 2U) & _S794;
-        bool _S796 = i_2 < 2U;
-        uint _S797 = _S796 ? x_4 : _S795;
-        uint l_3 = _S797;
+        uint _S760 = size_1 - 1U;
+        uint _S761 = (x_4 + size_1 / 2U) & _S760;
+        bool _S762 = i_0 < 2U;
+        uint _S763 = _S762 ? x_4 : _S761;
+        uint l_3 = _S763;
         uint r_3 = y_0;
-        uint k_8 = 0U;
+        uint k_1 = 0U;
         for(;;)
         {
-            if(k_8 < 4U)
+            if(k_1 < 4U)
             {
             }
             else
             {
                 break;
             }
-            uint _S798 = hash(((r_3 ^ (t_3 << 16U)) ^ (k_8 << 28U)) ^ ((i_2 & 1U) << 31U));
-            uint _S799 = l_3 ^ (_S798 & _S794);
-            uint k_9 = k_8 + 1U;
+            uint _S764 = hash(((r_3 ^ (t_3 << 16U)) ^ (k_1 << 28U)) ^ ((i_0 & 1U) << 31U));
+            uint _S765 = l_3 ^ (_S764 & _S760);
+            uint k_2 = k_1 + 1U;
             l_3 = r_3;
-            r_3 = _S799;
-            k_8 = k_9;
+            r_3 = _S765;
+            k_1 = k_2;
         }
-        uint _S800 = l_3 + r_3 * size_1;
-        uint _S801 = size_1 * size_1;
-        bool _S802 = _S801 >= 65536U;
-        if(_S802)
+        uint _S766 = l_3 + r_3 * size_1;
+        uint _S767 = size_1 * size_1;
+        bool _S768 = _S767 >= 65536U;
+        if(_S768)
         {
-            uint _S803 = _S800 / (_S801 / 65536U);
-            ranks_0[i_2] = _S803;
+            uint _S769 = _S766 / (_S767 / 65536U);
+            ranks_0[i_0] = _S769;
         }
         else
         {
-            uint _S804 = 65536U / _S801;
-            uint _S805 = _S800 * _S804;
-            ranks_0[i_2] = _S805;
+            uint _S770 = 65536U / _S767;
+            uint _S771 = _S766 * _S770;
+            ranks_0[i_0] = _S771;
         }
-        uint i_3 = i_2 + 1U;
-        i_2 = i_3;
+        uint i_1 = i_0 + 1U;
+        i_0 = i_1;
     }
-    bool _S806 = (ranks_0[0]) == 65535U;
-    bool _S807;
-    if(_S806)
+    bool _S772 = (ranks_0[0]) == 65535U;
+    bool _S773;
+    if(_S772)
     {
-        _S807 = (ranks_0[1]) == 65535U;
-    }
-    else
-    {
-        _S807 = false;
-    }
-    bool _S808 = (ranks_0[2]) == 65535U;
-    bool _S809;
-    if(_S808)
-    {
-        _S809 = (ranks_0[3]) == 65535U;
+        _S773 = (ranks_0[1]) == 65535U;
     }
     else
     {
-        _S809 = false;
+        _S773 = false;
     }
-    if(_S807)
+    bool _S774 = (ranks_0[2]) == 65535U;
+    bool _S775;
+    if(_S774)
     {
-        _S807 = (ranks_0[3]) != 65535U;
-    }
-    else
-    {
-        _S807 = false;
-    }
-    if(_S807)
-    {
-        _S807 = true;
+        _S775 = (ranks_0[3]) == 65535U;
     }
     else
     {
-        if(_S809)
+        _S775 = false;
+    }
+    if(_S773)
+    {
+        _S773 = (ranks_0[3]) != 65535U;
+    }
+    else
+    {
+        _S773 = false;
+    }
+    if(_S773)
+    {
+        _S773 = true;
+    }
+    else
+    {
+        if(_S775)
         {
-            _S807 = (ranks_0[1]) != 65535U;
+            _S773 = (ranks_0[1]) != 65535U;
         }
         else
         {
-            _S807 = false;
+            _S773 = false;
         }
     }
-    uint _S810 = ranks_0[0];
-    uint _S811 = ranks_0[1];
-    uint _S812 = ranks_0[3];
-    uint _S813 = _S807 ? _S812 : _S811;
-    return _S810 | (_S813 << 16U);
+    uint _S776 = ranks_0[0];
+    uint _S777 = ranks_0[1];
+    uint _S778 = ranks_0[3];
+    uint _S779 = _S773 ? _S778 : _S777;
+    return _S776 | (_S779 << 16U);
 }
 
 uvec3 noiseBlock(uint sweep_0, uint colour_0, uint block_0, uint size_2)
 {
-    uint _S814 = hash(sweep_0 * 7919U + 1U);
-    uint _S815 = size_2 / 16U;
-    uint _S816 = block_0 % _S815;
-    uint _S817 = block_0 / _S815;
-    uint _S818 = _S817 % _S815;
-    uint _S819 = block_0 / (_S815 * _S815);
-    uvec3 _S820 = uvec3(_S816, _S818, _S819);
-    uvec3 _S821 = uvec3(colour_0 & 1U, (colour_0 >> 1U) & 1U, colour_0 >> 2U);
-    return _S820 * 16U + _S821 * 8U + uvec3(_S814 & 7U, (_S814 >> 3U) & 7U, (_S814 >> 6U) & 7U);
+    uint _S780 = hash(sweep_0 * 7919U + 1U);
+    uint _S781 = size_2 / 16U;
+    uint _S782 = block_0 % _S781;
+    uint _S783 = block_0 / _S781;
+    uint _S784 = _S783 % _S781;
+    uint _S785 = block_0 / (_S781 * _S781);
+    uvec3 _S786 = uvec3(_S782, _S784, _S785);
+    uvec3 _S787 = uvec3(colour_0 & 1U, (colour_0 >> 1U) & 1U, colour_0 >> 2U);
+    return _S786 * 16U + _S787 * 8U + uvec3(_S780 & 7U, (_S780 >> 3U) & 7U, (_S780 >> 6U) & 7U);
 }
 
-uint noiseOrigin(uvec2 p_5, uint k_10)
+uint noiseOrigin(uvec2 p_5, uint k_3)
 {
-    uint _S822 = ((p_5.x) >> 11U) | (((p_5.y) >> 11U) << 4U);
-    uint _S823 = 8192U + (k_10 >> 10U) + (_S822 << 20U);
-    uint _S824 = (fkBlueNoiseSize());
-    uvec2 _S825 = noiseOffset(_S823, _S824);
-    uvec2 _S826 = (p_5 + _S825) & 2047U;
-    return ((_S826.x) | ((_S826.y) << 11U)) | ((k_10 & 1023U) << 22U);
+    uint _S788 = ((p_5.x) >> 11U) | (((p_5.y) >> 11U) << 4U);
+    uint _S789 = 8192U + (k_3 >> 10U) + (_S788 << 20U);
+    uint _S790 = (fkBlueNoiseSize());
+    uvec2 _S791 = noiseOffset(_S789, _S790);
+    uvec2 _S792 = (p_5 + _S791) & 2047U;
+    return ((_S792.x) | ((_S792.y) << 11U)) | ((k_3 & 1023U) << 22U);
 }
 
 uint noiseAddress(uint origin_0, uint bounce_0)
 {
-    uvec2 _S827 = uvec2(origin_0 & 2047U, (origin_0 >> 11U) & 2047U);
-    uint _S828 = 64U + bounce_0 * 17U;
-    uint _S829 = (fkBlueNoiseSize());
-    uvec2 _S830 = noiseOffset(_S828, _S829);
-    uvec2 _S831 = (_S827 + _S830) & 2047U;
-    return ((_S831.x) | ((_S831.y) << 11U)) | ((origin_0 >> 22U) << 22U);
+    uvec2 _S793 = uvec2(origin_0 & 2047U, (origin_0 >> 11U) & 2047U);
+    uint _S794 = 64U + bounce_0 * 17U;
+    uint _S795 = (fkBlueNoiseSize());
+    uvec2 _S796 = noiseOffset(_S794, _S795);
+    uvec2 _S797 = (_S793 + _S796) & 2047U;
+    return ((_S797.x) | ((_S797.y) << 11U)) | ((origin_0 >> 22U) << 22U);
 }
 
