@@ -31,6 +31,11 @@ export class Scene {
     private _instanceBoundingVertexManager: BufferManager<Float32Array<ArrayBuffer>>;
     get instanceBoundingVertexManager () { return this._instanceBoundingVertexManager; }
     // Px Py Pz, intensity, variance
+    // Closures' materials as instances hold them, and the table the shaders read: each instance's closures back to
+    // back, each its material with its weight in the color's pad
+    readonly closureSourceManager: BufferManager<Float32Array<ArrayBuffer>> = new BufferManager(Float32Array);
+    readonly closureManager: BufferManager<Float32Array<ArrayBuffer>> = new BufferManager(Float32Array);
+
     private _lightManager: BufferManager<Float32Array<ArrayBuffer>>;
     get lightManager () { return this._lightManager; }
     // Light BVH: header, nodes and trails as texels
@@ -123,6 +128,7 @@ export class Scene {
         const emissiveInstanceIDList: Array<number> = [];
 
         const instanceUintArray: Array<number> = [];
+        const closureTable: Array<number> = [];
         const emissiveTextureKey: Array<number> = [];
         let globalTriangleIndexOffset: number = 0;
 
@@ -143,6 +149,15 @@ export class Scene {
             );
             if (instance.emissive) emissiveTextureKey.push(instance.prototype.triangles.offset / 4, instance.emissive.textureInstanceBufferId, globalTriangleIndexOffset);
             globalTriangleIndexOffset += triangleCount;
+            // Its closures, two or more, in its material's color pad: their first entry in the table times 8 plus their
+            // count, 0 for none
+            const closures = instance.closures.length > 1 ? instance.closures : [];
+            const entry = instance._material.materialArray.length;
+            instance._material.materialArray[3] = closures.length && closureTable.length / entry * 8 + closures.length;
+            this._instanceMaterialManager.gpuBufferManager?.update(instance._material.materialArray.byteOffset + 12, 1);
+            for (const { material, weight } of closures) {
+                closureTable.push(...material.materialArray.slice(0, 3), weight, ...material.materialArray.slice(4));
+            }
 
             // If instance is emissive, save it to emissive instance list, ignore emissive textures for now.
             // TODO: Support emissive textures
@@ -156,6 +171,8 @@ export class Scene {
 
         // Allocate instance buffer
         this._instanceUintManager.overwriteAll(instanceUintArray);
+        // One entry at least, the table bound where no instance mixes
+        this.closureManager.overwriteAll(closureTable.length ? closureTable : new Array(48).fill(0));
 
         // Generate BVH
         this._instanceBVH = SceneBVH.fromObjects(this.instances, this.pointLights);

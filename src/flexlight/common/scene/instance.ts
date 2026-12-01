@@ -12,6 +12,9 @@ export class Instance {
 
     transform: Transform;
     _material: InstanceMaterial;
+    // Cycles' Mix and Add Shaders flattened: up to four materials shaded together, each with its weight; none for a
+    // surface of its material alone
+    private _closures: Array<{ material: InstanceMaterial, weight: number }> = [];
 
     // Texture instances
     albedo: AlbedoTexture | undefined = undefined;
@@ -61,8 +64,19 @@ export class Instance {
         return this._material;
     }
 
+    set closures(closures: Array<{ material: Material, weight: number }>) {
+        for (const closure of this._closures) closure.material.destroy();
+        this._closures = closures.slice(0, 4).map(({ material, weight }) =>
+            ({ material: new InstanceMaterial(this.scene.closureSourceManager, material), weight }));
+    }
+
+    get closures(): Array<{ material: InstanceMaterial, weight: number }> {
+        return this._closures;
+    }
+
     destroy(): void {
         this.transform?.destroy();
         this._material.destroy();
+        for (const closure of this._closures) closure.material.destroy();
     }
 }
