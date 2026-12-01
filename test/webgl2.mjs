@@ -12,7 +12,8 @@
 // give. Of anisotropy 1 about Blender's default tangent (argument aniso), its bounds moved by furnace.mjs's triangle of
 // no area at x = 10, the square holds the albedo of the roughnesses along the view and across, 0.7077, under the white
 // light within 0.5%; turned a quarter (argument anisoturned), 0.6464; of anisotropy 1e-6 (argument anisolimit), the
-// isotropic 0.9722; a white sheen of roughness 0.5 over black (argument sheen), furnace.mjs's 0.2671, and as velvet
+// isotropic 0.9722, as three closures of it weighted 0.5, 0.3 and 0.2 over a black base (argument closures); a white
+// sheen of roughness 0.5 over black (argument sheen), furnace.mjs's 0.2671, and as velvet
 // (argument velvet) its 0.2800, within the 8-bit canvas's rounding where that passes 0.5%, as the square's pixels share
 // it. After 1364 frames; it fails unless the renderer is SwiftShader. cylinder.mjs' cylinders (argument cylinder),
 // under the white light. furnace.mjs's closed slab whose hidden face alone emits (argument hidden) leaves the wall it
@@ -34,7 +35,7 @@ import { join } from "node:path";
 import { deviation } from "./cylinder.mjs";
 
 const SIZE = 64, FRAMES = 1364, S = 2 / Math.hypot(2, 0.25), [CASE = "backlit"] = process.argv.slice(2);
-const ANISO = { aniso: 0.7077, anisoturned: 0.6464, anisolimit: 0.9722, sheen: 0.2671, velvet: 0.2800 }[CASE];
+const ANISO = { aniso: 0.7077, anisoturned: 0.6464, anisolimit: 0.9722, sheen: 0.2671, velvet: 0.2800, closures: 0.9722 }[CASE];
 // furnace.mjs's coats over the square's base, each channel's value
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712] }[CASE];
 const HIDDEN = CASE === "hidden", SQUARE = CASE === "scaled" || CASE === "rasterscaled" || ANISO !== undefined
@@ -103,6 +104,12 @@ if (${HIDDEN}) {
     undefined, undefined, undefined, 1, 0.03, 1.5, new F.Vector(${CASE === "coattint" ? "0.9, 0.6, 0.3" : "1, 1, 1"}));
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: square(0, [1, 1, 1]), material: coated,
     label: "coat" }));
+} else if (${CASE === "closures"}) {
+  // Three closures of furnace.mjs's metal, weights 0.5, 0.3 and 0.2, over a black base: the metal's albedo, all of it
+  const metal = new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0.5, 1, 0, 1.5);
+  const mixed = await engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: square(0, [1, 1, 1]),
+    material: new F.Material(new F.Vector(0, 0, 0), new F.Vector(0, 0, 0), 1, 0, 0, 1), label: "closures" }));
+  mixed.closures = [0.5, 0.3, 0.2].map((weight) => ({ material: metal, weight }));
 } else if (${ANISO !== undefined}) {
   const metal = ${CASE === "sheen" || CASE === "velvet"} ? new F.Material(new F.Vector(0, 0, 0), new F.Vector(0, 0, 0), 1, 0, 0, 1, undefined, undefined,
     undefined, undefined, new F.Vector(1, 1, 1), 0.5, undefined, undefined, undefined, ${CASE === "velvet"}) : new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0.5, 1, 0, 1.5,
