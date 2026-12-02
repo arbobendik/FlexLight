@@ -1965,11 +1965,54 @@ fn closuresNEE( offset_1 : u32,  count_1 : u32,  wavelength_8 : f32,  n_dot_v_3 
     return nee_0;
 }
 
-fn sampleClosures( in_dir_11 : vec3<f32>,  n_14 : vec3<f32>,  offset_2 : u32,  count_2 : u32,  wavelength_9 : f32,  eta_i_12 : f32,  eta_o_11 : f32,  random_init_1 : u32) -> SampleBSDF
+fn Material_x24init_0( albedo_1 : vec3<f32>,  emissive_0 : vec3<f32>,  roughness_0 : f32,  metallic_0 : f32,  transmission_1 : f32,  ior_2 : f32,  absorption_1 : vec3<f32>,  specular_tint_0 : vec3<f32>,  specular_level_0 : f32,  translucent_1 : vec3<f32>,  sheen_2 : vec3<f32>,  sheen_roughness_0 : f32,  anisotropy_0 : f32,  anisotropic_rotation_0 : f32,  tangent_2 : vec3<f32>,  velvet_0 : f32,  dispersion_1 : f32,  coat_3 : f32,  coat_roughness_0 : f32,  coat_ior_0 : f32,  coat_tint_0 : vec3<f32>,  coat_normal_0 : vec3<f32>) -> Material
 {
-    var _S692 : bool;
+    var _S692 : Material;
+    _S692.albedo = albedo_1;
+    _S692.emissive = emissive_0;
+    _S692.roughness = roughness_0;
+    _S692.metallic = metallic_0;
+    _S692.transmission = transmission_1;
+    _S692.ior = ior_2;
+    _S692.absorption = absorption_1;
+    _S692.specular_tint = specular_tint_0;
+    _S692.specular_level = specular_level_0;
+    _S692.translucent = translucent_1;
+    _S692.sheen = sheen_2;
+    _S692.sheen_roughness = sheen_roughness_0;
+    _S692.anisotropy = anisotropy_0;
+    _S692.anisotropic_rotation = anisotropic_rotation_0;
+    _S692.tangent = tangent_2;
+    _S692.velvet = velvet_0;
+    _S692.dispersion = dispersion_1;
+    _S692.coat = coat_3;
+    _S692.coat_roughness = coat_roughness_0;
+    _S692.coat_ior = coat_ior_0;
+    _S692.coat_tint = coat_tint_0;
+    _S692.coat_normal = coat_normal_0;
+    return _S692;
+}
+
+struct ClosurePick_0
+{
+     material_25 : Material,
+     facets_2 : Facets,
+     total_2 : f32,
+};
+
+fn ClosurePick_x24init_0( material_26 : Material,  facets_3 : Facets,  total_3 : f32) -> ClosurePick_0
+{
+    var _S693 : ClosurePick_0;
+    _S693.material_25 = material_26;
+    _S693.facets_2 = facets_3;
+    _S693.total_2 = total_3;
+    return _S693;
+}
+
+fn closuresPick_0( in_dir_11 : vec3<f32>,  smooth_n_0 : vec3<f32>,  offset_2 : u32,  count_2 : u32,  wavelength_9 : f32,  random_state_10 : u32) -> ClosurePick_0
+{
     var k_6 : u32 = u32(0);
-    var total_2 : f32 = 0.0f;
+    var total_4 : f32 = 0.0f;
     loop
     {
         if(k_6 < count_2)
@@ -1979,61 +2022,83 @@ fn sampleClosures( in_dir_11 : vec3<f32>,  n_14 : vec3<f32>,  offset_2 : u32,  c
         {
             break;
         }
-        var _S693 : f32 = (fkClosureWeight((offset_2), (k_6)));
-        var total_3 : f32 = total_2 + _S693;
+        var _S694 : f32 = (fkClosureWeight((offset_2), (k_6)));
+        var total_5 : f32 = total_4 + _S694;
         var k_7 : u32 = k_6 + u32(1);
         k_6 = k_7;
-        total_2 = total_3;
+        total_4 = total_5;
     }
-    var _S694 : Random = draw(random_init_1, u32(2147483650));
-    var _S695 : f32 = _S694.value * total_2;
+    var _S695 : vec3<f32> = vec3<f32>(0.0f);
+    var _S696 : vec3<f32> = vec3<f32>(1.0f);
+    var _S697 : ClosurePick_0 = ClosurePick_x24init_0(Material_x24init_0(_S695, _S695, 0.0f, 0.0f, 0.0f, 0.0f, _S695, _S696, 1.0f, _S695, _S695, 0.5f, 0.0f, 0.0f, _S695, 0.0f, 0.0f, 0.0f, 0.02999999932944775f, 1.5f, _S696, _S695), Facets_x24init_0(_S695, _S695), 0.0f);
+    var picked_0 : ClosurePick_0 = _S697;
+    picked_0.total_2 = total_4;
+    var _S698 : bool = !(total_4 > 0.0f);
+    if(_S698)
+    {
+        return picked_0;
+    }
+    var _S699 : Random = draw(random_state_10, u32(2147483650));
+    var _S700 : f32 = _S699.value * total_4;
     var pick_0 : u32 = u32(0);
-    var u_3 : f32 = _S695;
+    var u_3 : f32 = _S700;
     loop
     {
-        var _S696 : u32 = pick_0 + u32(1);
-        var _S697 : bool = _S696 < count_2;
-        if(_S697)
-        {
-            var _S698 : f32 = (fkClosureWeight((offset_2), (pick_0)));
-            _S692 = u_3 >= _S698;
-        }
-        else
-        {
-            _S692 = false;
-        }
-        if(_S692)
+        var _S701 : u32 = pick_0 + u32(1);
+        if(_S701 < count_2)
         {
         }
         else
         {
             break;
         }
-        var _S699 : f32 = (fkClosureWeight((offset_2), (pick_0)));
-        var u_4 : f32 = u_3 - _S699;
-        pick_0 = _S696;
+        var _S702 : f32 = (fkClosureWeight((offset_2), (pick_0)));
+        var _S703 : bool = !(u_3 >= _S702);
+        if(_S703)
+        {
+            break;
+        }
+        var u_4 : f32 = u_3 - _S702;
+        pick_0 = _S701;
         u_3 = u_4;
     }
-    var _S700 : Material = (fkClosureMaterial((offset_2), (pick_0)));
-    var _S701 : Material = pathMaterial(_S700, wavelength_9);
-    var _S702 : Facets = drawFacets(in_dir_11, n_14, _S701, random_init_1);
-    var _S703 : SampleBSDF = sampleBSDF(in_dir_11, n_14, _S701, eta_i_12, eta_o_11, _S702, random_init_1, vec2<f32>(0.0f));
-    var sample_0 : SampleBSDF = _S703;
-    var _S704 : vec3<f32> = sample_0.throughput * vec3<f32>(total_2);
-    sample_0.throughput = _S704;
-    var _S705 : bool = count_2 > u32(1);
-    if(_S705)
+    var _S704 : Material = (fkClosureMaterial((offset_2), (pick_0)));
+    var _S705 : Material = pathMaterial(_S704, wavelength_9);
+    picked_0.material_25 = _S705;
+    var _S706 : Facets = drawFacets(in_dir_11, smooth_n_0, picked_0.material_25, random_state_10);
+    picked_0.facets_2 = _S706;
+    return picked_0;
+}
+
+fn sampleClosures( in_dir_12 : vec3<f32>,  n_14 : vec3<f32>,  offset_3 : u32,  count_3 : u32,  wavelength_10 : f32,  eta_i_12 : f32,  eta_o_11 : f32,  random_init_1 : u32) -> SampleBSDF
+{
+    var _S707 : ClosurePick_0 = closuresPick_0(in_dir_12, n_14, offset_3, count_3, wavelength_10, random_init_1);
+    var _S708 : vec3<f32> = vec3<f32>(0.0f);
+    var _S709 : SampleBSDF = SampleBSDF_x24init_0(_S708, _S708, u32(0), false, u32(0), 0.0f);
+    var sample_0 : SampleBSDF = _S709;
+    var _S710 : bool = !((_S707.total_2) > 0.0f);
+    if(_S710)
     {
-        _S692 = (sample_0.pdf) > 0.0f;
+        return sample_0;
+    }
+    var _S711 : SampleBSDF = sampleBSDF(in_dir_12, n_14, _S707.material_25, eta_i_12, eta_o_11, _S707.facets_2, random_init_1, vec2<f32>(0.0f));
+    sample_0 = _S711;
+    var _S712 : vec3<f32> = sample_0.throughput * vec3<f32>(_S707.total_2);
+    sample_0.throughput = _S712;
+    var _S713 : bool = count_3 > u32(1);
+    var _S714 : bool;
+    if(_S713)
+    {
+        _S714 = (sample_0.pdf) > 0.0f;
     }
     else
     {
-        _S692 = false;
+        _S714 = false;
     }
-    if(_S692)
+    if(_S714)
     {
         var density_1 : f32;
-        var _S706 : vec3<f32> = closuresBSDF(in_dir_11, sample_0.unit_direction, n_14, offset_2, count_2, wavelength_9, eta_i_12, eta_o_11, sample_0.refracted, random_init_1, &(density_1));
+        var _S715 : vec3<f32> = closuresBSDF(in_dir_12, sample_0.unit_direction, n_14, offset_3, count_3, wavelength_10, eta_i_12, eta_o_11, sample_0.refracted, random_init_1, &(density_1));
         sample_0.pdf = density_1;
     }
     return sample_0;
@@ -2041,17 +2106,17 @@ fn sampleClosures( in_dir_11 : vec3<f32>,  n_14 : vec3<f32>,  offset_2 : u32,  c
 
 fn safeDivide( a_5 : vec3<f32>,  b_0 : vec3<f32>) -> vec3<f32>
 {
-    var _S707 : vec3<f32> = a_5 / b_0;
-    var _S708 : vec3<f32> = vec3<f32>(0.0f);
-    var _S709 : vec3<bool> = b_0 == _S708;
-    var _S710 : vec3<f32> = select(_S707, _S708, _S709);
-    return _S710;
+    var _S716 : vec3<f32> = a_5 / b_0;
+    var _S717 : vec3<f32> = vec3<f32>(0.0f);
+    var _S718 : vec3<bool> = b_0 == _S717;
+    var _S719 : vec3<f32> = select(_S716, _S717, _S718);
+    return _S719;
 }
 
 fn resamplingTarget( f_4 : vec3<f32>) -> f32
 {
-    var _S711 : f32 = rgb_to_greyscale(abs(f_4));
-    return _S711;
+    var _S720 : f32 = rgb_to_greyscale(abs(f_4));
+    return _S720;
 }
 
 struct Reservoir
@@ -2077,30 +2142,30 @@ struct Selection
 
 fn offer( sel_0 : ptr<function, Selection>,  candidate_0 : Reservoir,  weight_1 : vec3<f32>)
 {
-    var _S712 : f32 = resamplingTarget(weight_1);
-    var _S713 : bool = _S712 > 0.0f;
-    var _S714 : bool;
-    if(_S713)
+    var _S721 : f32 = resamplingTarget(weight_1);
+    var _S722 : bool = _S721 > 0.0f;
+    var _S723 : bool;
+    if(_S722)
     {
-        _S714 = _S712 < 3.00000000549775576e+38f;
+        _S723 = _S721 < 3.00000000549775576e+38f;
     }
     else
     {
-        _S714 = false;
+        _S723 = false;
     }
-    var _S715 : bool = !_S714;
-    if(_S715)
+    var _S724 : bool = !_S723;
+    if(_S724)
     {
         return;
     }
-    var _S716 : f32 = (*sel_0).w_sum + _S712;
-    (*sel_0).w_sum = _S716;
-    var _S717 : vec3<f32> = (*sel_0).color + weight_1;
-    (*sel_0).color = _S717;
-    var _S718 : Random = pcg((*sel_0).random_state);
-    (*sel_0).random_state = _S718.state;
-    var _S719 : bool = (_S718.value * (*sel_0).w_sum) <= _S712;
-    if(_S719)
+    var _S725 : f32 = (*sel_0).w_sum + _S721;
+    (*sel_0).w_sum = _S725;
+    var _S726 : vec3<f32> = (*sel_0).color + weight_1;
+    (*sel_0).color = _S726;
+    var _S727 : Random = pcg((*sel_0).random_state);
+    (*sel_0).random_state = _S727.state;
+    var _S728 : bool = (_S727.value * (*sel_0).w_sum) <= _S721;
+    if(_S728)
     {
         (*sel_0).r = candidate_0;
     }
@@ -2116,10 +2181,10 @@ struct Shift
 fn offerShifted( sel_1 : ptr<function, Selection>,  r_0 : Reservoir,  shifted_0 : Shift,  mis_0 : f32)
 {
     var candidate_1 : Reservoir = r_0;
-    var _S720 : vec3<f32> = shifted_0.f / vec3<f32>(shifted_0.jac);
-    candidate_1.f = _S720;
-    var _S721 : f32 = r_0.jac * shifted_0.jac;
-    candidate_1.jac = _S721;
+    var _S729 : vec3<f32> = shifted_0.f / vec3<f32>(shifted_0.jac);
+    candidate_1.f = _S729;
+    var _S730 : f32 = r_0.jac * shifted_0.jac;
+    candidate_1.jac = _S730;
     offer(&((*sel_1)), candidate_1, vec3<f32>(mis_0) * shifted_0.f * vec3<f32>(r_0.w));
     return;
 }
@@ -2127,11 +2192,11 @@ fn offerShifted( sel_1 : ptr<function, Selection>,  r_0 : Reservoir,  shifted_0 
 fn finalize( sel_2 : Selection,  c_0 : f32) -> Reservoir
 {
     var r_1 : Reservoir = sel_2.r;
-    var _S722 : f32 = resamplingTarget(r_1.f);
-    var _S723 : f32 = sel_2.w_sum / _S722;
-    var _S724 : bool = _S722 > 0.0f;
-    var _S725 : f32 = select(0.0f, _S723, _S724);
-    r_1.w = _S725;
+    var _S731 : f32 = resamplingTarget(r_1.f);
+    var _S732 : f32 = sel_2.w_sum / _S731;
+    var _S733 : bool = _S731 > 0.0f;
+    var _S734 : f32 = select(0.0f, _S732, _S733);
+    r_1.w = _S734;
     r_1.c = c_0;
     return r_1;
 }
@@ -2139,41 +2204,41 @@ fn finalize( sel_2 : Selection,  c_0 : f32) -> Reservoir
 fn withEnd( r_2 : Reservoir,  end_type_0 : u32,  end_0 : u32,  f_5 : vec3<f32>) -> Reservoir
 {
     var candidate_2 : Reservoir = r_2;
-    var _S726 : u32 = (insertBits((r_2.path), (end_0), (u32(0)), (u32(5))));
-    var _S727 : u32 = (insertBits((_S726), (end_type_0), (u32(12)), (u32(3))));
-    candidate_2.path = _S727;
+    var _S735 : u32 = (insertBits((r_2.path), (end_0), (u32(0)), (u32(5))));
+    var _S736 : u32 = (insertBits((_S735), (end_type_0), (u32(12)), (u32(3))));
+    candidate_2.path = _S736;
     candidate_2.f = f_5;
     return candidate_2;
 }
 
-fn facingSign( transmission_1 : f32,  face_0 : vec3<f32>,  direction_0 : vec3<f32>) -> f32
+fn facingSign( transmission_2 : f32,  face_0 : vec3<f32>,  direction_0 : vec3<f32>) -> f32
 {
-    var _S728 : bool = transmission_1 > 0.0f;
-    var _S729 : bool;
-    if(_S728)
+    var _S737 : bool = transmission_2 > 0.0f;
+    var _S738 : bool;
+    if(_S737)
     {
-        _S729 = true;
+        _S738 = true;
     }
     else
     {
-        _S729 = (dot(face_0, direction_0)) < 0.0f;
+        _S738 = (dot(face_0, direction_0)) < 0.0f;
     }
-    var _S730 : f32 = select(-1.0f, 1.0f, _S729);
-    return _S730;
+    var _S739 : f32 = select(-1.0f, 1.0f, _S738);
+    return _S739;
 }
 
 fn survivalProbability( throughput_1 : vec3<f32>,  density_2 : f32) -> f32
 {
-    var _S731 : vec3<f32> = throughput_1 / vec3<f32>(density_2);
-    return clamp(max(_S731.x, max(_S731.y, _S731.z)), 0.0f, 1.0f);
+    var _S740 : vec3<f32> = throughput_1 / vec3<f32>(density_2);
+    return clamp(max(_S740.x, max(_S740.y, _S740.z)), 0.0f, 1.0f);
 }
 
 fn cosSubClamped( sin_a_0 : f32,  cos_a_0 : f32,  sin_b_0 : f32,  cos_b_0 : f32) -> f32
 {
-    var _S732 : f32 = cos_a_0 * cos_b_0 + sin_a_0 * sin_b_0;
-    var _S733 : bool = cos_a_0 > cos_b_0;
-    var _S734 : f32 = select(_S732, 1.0f, _S733);
-    return _S734;
+    var _S741 : f32 = cos_a_0 * cos_b_0 + sin_a_0 * sin_b_0;
+    var _S742 : bool = cos_a_0 > cos_b_0;
+    var _S743 : f32 = select(_S741, 1.0f, _S742);
+    return _S743;
 }
 
 fn sine( c_1 : f32) -> f32
@@ -2192,127 +2257,127 @@ struct LightBounds
 
 fn importance( node_0 : LightBounds,  p_0 : vec3<f32>,  normal_1 : vec3<f32>) -> f32
 {
-    var _S735 : vec3<f32> = (node_0.low + node_0.high) * vec3<f32>(0.5f);
-    var _S736 : vec3<f32> = node_0.high - node_0.low;
-    var _S737 : vec3<f32> = p_0 - _S735;
-    var _S738 : vec3<f32> = (normalize((_S737)));
-    var _S739 : f32 = dot(_S737, _S737);
-    var _S740 : f32 = dot(_S736, _S736) / 4.0f;
-    var _S741 : f32 = abs(dot(node_0.w, _S738));
-    var _S742 : f32 = sine(node_0.cos_theta_o);
-    var _S743 : f32 = sqrt(max(1.0f - _S740 / _S739, 0.0f));
-    var _S744 : bool = _S739 < _S740;
-    var _S745 : f32 = select(_S743, -1.0f, _S744);
-    var _S746 : f32 = sine(_S745);
-    var _S747 : f32 = sine(_S741);
-    var _S748 : f32 = cosSubClamped(_S747, _S741, _S742, node_0.cos_theta_o);
-    var _S749 : f32 = sine(_S741);
-    var _S750 : f32 = _S749 * node_0.cos_theta_o - _S741 * _S742;
-    var _S751 : bool = _S741 > (node_0.cos_theta_o);
-    var _S752 : f32 = select(_S750, 0.0f, _S751);
-    var _S753 : f32 = cosSubClamped(_S752, _S748, _S746, _S745);
-    var _S754 : bool = _S753 <= 0.0f;
-    if(_S754)
+    var _S744 : vec3<f32> = (node_0.low + node_0.high) * vec3<f32>(0.5f);
+    var _S745 : vec3<f32> = node_0.high - node_0.low;
+    var _S746 : vec3<f32> = p_0 - _S744;
+    var _S747 : vec3<f32> = (normalize((_S746)));
+    var _S748 : f32 = dot(_S746, _S746);
+    var _S749 : f32 = dot(_S745, _S745) / 4.0f;
+    var _S750 : f32 = abs(dot(node_0.w, _S747));
+    var _S751 : f32 = sine(node_0.cos_theta_o);
+    var _S752 : f32 = sqrt(max(1.0f - _S749 / _S748, 0.0f));
+    var _S753 : bool = _S748 < _S749;
+    var _S754 : f32 = select(_S752, -1.0f, _S753);
+    var _S755 : f32 = sine(_S754);
+    var _S756 : f32 = sine(_S750);
+    var _S757 : f32 = cosSubClamped(_S756, _S750, _S751, node_0.cos_theta_o);
+    var _S758 : f32 = sine(_S750);
+    var _S759 : f32 = _S758 * node_0.cos_theta_o - _S750 * _S751;
+    var _S760 : bool = _S750 > (node_0.cos_theta_o);
+    var _S761 : f32 = select(_S759, 0.0f, _S760);
+    var _S762 : f32 = cosSubClamped(_S761, _S757, _S755, _S754);
+    var _S763 : bool = _S762 <= 0.0f;
+    if(_S763)
     {
         return 0.0f;
     }
-    var _S755 : f32 = - dot(_S738, normal_1);
-    var _S756 : f32 = node_0.phi * _S753 / max(_S739, _S740);
-    var _S757 : f32 = sine(_S755);
-    var _S758 : f32 = cosSubClamped(_S757, _S755, _S746, _S745);
-    var _S759 : bool = (dot(normal_1, normal_1)) == 0.0f;
-    var _S760 : f32 = select(_S758, 1.0f, _S759);
-    return max(_S756 * _S760, 0.0f);
+    var _S764 : f32 = - dot(_S747, normal_1);
+    var _S765 : f32 = node_0.phi * _S762 / max(_S748, _S749);
+    var _S766 : f32 = sine(_S764);
+    var _S767 : f32 = cosSubClamped(_S766, _S764, _S755, _S754);
+    var _S768 : bool = (dot(normal_1, normal_1)) == 0.0f;
+    var _S769 : f32 = select(_S767, 1.0f, _S768);
+    return max(_S765 * _S769, 0.0f);
 }
 
 fn solidAngle( probability_0 : f32,  normal_2 : vec3<f32>,  toward_1 : vec3<f32>) -> f32
 {
-    var _S761 : f32 = dot(toward_1, toward_1);
-    return 2.0f * probability_0 * _S761 * sqrt(_S761) / abs(dot(normal_2, toward_1));
+    var _S770 : f32 = dot(toward_1, toward_1);
+    return 2.0f * probability_0 * _S770 * sqrt(_S770) / abs(dot(normal_2, toward_1));
 }
 
 fn pickChild( first_1 : LightBounds,  second_0 : LightBounds,  p_1 : vec3<f32>,  normal_3 : vec3<f32>,  pick_1 : ptr<function, f32>,  probability_1 : ptr<function, f32>) -> u32
 {
-    var _S762 : f32 = importance(first_1, p_1, normal_3);
-    var _S763 : f32 = importance(second_0, p_1, normal_3);
-    var _S764 : vec2<f32> = vec2<f32>(_S762, _S763);
-    var _S765 : bool = _S762 == 0.0f;
-    var _S766 : bool;
-    if(_S765)
+    var _S771 : f32 = importance(first_1, p_1, normal_3);
+    var _S772 : f32 = importance(second_0, p_1, normal_3);
+    var _S773 : vec2<f32> = vec2<f32>(_S771, _S772);
+    var _S774 : bool = _S771 == 0.0f;
+    var _S775 : bool;
+    if(_S774)
     {
-        _S766 = _S763 == 0.0f;
+        _S775 = _S772 == 0.0f;
     }
     else
     {
-        _S766 = false;
+        _S775 = false;
     }
-    if(_S766)
+    if(_S775)
     {
         return u32(2);
     }
-    var _S767 : f32 = _S762 + _S763;
-    var _S768 : bool = _S763 > 0.0f;
-    if(_S768)
+    var _S776 : f32 = _S771 + _S772;
+    var _S777 : bool = _S772 > 0.0f;
+    if(_S777)
     {
-        _S766 = ((*pick_1) * _S767) >= _S762;
+        _S775 = ((*pick_1) * _S776) >= _S771;
     }
     else
     {
-        _S766 = false;
+        _S775 = false;
     }
-    var _S769 : u32 = select(u32(0), u32(1), _S766);
-    var _S770 : f32 = min(((*pick_1) * _S767 - f32(_S769) * _S762) / _S764[_S769], 0.99999994039535522f);
-    (*pick_1) = _S770;
-    var _S771 : f32 = (*probability_1) * (_S764[_S769] / _S767);
-    (*probability_1) = _S771;
-    return _S769;
+    var _S778 : u32 = select(u32(0), u32(1), _S775);
+    var _S779 : f32 = min(((*pick_1) * _S776 - f32(_S778) * _S771) / _S773[_S778], 0.99999994039535522f);
+    (*pick_1) = _S779;
+    var _S780 : f32 = (*probability_1) * (_S773[_S778] / _S776);
+    (*probability_1) = _S780;
+    return _S778;
 }
 
 fn childShare( first_2 : LightBounds,  second_1 : LightBounds,  p_2 : vec3<f32>,  normal_4 : vec3<f32>,  child_0 : u32) -> f32
 {
-    var _S772 : f32 = importance(first_2, p_2, normal_4);
-    var _S773 : f32 = importance(second_1, p_2, normal_4);
-    var _S774 : vec2<f32> = vec2<f32>(_S772, _S773);
-    var _S775 : f32 = _S774[child_0] / (_S772 + _S773);
-    var _S776 : bool = (_S774[child_0]) > 0.0f;
-    var _S777 : f32 = select(0.0f, _S775, _S776);
-    return _S777;
+    var _S781 : f32 = importance(first_2, p_2, normal_4);
+    var _S782 : f32 = importance(second_1, p_2, normal_4);
+    var _S783 : vec2<f32> = vec2<f32>(_S781, _S782);
+    var _S784 : f32 = _S783[child_0] / (_S781 + _S782);
+    var _S785 : bool = (_S783[child_0]) > 0.0f;
+    var _S786 : f32 = select(0.0f, _S784, _S785);
+    return _S786;
 }
 
 fn powerHeuristic( a_6 : f32,  b_1 : f32) -> f32
 {
-    var _S778 : f32 = 1.0f / (1.0f + b_1 / a_6 * (b_1 / a_6));
-    var _S779 : bool = b_1 > 0.0f;
-    var _S780 : f32 = select(1.0f, _S778, _S779);
-    return _S780;
+    var _S787 : f32 = 1.0f / (1.0f + b_1 / a_6 * (b_1 / a_6));
+    var _S788 : bool = b_1 > 0.0f;
+    var _S789 : f32 = select(1.0f, _S787, _S788);
+    return _S789;
 }
 
 fn sphereDensity( center_0 : vec3<f32>,  radius_1 : f32,  p_3 : vec3<f32>) -> f32
 {
-    var _S781 : vec3<f32> = center_0 - p_3;
-    var _S782 : f32 = radius_1 * radius_1 / dot(_S781, _S781);
-    var _S783 : bool = _S782 >= 1.0f;
-    if(_S783)
+    var _S790 : vec3<f32> = center_0 - p_3;
+    var _S791 : f32 = radius_1 * radius_1 / dot(_S790, _S790);
+    var _S792 : bool = _S791 >= 1.0f;
+    if(_S792)
     {
         return 0.07957746833562851f;
     }
-    return (1.0f + sqrt(1.0f - _S782)) / (6.28318548202514648f * _S782);
+    return (1.0f + sqrt(1.0f - _S791)) / (6.28318548202514648f * _S791);
 }
 
 fn sampleSphere( center_1 : vec3<f32>,  radius_2 : f32,  p_4 : vec3<f32>,  u1_0 : f32,  u2_0 : f32) -> vec3<f32>
 {
-    var _S784 : vec3<f32> = center_1 - p_4;
-    var _S785 : f32 = radius_2 * radius_2 / dot(_S784, _S784);
-    var _S786 : f32 = u1_0 * _S785 / (1.0f + sqrt(max(1.0f - _S785, 0.0f)));
-    var _S787 : f32 = 2.0f * u1_0;
-    var _S788 : bool = _S785 >= 1.0f;
-    var _S789 : f32 = select(_S786, _S787, _S788);
-    var _S790 : f32 = sqrt(max(_S789 * (2.0f - _S789), 0.0f));
-    var _S791 : f32 = 6.28318548202514648f * u2_0;
-    var _S792 : vec3<f32> = vec3<f32>(_S790 * cos(_S791), 1.0f - _S789, _S790 * sin(_S791));
-    var _S793 : vec3<f32> = (normalize((_S784)));
-    var _S794 : vec3<f32> = tangentToWorld(_S792, _S793);
-    return _S794;
+    var _S793 : vec3<f32> = center_1 - p_4;
+    var _S794 : f32 = radius_2 * radius_2 / dot(_S793, _S793);
+    var _S795 : f32 = u1_0 * _S794 / (1.0f + sqrt(max(1.0f - _S794, 0.0f)));
+    var _S796 : f32 = 2.0f * u1_0;
+    var _S797 : bool = _S794 >= 1.0f;
+    var _S798 : f32 = select(_S795, _S796, _S797);
+    var _S799 : f32 = sqrt(max(_S798 * (2.0f - _S798), 0.0f));
+    var _S800 : f32 = 6.28318548202514648f * u2_0;
+    var _S801 : vec3<f32> = vec3<f32>(_S799 * cos(_S800), 1.0f - _S798, _S799 * sin(_S800));
+    var _S802 : vec3<f32> = (normalize((_S793)));
+    var _S803 : vec3<f32> = tangentToWorld(_S801, _S802);
+    return _S803;
 }
 
 fn noiseWhite( x_1 : u32,  y_0 : u32,  t_3 : u32,  size_1 : u32) -> u32
@@ -2328,11 +2393,11 @@ fn noiseWhite( x_1 : u32,  y_0 : u32,  t_3 : u32,  size_1 : u32) -> u32
         {
             break;
         }
-        var _S795 : u32 = size_1 - u32(1);
-        var _S796 : u32 = ((x_1 + size_1 / u32(2)) & (_S795));
-        var _S797 : bool = i_3 < u32(2);
-        var _S798 : u32 = select(_S796, x_1, _S797);
-        var l_3 : u32 = _S798;
+        var _S804 : u32 = size_1 - u32(1);
+        var _S805 : u32 = ((x_1 + size_1 / u32(2)) & (_S804));
+        var _S806 : bool = i_3 < u32(2);
+        var _S807 : u32 = select(_S805, x_1, _S806);
+        var l_3 : u32 = _S807;
         var r_3 : u32 = y_0;
         var k_8 : u32 = u32(0);
         loop
@@ -2344,110 +2409,110 @@ fn noiseWhite( x_1 : u32,  y_0 : u32,  t_3 : u32,  size_1 : u32) -> u32
             {
                 break;
             }
-            var _S799 : u32 = hash((((((r_3 ^ (((t_3 << (u32(16))))))) ^ (((k_8 << (u32(28))))))) ^ (((((i_3 & (u32(1)))) << (u32(31)))))));
-            var _S800 : u32 = (l_3 ^ (((_S799 & (_S795)))));
+            var _S808 : u32 = hash((((((r_3 ^ (((t_3 << (u32(16))))))) ^ (((k_8 << (u32(28))))))) ^ (((((i_3 & (u32(1)))) << (u32(31)))))));
+            var _S809 : u32 = (l_3 ^ (((_S808 & (_S804)))));
             var k_9 : u32 = k_8 + u32(1);
             l_3 = r_3;
-            r_3 = _S800;
+            r_3 = _S809;
             k_8 = k_9;
         }
-        var _S801 : u32 = l_3 + r_3 * size_1;
-        var _S802 : u32 = size_1 * size_1;
-        var _S803 : bool = _S802 >= u32(65536);
-        if(_S803)
+        var _S810 : u32 = l_3 + r_3 * size_1;
+        var _S811 : u32 = size_1 * size_1;
+        var _S812 : bool = _S811 >= u32(65536);
+        if(_S812)
         {
-            var _S804 : u32 = _S801 / (_S802 / u32(65536));
-            ranks_0[i_3] = _S804;
+            var _S813 : u32 = _S810 / (_S811 / u32(65536));
+            ranks_0[i_3] = _S813;
         }
         else
         {
-            var _S805 : u32 = u32(65536) / _S802;
-            var _S806 : u32 = _S801 * _S805;
-            ranks_0[i_3] = _S806;
+            var _S814 : u32 = u32(65536) / _S811;
+            var _S815 : u32 = _S810 * _S814;
+            ranks_0[i_3] = _S815;
         }
         var i_4 : u32 = i_3 + u32(1);
         i_3 = i_4;
     }
-    var _S807 : bool = (ranks_0[i32(0)]) == u32(65535);
-    var _S808 : bool;
-    if(_S807)
+    var _S816 : bool = (ranks_0[i32(0)]) == u32(65535);
+    var _S817 : bool;
+    if(_S816)
     {
-        _S808 = (ranks_0[i32(1)]) == u32(65535);
+        _S817 = (ranks_0[i32(1)]) == u32(65535);
     }
     else
     {
-        _S808 = false;
+        _S817 = false;
     }
-    var _S809 : bool = (ranks_0[i32(2)]) == u32(65535);
-    var _S810 : bool;
-    if(_S809)
+    var _S818 : bool = (ranks_0[i32(2)]) == u32(65535);
+    var _S819 : bool;
+    if(_S818)
     {
-        _S810 = (ranks_0[i32(3)]) == u32(65535);
-    }
-    else
-    {
-        _S810 = false;
-    }
-    if(_S808)
-    {
-        _S808 = (ranks_0[i32(3)]) != u32(65535);
+        _S819 = (ranks_0[i32(3)]) == u32(65535);
     }
     else
     {
-        _S808 = false;
+        _S819 = false;
     }
-    if(_S808)
+    if(_S817)
     {
-        _S808 = true;
+        _S817 = (ranks_0[i32(3)]) != u32(65535);
     }
     else
     {
-        if(_S810)
+        _S817 = false;
+    }
+    if(_S817)
+    {
+        _S817 = true;
+    }
+    else
+    {
+        if(_S819)
         {
-            _S808 = (ranks_0[i32(1)]) != u32(65535);
+            _S817 = (ranks_0[i32(1)]) != u32(65535);
         }
         else
         {
-            _S808 = false;
+            _S817 = false;
         }
     }
-    var _S811 : u32 = ranks_0[i32(0)];
-    var _S812 : u32 = ranks_0[i32(1)];
-    var _S813 : u32 = ranks_0[i32(3)];
-    var _S814 : u32 = select(_S812, _S813, _S808);
-    return (_S811 | (((_S814 << (u32(16))))));
+    var _S820 : u32 = ranks_0[i32(0)];
+    var _S821 : u32 = ranks_0[i32(1)];
+    var _S822 : u32 = ranks_0[i32(3)];
+    var _S823 : u32 = select(_S821, _S822, _S817);
+    return (_S820 | (((_S823 << (u32(16))))));
 }
 
 fn noiseBlock( sweep_0 : u32,  colour_0 : u32,  block_0 : u32,  size_2 : u32) -> vec3<u32>
 {
-    var _S815 : u32 = hash(sweep_0 * u32(7919) + u32(1));
-    var _S816 : u32 = size_2 / u32(16);
-    var _S817 : u32 = block_0 % _S816;
-    var _S818 : u32 = block_0 / _S816;
-    var _S819 : u32 = _S818 % _S816;
-    var _S820 : u32 = block_0 / (_S816 * _S816);
-    var _S821 : vec3<u32> = vec3<u32>(_S817, _S819, _S820);
-    var _S822 : vec3<u32> = vec3<u32>((colour_0 & (u32(1))), (((colour_0 >> (u32(1)))) & (u32(1))), (colour_0 >> (u32(2))));
-    return _S821 * vec3<u32>(u32(16)) + _S822 * vec3<u32>(u32(8)) + vec3<u32>((_S815 & (u32(7))), (((_S815 >> (u32(3)))) & (u32(7))), (((_S815 >> (u32(6)))) & (u32(7))));
+    var _S824 : u32 = hash(sweep_0 * u32(7919) + u32(1));
+    var _S825 : u32 = size_2 / u32(16);
+    var _S826 : u32 = block_0 % _S825;
+    var _S827 : u32 = block_0 / _S825;
+    var _S828 : u32 = _S827 % _S825;
+    var _S829 : u32 = block_0 / (_S825 * _S825);
+    var _S830 : vec3<u32> = vec3<u32>(_S826, _S828, _S829);
+    var _S831 : vec3<u32> = vec3<u32>((colour_0 & (u32(1))), (((colour_0 >> (u32(1)))) & (u32(1))), (colour_0 >> (u32(2))));
+    return _S830 * vec3<u32>(u32(16)) + _S831 * vec3<u32>(u32(8)) + vec3<u32>((_S824 & (u32(7))), (((_S824 >> (u32(3)))) & (u32(7))), (((_S824 >> (u32(6)))) & (u32(7))));
 }
 
 fn noiseOrigin( p_5 : vec2<u32>,  k_10 : u32) -> u32
 {
-    var _S823 : u32 = ((((p_5.x) >> (u32(11)))) | ((((((p_5.y) >> (u32(11)))) << (u32(4))))));
-    var _S824 : u32 = u32(8192) + ((k_10 >> (u32(10)))) + ((_S823 << (u32(20))));
-    var _S825 : u32 = (fkBlueNoiseSize());
-    var _S826 : vec2<u32> = noiseOffset(_S824, _S825);
-    var _S827 : vec2<u32> = ((p_5 + _S826) & (vec2<u32>(u32(2047))));
-    return ((((_S827.x) | ((((_S827.y) << (u32(11))))))) | (((((k_10 & (u32(1023)))) << (u32(22))))));
+    var _S832 : u32 = ((((p_5.x) >> (u32(11)))) | ((((((p_5.y) >> (u32(11)))) << (u32(4))))));
+    var _S833 : u32 = u32(8192) + ((k_10 >> (u32(10)))) + ((_S832 << (u32(20))));
+    var _S834 : u32 = (fkBlueNoiseSize());
+    var _S835 : vec2<u32> = noiseOffset(_S833, _S834);
+    var _S836 : vec2<u32> = ((p_5 + _S835) & (vec2<u32>(u32(2047))));
+    return ((((_S836.x) | ((((_S836.y) << (u32(11))))))) | (((((k_10 & (u32(1023)))) << (u32(22))))));
 }
 
 fn noiseAddress( origin_0 : u32,  bounce_0 : u32) -> u32
 {
-    var _S828 : vec2<u32> = vec2<u32>((origin_0 & (u32(2047))), (((origin_0 >> (u32(11)))) & (u32(2047))));
-    var _S829 : u32 = u32(64) + bounce_0 * u32(17);
-    var _S830 : u32 = (fkBlueNoiseSize());
-    var _S831 : vec2<u32> = noiseOffset(_S829, _S830);
-    var _S832 : vec2<u32> = ((_S828 + _S831) & (vec2<u32>(u32(2047))));
-    return ((((_S832.x) | ((((_S832.y) << (u32(11))))))) | (((((origin_0 >> (u32(22)))) << (u32(22))))));
+    var _S837 : vec2<u32> = vec2<u32>((origin_0 & (u32(2047))), (((origin_0 >> (u32(11)))) & (u32(2047))));
+    var _S838 : u32 = u32(64) + bounce_0 * u32(17);
+    var _S839 : u32 = (fkBlueNoiseSize());
+    var _S840 : vec2<u32> = noiseOffset(_S838, _S839);
+    var _S841 : vec2<u32> = ((_S837 + _S840) & (vec2<u32>(u32(2047))));
+    return ((((_S841.x) | ((((_S841.y) << (u32(11))))))) | (((((origin_0 >> (u32(22)))) << (u32(22))))));
 }
 
