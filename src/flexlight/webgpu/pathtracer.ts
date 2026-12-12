@@ -73,6 +73,7 @@ interface CanvasSizeDependentResources {
   shiftLock: GPUBuffer | undefined;
   temporalIn: GPUTexture | undefined;
   restirResources: ReSTIRResources | undefined;
+  initialReservoirs: GPUTexture;
 }
 
 
@@ -218,11 +219,14 @@ export class PathTracerWGPU extends RendererWGPU {
     // Init antialiasing module texture if antialiasing module exists
     if (this.antialiasingModule) this.antialiasingModule.createTexture();
     const restirResources = this.restir?.createResources(width, height);
+    // The initial reservoirs restir_initial binds, which it leaves unwritten without ReSTIR
+    const initialReservoirs = device.createTexture({ size: [1, 1, 5], format: "rgba32uint",
+      usage: GPUTextureUsage.STORAGE_BINDING });
 
     // Create new canvas size dependent resources
     this.canvasSizeDependentResources = {
       depthBuffer, offsetBuffer, absolutePositionTexture, uvTexture, canvasIn,
-      temporalIn, shiftTargetFloat, shiftTargetUint, accumulatedTargetFloat, accumulatedTargetUint, shiftLock, restirResources
+      temporalIn, shiftTargetFloat, shiftTargetUint, accumulatedTargetFloat, accumulatedTargetUint, shiftLock, restirResources, initialReservoirs
     }
   }
   
@@ -311,6 +315,9 @@ export class PathTracerWGPU extends RendererWGPU {
         { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },                                                      // offset texture
         { binding: 2, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float" } },                                              // 3d positions
         { binding: 3, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float" } },                                              // uvs
+        // initial reservoirs
+        { binding: 16, visibility: GPUShaderStage.COMPUTE,
+          storageTexture: { access: "write-only", format: "rgba32uint", viewDimension: "2d-array" } },
       ]
     });
 
@@ -389,7 +396,7 @@ export class PathTracerWGPU extends RendererWGPU {
     const rasterPipeline = this.createRenderPipeline(device, UniformsSource + PathtracerRasterShader, "raster pipeline", bindGroupLayouts.rasterRenderGroupLayout, bindGroupLayouts.rasterGeometryGroupLayout, bindGroupLayouts.rasterDynamicGroupLayout);
     const computePipeline = this.engineState.restir ? undefined : device.createComputePipeline({ label: "compute pipeline",
       layout: device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayouts.computeRenderGroupLayout, bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout] }),
-      compute: { module: device.createShaderModule({ code: PATHTRACER_COMPUTE_SHADER }), entryPoint: "compute", constants: { TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) } } });
+      compute: { module: device.createShaderModule({ code: PATHTRACER_COMPUTE_SHADER }), entryPoint: "restir_initial", constants: { RESTIR_USED: 0, TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) } } });
 
     let shiftPipeline: GPUComputePipeline | undefined = undefined;
     let selectiveAveragePipeline: GPUComputePipeline | undefined = undefined;
@@ -588,6 +595,8 @@ export class PathTracerWGPU extends RendererWGPU {
         { binding: 1, resource: { buffer: this.canvasSizeDependentResources!.offsetBuffer } },
         { binding: 2, resource: this.canvasSizeDependentResources!.absolutePositionTexture.createView() },
         { binding: 3, resource: this.canvasSizeDependentResources!.uvTexture.createView() },
+        { binding: 16,
+          resource: this.canvasSizeDependentResources!.initialReservoirs.createView({ dimension: "2d-array" }) },
       ]
     });
     
