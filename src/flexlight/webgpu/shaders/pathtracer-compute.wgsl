@@ -99,6 +99,8 @@ override SHEEN: bool = false;
 override ANISOTROPY: bool = false;
 // Whether the scene has a transmissive material of IOR 1: without, every occluder blocks shadow rays
 override STRAIGHT_THROUGH: bool = false;
+// Whether ReSTIR reuses the initial samples: without, restir_initial writes the image itself
+override RESTIR_USED: bool = true;
 
 struct Intersect{
     uv: vec2<f32>,
