@@ -493,6 +493,11 @@ CoatFrame coatFrame(Material material_2, vec3 n_3)
     return frame_0;
 }
 
+vec3 mix_0(vec3 e1_0, vec3 e2_0, float e3_0)
+{
+    return e1_0 * (1.0 - e3_0) + e2_0 * e3_0;
+}
+
 vec3 coatSeries(CoatFrame coat_frame_0, Material material_3)
 {
     const vec3 _S156 = vec3(0.0);
@@ -510,9 +515,12 @@ vec3 coatSeries(CoatFrame coat_frame_0, Material material_3)
         float _S165 = _S163 * _S164;
         float _S166 = 0.5 + _S160 * (3.0 * coat_frame_0.ior + 1.0) / (6.0 * _S161 * _S161) + _S158 * _S162 * _S162 / (_S163 * _S163 * _S163) * log(_S160 / _S161) - 2.0 * _S158 * coat_frame_0.ior * (_S158 + 2.0 * coat_frame_0.ior - 1.0) / _S165 + 8.0 * _S159 * (_S159 + 1.0) / (_S165 * _S164) * log(coat_frame_0.ior);
         float _S167 = 1.0 - (1.0 - _S166) / _S158;
-        vec3 _S168 = material_3.coat_tint;
-        vec3 _S169 = _S168 * _S168 * (1.0 - _S167) / (1.0 - material_3.albedo * _S167);
-        series_0 = _S169;
+        vec3 _S168 = 1.0 - material_3.albedo;
+        vec3 _S169 = clamp(material_3.albedo + _S168 / 21.0 - (1.0 - material_3.specular_tint) * (material_3.albedo + _S168 * 0.46266436576843262) * 0.14009036123752594, _S156, vec3(1.0));
+        vec3 _S170 = mix_0(material_3.albedo, _S169, material_3.metallic);
+        vec3 _S171 = material_3.coat_tint;
+        vec3 _S172 = _S171 * _S171 * (1.0 - _S167) / (1.0 - _S170 * _S167);
+        series_0 = _S172;
     }
     else
     {
@@ -523,9 +531,9 @@ vec3 coatSeries(CoatFrame coat_frame_0, Material material_3)
 
 vec3 reflectedHalf(vec3 in_dir_0, vec3 out_dir_0)
 {
-    vec3 _S170 = negate_0(in_dir_0);
-    vec3 _S171 = normalize_0(_S170 + out_dir_0);
-    return _S171;
+    vec3 _S173 = negate_0(in_dir_0);
+    vec3 _S174 = normalize_0(_S173 + out_dir_0);
+    return _S174;
 }
 
 vec3 anisotropicLocal(vec3 w_0, vec3 t_2, vec3 n_4)
@@ -535,57 +543,57 @@ vec3 anisotropicLocal(vec3 w_0, vec3 t_2, vec3 n_4)
 
 float anisotropicG1(vec3 w_1, vec2 alphas_1)
 {
-    float _S172 = max(w_1.z, 0.0);
-    return 2.0 * _S172 / (_S172 + length(vec3(alphas_1.x * w_1.x, alphas_1.y * w_1.y, _S172)));
+    float _S175 = max(w_1.z, 0.0);
+    return 2.0 * _S175 / (_S175 + length(vec3(alphas_1.x * w_1.x, alphas_1.y * w_1.y, _S175)));
 }
 
 float maskingG1(vec3 l_0, vec3 n_i_2, float side_0, float alpha_4, AnisotropicFrame frame_1)
 {
-    bool _S173 = (frame_1.alphas.x) > 0.0;
-    if(_S173)
+    bool _S176 = (frame_1.alphas.x) > 0.0;
+    if(_S176)
     {
-        vec3 _S174 = anisotropicLocal(l_0, frame_1.tangent, n_i_2 * side_0);
-        float _S175 = anisotropicG1(_S174, frame_1.alphas);
-        return _S175;
+        vec3 _S177 = anisotropicLocal(l_0, frame_1.tangent, n_i_2 * side_0);
+        float _S178 = anisotropicG1(_S177, frame_1.alphas);
+        return _S178;
     }
-    float _S176 = smithG1(alpha_4, max(side_0 * dot(n_i_2, l_0), 0.0));
-    return _S176;
+    float _S179 = smithG1(alpha_4, max(side_0 * dot(n_i_2, l_0), 0.0));
+    return _S179;
 }
 
 float coatFresnel(vec3 in_dir_1, vec3 v_4, vec3 coat_h_0, CoatFrame coat_frame_1, float eta_i_1, bool behind_0)
 {
-    float _S177 = dot(coat_frame_1.normal, reflect(in_dir_1, coat_h_0));
-    float _S178 = abs(dot(v_4, coat_h_0));
-    float _S179 = eta_i_1 / coat_frame_1.ior * sqrt(max(1.0 - _S178 * _S178, 0.0));
-    float _S180 = sqrt(max(1.0 - _S179 * _S179, 0.0));
-    float _S181 = behind_0 ? _S180 : _S178;
-    float _S182 = behind_0 ? coat_frame_1.ior : 1.0;
-    float _S183 = behind_0 ? 1.0 : coat_frame_1.ior;
-    float _S184 = fresnel(_S181, _S182, _S183);
-    float _S185 = smithG1(coat_frame_1.alpha, _S177);
-    float _S186 = _S184 * _S185;
-    bool _S187 = _S177 > 0.0;
-    float _S188 = _S187 ? _S186 : 0.0;
-    return _S188;
+    float _S180 = dot(coat_frame_1.normal, reflect(in_dir_1, coat_h_0));
+    float _S181 = abs(dot(v_4, coat_h_0));
+    float _S182 = eta_i_1 / coat_frame_1.ior * sqrt(max(1.0 - _S181 * _S181, 0.0));
+    float _S183 = sqrt(max(1.0 - _S182 * _S182, 0.0));
+    float _S184 = behind_0 ? _S183 : _S181;
+    float _S185 = behind_0 ? coat_frame_1.ior : 1.0;
+    float _S186 = behind_0 ? 1.0 : coat_frame_1.ior;
+    float _S187 = fresnel(_S184, _S185, _S186);
+    float _S188 = smithG1(coat_frame_1.alpha, _S180);
+    float _S189 = _S187 * _S188;
+    bool _S190 = _S180 > 0.0;
+    float _S191 = _S190 ? _S189 : 0.0;
+    return _S191;
 }
 
 float translucentShare(Material material_4)
 {
-    float _S189 = rgb_to_greyscale(material_4.translucent);
-    float _S190 = rgb_to_greyscale(material_4.albedo);
-    float _S191 = _S189 / (_S190 + _S189);
-    bool _S192 = ((TRANSLUCENT));
-    bool _S193;
-    if(_S192)
+    float _S192 = rgb_to_greyscale(material_4.translucent);
+    float _S193 = rgb_to_greyscale(material_4.albedo);
+    float _S194 = _S192 / (_S193 + _S192);
+    bool _S195 = ((TRANSLUCENT));
+    bool _S196;
+    if(_S195)
     {
-        _S193 = _S189 > 0.0;
+        _S196 = _S192 > 0.0;
     }
     else
     {
-        _S193 = false;
+        _S196 = false;
     }
-    float _S194 = _S193 ? _S191 : 0.0;
-    return _S194;
+    float _S197 = _S196 ? _S194 : 0.0;
+    return _S197;
 }
 
 struct HalfTerms_0
@@ -598,12 +606,12 @@ struct HalfTerms_0
 
 HalfTerms_0 HalfTerms_x24init_0(float v_dot_h_1, vec3 refracted_1, vec3 F_dielectric_1, float G1_l_1)
 {
-    HalfTerms_0 _S195;
-    _S195.v_dot_h_0 = v_dot_h_1;
-    _S195.refracted_0 = refracted_1;
-    _S195.F_dielectric_0 = F_dielectric_1;
-    _S195.G1_l_0 = G1_l_1;
-    return _S195;
+    HalfTerms_0 _S198;
+    _S198.v_dot_h_0 = v_dot_h_1;
+    _S198.refracted_0 = refracted_1;
+    _S198.F_dielectric_0 = F_dielectric_1;
+    _S198.G1_l_0 = G1_l_1;
+    return _S198;
 }
 
 struct CoatLayer_0
@@ -615,16 +623,11 @@ struct CoatLayer_0
 
 CoatLayer_0 CoatLayer_x24init_0(vec3 coat_1, vec3 up_1, vec3 through_1)
 {
-    CoatLayer_0 _S196;
-    _S196.coat_0 = coat_1;
-    _S196.up_0 = up_1;
-    _S196.through_0 = through_1;
-    return _S196;
-}
-
-vec3 mix_0(vec3 e1_0, vec3 e2_0, float e3_0)
-{
-    return e1_0 * (1.0 - e3_0) + e2_0 * e3_0;
+    CoatLayer_0 _S199;
+    _S199.coat_0 = coat_1;
+    _S199.up_0 = up_1;
+    _S199.through_0 = through_1;
+    return _S199;
 }
 
 struct Weights
@@ -649,534 +652,582 @@ struct Weights
 
 Weights Weights_x24init_0(float v_dot_h_2, vec3 refracted_2, vec3 F_0, float reflect_weight_0, vec3 diffuse_weight_0, vec3 refract_weight_0, float p_diffuse_0, float p_reflect_0, float p_refract_0, float p_sheen_velvet_0, float p_toon_0, vec3 sheen_0, vec3 toon_0, vec3 coat_2, float p_coat_0, float translucent_share_0)
 {
-    Weights _S197;
-    _S197.v_dot_h = v_dot_h_2;
-    _S197.refracted = refracted_2;
-    _S197.F = F_0;
-    _S197.reflect_weight = reflect_weight_0;
-    _S197.diffuse_weight = diffuse_weight_0;
-    _S197.refract_weight = refract_weight_0;
-    _S197.p_diffuse = p_diffuse_0;
-    _S197.p_reflect = p_reflect_0;
-    _S197.p_refract = p_refract_0;
-    _S197.p_sheen_velvet = p_sheen_velvet_0;
-    _S197.p_toon = p_toon_0;
-    _S197.sheen = sheen_0;
-    _S197.toon = toon_0;
-    _S197.coat = coat_2;
-    _S197.p_coat = p_coat_0;
-    _S197.translucent_share = translucent_share_0;
-    return _S197;
+    Weights _S200;
+    _S200.v_dot_h = v_dot_h_2;
+    _S200.refracted = refracted_2;
+    _S200.F = F_0;
+    _S200.reflect_weight = reflect_weight_0;
+    _S200.diffuse_weight = diffuse_weight_0;
+    _S200.refract_weight = refract_weight_0;
+    _S200.p_diffuse = p_diffuse_0;
+    _S200.p_reflect = p_reflect_0;
+    _S200.p_refract = p_refract_0;
+    _S200.p_sheen_velvet = p_sheen_velvet_0;
+    _S200.p_toon = p_toon_0;
+    _S200.sheen = sheen_0;
+    _S200.toon = toon_0;
+    _S200.coat = coat_2;
+    _S200.p_coat = p_coat_0;
+    _S200.translucent_share = translucent_share_0;
+    return _S200;
 }
 
 Weights lobeWeights(vec3 in_dir_2, vec3 v_5, vec3 n_i_3, vec3 h_0, vec3 coat_h_1, vec3 ggx_n_0, vec3 coat_n_0, AnisotropicFrame frame_2, SheenProfile sheen_profile_0, CoatFrame coat_frame_2, vec3 coat_series_0, Material material_5, float eta_i_2, float eta_o_1)
 {
-    float _S198 = min(sqrt(material_5.specular_level) * abs(eta_i_2 - eta_o_1) / (eta_i_2 + eta_o_1), 0.9999847412109375);
-    float _S199 = _S198 * _S198;
-    float _S200 = (1.0 + _S198) / (1.0 - _S198);
-    const vec3 _S201 = vec3(1.0);
-    const vec3 _S202 = vec3(0.0);
+    float _S201 = min(sqrt(material_5.specular_level) * abs(eta_i_2 - eta_o_1) / (eta_i_2 + eta_o_1), 0.9999847412109375);
+    float _S202 = _S201 * _S201;
+    float _S203 = (1.0 + _S201) / (1.0 - _S201);
+    const vec3 _S204 = vec3(1.0);
+    const vec3 _S205 = vec3(0.0);
     vec3 scale_0;
     vec3 sheen_1;
     float sheen_component_0;
     if(sheen_profile_0.on)
     {
-        float _S203 = min(sheen_profile_0.albedo, 1.0);
-        vec3 _S204 = 1.0 - material_5.sheen * _S203;
-        float _S205 = rgb_to_greyscale(material_5.sheen);
-        float _S206 = _S205 * _S203;
-        vec3 _S207 = material_5.sheen / max(sheen_profile_0.albedo, 1.0);
+        float _S206 = min(sheen_profile_0.albedo, 1.0);
+        vec3 _S207 = 1.0 - material_5.sheen * _S206;
+        float _S208 = rgb_to_greyscale(material_5.sheen);
+        float _S209 = _S208 * _S206;
+        vec3 _S210 = material_5.sheen / max(sheen_profile_0.albedo, 1.0);
+        scale_0 = _S207;
+        sheen_component_0 = _S209;
+        sheen_1 = _S210;
+    }
+    else
+    {
         scale_0 = _S204;
-        sheen_component_0 = _S206;
-        sheen_1 = _S207;
-    }
-    else
-    {
-        scale_0 = _S201;
         sheen_component_0 = 0.0;
-        sheen_1 = _S202;
+        sheen_1 = _S205;
     }
-    bool _S208 = (material_5.metallic) > 0.0;
+    bool _S211 = (material_5.metallic) > 0.0;
     vec3 rebounce_0;
-    if(_S208)
+    if(_S211)
     {
-        float _S209 = frame_2.alphas.x;
-        float _S210 = sqrt(min(_S209, frame_2.alphas.y));
-        bool _S211 = _S209 > 0.0;
-        float _S212 = _S211 ? _S210 : material_5.roughness;
-        float _S213 = _S212 * _S212;
-        float _S214 = pow(_S213, 1.81585001945495605) * (2.15371990203857422 - 0.73285001516342163 * _S213) / (1.0 + 1.28094995021820068 * _S213);
-        bool _S215 = _S213 > 0.0;
-        float _S216 = _S215 ? _S214 : 0.0;
-        float _S217 = clamp(dot(n_i_3, v_5), 0.0, 1.0);
-        float _S218 = _S213 * _S212;
-        float _S219 = min(1.00064504146575928 - _S212 * (0.00375499995425344 + _S217 * (-0.04133399948477745 + _S217 * (-0.90938502550125122 + _S217 * 0.35275399684906006))) - _S213 * (0.27602800726890564 + _S217 * (1.27023398876190186 + _S217 * 0.04740000143647194)) - _S218 * (0.31452900171279907 - _S217 * 0.34830701351165771) + _S218 * _S212 * 0.27229699492454529, 1.0);
-        vec3 _S220 = min(1.0 / (1.0 - material_5.albedo * _S216), vec3(1.0 / max(_S219, 0.0000152587890625)));
-        rebounce_0 = _S220;
+        float _S212 = frame_2.alphas.x;
+        float _S213 = sqrt(min(_S212, frame_2.alphas.y));
+        bool _S214 = _S212 > 0.0;
+        float _S215 = _S214 ? _S213 : material_5.roughness;
+        float _S216 = _S215 * _S215;
+        float _S217 = pow(_S216, 1.81585001945495605) * (2.15371990203857422 - 0.73285001516342163 * _S216) / (1.0 + 1.28094995021820068 * _S216);
+        bool _S218 = _S216 > 0.0;
+        float _S219 = _S218 ? _S217 : 0.0;
+        float _S220 = clamp(dot(n_i_3, v_5), 0.0, 1.0);
+        float _S221 = _S216 * _S215;
+        float _S222 = min(1.00064504146575928 - _S215 * (0.00375499995425344 + _S220 * (-0.04133399948477745 + _S220 * (-0.90938502550125122 + _S220 * 0.35275399684906006))) - _S216 * (0.27602800726890564 + _S220 * (1.27023398876190186 + _S220 * 0.04740000143647194)) - _S221 * (0.31452900171279907 - _S220 * 0.34830701351165771) + _S221 * _S215 * 0.27229699492454529, 1.0);
+        vec3 _S223 = 1.0 - material_5.albedo;
+        vec3 _S224 = clamp(material_5.albedo + _S223 / 21.0 - (1.0 - material_5.specular_tint) * (material_5.albedo + _S223 * 0.46266436576843262) * 0.14009036123752594, _S205, _S204);
+        vec3 _S225 = min(1.0 / (1.0 - _S224 * _S219), vec3(1.0 / max(_S222, 0.0000152587890625)));
+        rebounce_0 = _S225;
     }
     else
     {
-        rebounce_0 = _S201;
+        rebounce_0 = _S204;
     }
-    float _S221 = dot(h_0, v_5);
-    float _S222 = abs(_S221);
-    bool _S223 = eta_i_2 > eta_o_1;
-    float _S224 = _S223 ? _S200 : 1.0;
-    float _S225 = _S223 ? 1.0 : _S200;
-    float _S226 = fresnel(_S222, _S224, _S225);
-    float _S227 = eta_i_2 * eta_i_2;
-    float _S228 = eta_o_1 * eta_o_1;
-    bool _S229 = (_S227 * (1.0 - _S221 * _S221)) >= _S228;
-    vec3 _S230 = material_5.specular_tint * _S199;
-    vec3 _S231 = 1.0 - _S230;
-    float _S232 = 1.0 - _S199;
-    vec3 _S233 = _S230 + _S231 * (_S226 - _S199) / _S232;
-    vec3 _S234 = _S229 ? _S201 : _S233;
-    bool _S235 = (material_5.transmission) > 0.0;
-    bool _S236;
-    if(_S235)
+    float _S226 = dot(h_0, v_5);
+    float _S227 = abs(_S226);
+    bool _S228 = eta_i_2 > eta_o_1;
+    float _S229 = _S228 ? _S203 : 1.0;
+    float _S230 = _S228 ? 1.0 : _S203;
+    float _S231 = fresnel(_S227, _S229, _S230);
+    float _S232 = eta_i_2 * eta_i_2;
+    float _S233 = eta_o_1 * eta_o_1;
+    bool _S234 = (_S232 * (1.0 - _S226 * _S226)) >= _S233;
+    vec3 _S235 = material_5.specular_tint * _S202;
+    vec3 _S236 = 1.0 - _S235;
+    float _S237 = 1.0 - _S202;
+    vec3 _S238 = _S235 + _S236 * (_S231 - _S202) / _S237;
+    vec3 _S239 = _S234 ? _S204 : _S238;
+    bool _S240 = (material_5.transmission) > 0.0;
+    bool _S241;
+    if(_S240)
     {
-        _S236 = !_S229;
+        _S241 = !_S234;
     }
     else
     {
-        _S236 = false;
+        _S241 = false;
     }
     vec3 refracted_3;
-    if(_S236)
+    if(_S241)
     {
-        float _S237 = eta_i_2 / eta_o_1;
-        vec3 _S238 = normalize_0(refract(in_dir_2, h_0, _S237));
-        refracted_3 = _S238;
+        float _S242 = eta_i_2 / eta_o_1;
+        vec3 _S243 = normalize_0(refract(in_dir_2, h_0, _S242));
+        refracted_3 = _S243;
     }
     else
     {
-        refracted_3 = _S202;
+        refracted_3 = _S205;
     }
-    float _S239 = 1.0 - material_5.metallic;
-    float _S240 = (1.0 - material_5.transmission) * _S239;
-    bool _S241 = _S240 > 0.0;
+    float _S244 = 1.0 - material_5.metallic;
+    float _S245 = (1.0 - material_5.transmission) * _S244;
+    bool _S246 = _S245 > 0.0;
     float G1_l_2;
-    if(_S241)
+    if(_S246)
     {
-        float _S242 = material_5.roughness;
-        float _S243 = maskingG1(reflect(in_dir_2, h_0), n_i_3, 1.0, _S242 * _S242, frame_2);
-        G1_l_2 = _S243;
+        float _S247 = material_5.roughness;
+        float _S248 = maskingG1(reflect(in_dir_2, h_0), n_i_3, 1.0, _S247 * _S247, frame_2);
+        G1_l_2 = _S248;
     }
     else
     {
         G1_l_2 = 0.0;
     }
-    HalfTerms_0 _S244 = HalfTerms_x24init_0(_S221, refracted_3, _S234, G1_l_2);
-    CoatLayer_0 _S245 = CoatLayer_x24init_0(_S202, _S201, _S201);
-    bool _S246 = (dot(coat_h_1, coat_h_1)) > 0.0;
+    HalfTerms_0 _S249 = HalfTerms_x24init_0(_S226, refracted_3, _S239, G1_l_2);
+    CoatLayer_0 _S250 = CoatLayer_x24init_0(_S205, _S204, _S204);
+    bool _S251 = (dot(coat_h_1, coat_h_1)) > 0.0;
     CoatLayer_0 layer_0;
-    if(_S246)
+    if(_S251)
     {
-        float _S247 = coatFresnel(in_dir_2, v_5, coat_h_1, coat_frame_2, eta_i_2, _S223);
-        float _S248 = material_5.coat * _S247;
-        vec3 _S249 = material_5.coat_tint;
-        vec3 _S250 = _S249 * _S249;
-        vec3 _S251 = _S223 ? _S250 : _S201;
-        vec3 _S252 = _S248 * _S251;
-        float _S253 = 1.0 - _S247;
-        bool _S254 = !_S223;
-        vec3 _S255 = _S254 ? coat_series_0 : _S201;
-        vec3 _S256 = mix_0(_S201, _S253 * _S255, material_5.coat);
-        vec3 _S257 = mix_0(_S201, _S253 * material_5.coat_tint, material_5.coat);
-        CoatLayer_0 _S258 = CoatLayer_x24init_0(_S252, _S256, _S257);
-        layer_0 = _S258;
+        float _S252 = coatFresnel(in_dir_2, v_5, coat_h_1, coat_frame_2, eta_i_2, _S228);
+        float _S253 = material_5.coat * _S252;
+        vec3 _S254 = material_5.coat_tint;
+        vec3 _S255 = _S254 * _S254;
+        vec3 _S256 = _S228 ? _S255 : _S204;
+        vec3 _S257 = _S253 * _S256;
+        float _S258 = 1.0 - _S252;
+        bool _S259 = !_S228;
+        vec3 _S260 = _S259 ? coat_series_0 : _S204;
+        vec3 _S261 = mix_0(_S204, _S258 * _S260, material_5.coat);
+        vec3 _S262 = mix_0(_S204, _S258 * material_5.coat_tint, material_5.coat);
+        CoatLayer_0 _S263 = CoatLayer_x24init_0(_S257, _S261, _S262);
+        layer_0 = _S263;
     }
     else
     {
-        layer_0 = _S245;
+        layer_0 = _S250;
     }
-    vec3 _S259 = scale_0 * layer_0.coat_0;
-    float _S260 = rgb_to_greyscale(_S259);
-    vec3 _S261 = material_5.albedo * rebounce_0;
-    vec3 _S262 = mix_0(_S244.F_dielectric_0, _S261, material_5.metallic);
-    CoatLayer_0 _S263 = layer_0;
-    vec3 F_1 = _S262 * scale_0 * layer_0.up_0;
-    float _S264 = rgb_to_greyscale(F_1);
-    vec3 _S265 = _S240 * (1.0 - _S244.F_dielectric_0 * _S244.G1_l_0) * scale_0;
-    vec3 _S266 = _S265 * _S263.up_0;
-    float _S267 = material_5.transmission * _S239;
-    vec3 _S268 = _S267 * (1.0 - _S244.F_dielectric_0) * scale_0;
-    CoatLayer_0 _S269 = layer_0;
-    vec3 _S270 = _S268 * layer_0.through_0;
-    float _S271 = max(_S264, 0.0);
-    float _S272 = rgb_to_greyscale(_S266);
-    float _S273 = max(_S272, 0.0);
-    float _S274 = rgb_to_greyscale(_S270);
-    float _S275 = length(_S244.refracted_0);
-    float _S276 = sign_0(_S275);
-    float _S277 = max(_S274 * _S276, 0.0);
-    float _S278 = _S271 + _S273 + _S277 + _S260;
-    float _S279 = min(sheen_component_0, 1.0);
-    bool _S280 = sheen_component_0 > 0.0;
-    if(_S280)
+    vec3 _S264 = scale_0 * layer_0.coat_0;
+    float _S265 = rgb_to_greyscale(_S264);
+    vec3 F_metal_0;
+    if(_S211)
     {
-        _S236 = !(_S278 > 0.0);
+        float _S266 = min(abs(_S249.v_dot_h_0), 1.0);
+        float _S267 = 1.0 - _S266;
+        float _S268 = _S267 * _S267;
+        vec3 _S269 = 1.0 - material_5.albedo;
+        vec3 _S270 = material_5.albedo + _S269 * 0.46266436576843262;
+        vec3 _S271 = clamp(material_5.albedo + _S269 * _S268 * _S268 * _S267 - (1.0 - material_5.specular_tint) * _S270 * _S266 * _S268 * _S268 * _S268 * 17.65138435363769531, _S205, _S204);
+        F_metal_0 = _S271;
     }
     else
     {
-        _S236 = false;
+        F_metal_0 = _S205;
     }
-    float _S281 = _S236 ? 1.0 : _S279;
-    float _S282 = (1.0 - _S281) / max(_S278, 0.0000152587890625);
-    float _S283 = _S273 * _S282;
-    float _S284 = _S271 * _S282;
-    float _S285 = _S277 * _S282;
-    Weights _S286 = Weights_x24init_0(_S244.v_dot_h_0, _S244.refracted_0, F_1, 1.0, _S266, _S270, _S283, _S284, _S285, _S281, 0.0 * _S282, sheen_1, _S202, _S259, _S260 * _S282, 0.0);
-    bool _S287 = (any(bvec3((notEqual(ggx_n_0,h_0)))));
+    vec3 _S272 = mix_0(_S249.F_dielectric_0, F_metal_0 * rebounce_0, material_5.metallic);
+    CoatLayer_0 _S273 = layer_0;
+    vec3 F_1 = _S272 * scale_0 * layer_0.up_0;
+    float _S274 = rgb_to_greyscale(F_1);
+    vec3 _S275 = _S245 * (1.0 - _S249.F_dielectric_0 * _S249.G1_l_0) * scale_0;
+    vec3 _S276 = _S275 * _S273.up_0;
+    float _S277 = material_5.transmission * _S244;
+    vec3 _S278 = _S277 * (1.0 - _S249.F_dielectric_0) * scale_0;
+    CoatLayer_0 _S279 = layer_0;
+    vec3 _S280 = _S278 * layer_0.through_0;
+    float _S281 = max(_S274, 0.0);
+    float _S282 = rgb_to_greyscale(_S276);
+    float _S283 = max(_S282, 0.0);
+    float _S284 = rgb_to_greyscale(_S280);
+    float _S285 = length(_S249.refracted_0);
+    float _S286 = sign_0(_S285);
+    float _S287 = max(_S284 * _S286, 0.0);
+    float _S288 = _S281 + _S283 + _S287 + _S265;
+    float _S289 = min(sheen_component_0, 1.0);
+    bool _S290 = sheen_component_0 > 0.0;
+    if(_S290)
+    {
+        _S241 = !(_S288 > 0.0);
+    }
+    else
+    {
+        _S241 = false;
+    }
+    float _S291 = _S241 ? 1.0 : _S289;
+    float _S292 = (1.0 - _S291) / max(_S288, 0.0000152587890625);
+    float _S293 = _S283 * _S292;
+    float _S294 = _S281 * _S292;
+    float _S295 = _S287 * _S292;
+    Weights _S296 = Weights_x24init_0(_S249.v_dot_h_0, _S249.refracted_0, F_1, 1.0, _S276, _S280, _S293, _S294, _S295, _S291, 0.0 * _S292, sheen_1, _S205, _S264, _S265 * _S292, 0.0);
+    bool _S297 = (any(bvec3((notEqual(ggx_n_0,h_0)))));
     Weights leaving_0;
-    if(_S287)
+    if(_S297)
     {
-        float _S288 = dot(ggx_n_0, v_5);
-        float _S289 = abs(_S288);
-        float _S290 = _S223 ? _S200 : 1.0;
-        float _S291 = _S223 ? 1.0 : _S200;
-        float _S292 = fresnel(_S289, _S290, _S291);
-        bool _S293 = (_S227 * (1.0 - _S288 * _S288)) >= _S228;
-        vec3 _S294 = _S230 + _S231 * (_S292 - _S199) / _S232;
-        vec3 _S295 = _S293 ? _S201 : _S294;
-        if(_S235)
+        float _S298 = dot(ggx_n_0, v_5);
+        float _S299 = abs(_S298);
+        float _S300 = _S228 ? _S203 : 1.0;
+        float _S301 = _S228 ? 1.0 : _S203;
+        float _S302 = fresnel(_S299, _S300, _S301);
+        bool _S303 = (_S232 * (1.0 - _S298 * _S298)) >= _S233;
+        vec3 _S304 = _S235 + _S236 * (_S302 - _S202) / _S237;
+        vec3 _S305 = _S303 ? _S204 : _S304;
+        if(_S240)
         {
-            _S236 = !_S293;
+            _S241 = !_S303;
         }
         else
         {
-            _S236 = false;
-        }
-        if(_S236)
-        {
-            float _S296 = eta_i_2 / eta_o_1;
-            vec3 _S297 = normalize_0(refract(in_dir_2, ggx_n_0, _S296));
-            refracted_3 = _S297;
-        }
-        else
-        {
-            refracted_3 = _S202;
+            _S241 = false;
         }
         if(_S241)
         {
-            float _S298 = material_5.roughness;
-            float _S299 = maskingG1(reflect(in_dir_2, ggx_n_0), n_i_3, 1.0, _S298 * _S298, frame_2);
-            G1_l_2 = _S299;
+            float _S306 = eta_i_2 / eta_o_1;
+            vec3 _S307 = normalize_0(refract(in_dir_2, ggx_n_0, _S306));
+            refracted_3 = _S307;
+        }
+        else
+        {
+            refracted_3 = _S205;
+        }
+        if(_S246)
+        {
+            float _S308 = material_5.roughness;
+            float _S309 = maskingG1(reflect(in_dir_2, ggx_n_0), n_i_3, 1.0, _S308 * _S308, frame_2);
+            G1_l_2 = _S309;
         }
         else
         {
             G1_l_2 = 0.0;
         }
-        HalfTerms_0 _S300 = HalfTerms_x24init_0(_S288, refracted_3, _S295, G1_l_2);
-        float _S301 = rgb_to_greyscale(_S259);
-        vec3 _S302 = mix_0(_S300.F_dielectric_0, _S261, material_5.metallic);
-        vec3 F_2 = _S302 * scale_0 * _S263.up_0;
-        float _S303 = rgb_to_greyscale(F_2);
-        vec3 _S304 = _S240 * (1.0 - _S300.F_dielectric_0 * _S300.G1_l_0) * scale_0 * _S263.up_0;
-        vec3 _S305 = _S267 * (1.0 - _S300.F_dielectric_0) * scale_0 * _S269.through_0;
-        float _S306 = max(_S303, 0.0);
-        float _S307 = rgb_to_greyscale(_S304);
-        float _S308 = max(_S307, 0.0);
-        float _S309 = rgb_to_greyscale(_S305);
-        float _S310 = sign_0(length(_S300.refracted_0));
-        float _S311 = max(_S309 * _S310, 0.0);
-        float _S312 = _S306 + _S308 + _S311 + _S301;
-        if(_S280)
+        HalfTerms_0 _S310 = HalfTerms_x24init_0(_S298, refracted_3, _S305, G1_l_2);
+        float _S311 = rgb_to_greyscale(_S264);
+        if(_S211)
         {
-            _S236 = !(_S312 > 0.0);
+            float _S312 = min(abs(_S310.v_dot_h_0), 1.0);
+            float _S313 = 1.0 - _S312;
+            float _S314 = _S313 * _S313;
+            vec3 _S315 = 1.0 - material_5.albedo;
+            vec3 _S316 = material_5.albedo + _S315 * 0.46266436576843262;
+            vec3 _S317 = clamp(material_5.albedo + _S315 * _S314 * _S314 * _S313 - (1.0 - material_5.specular_tint) * _S316 * _S312 * _S314 * _S314 * _S314 * 17.65138435363769531, _S205, _S204);
+            F_metal_0 = _S317;
         }
         else
         {
-            _S236 = false;
+            F_metal_0 = _S205;
         }
-        float _S313 = _S236 ? 1.0 : _S279;
-        float _S314 = (1.0 - _S313) / max(_S312, 0.0000152587890625);
-        float _S315 = _S308 * _S314;
-        float _S316 = _S306 * _S314;
-        float _S317 = _S311 * _S314;
-        Weights _S318 = Weights_x24init_0(_S300.v_dot_h_0, _S300.refracted_0, F_2, 1.0, _S304, _S305, _S315, _S316, _S317, _S313, 0.0 * _S314, sheen_1, _S202, _S259, _S301 * _S314, 0.0);
-        leaving_0 = _S318;
+        vec3 _S318 = mix_0(_S310.F_dielectric_0, F_metal_0 * rebounce_0, material_5.metallic);
+        vec3 F_2 = _S318 * scale_0 * _S273.up_0;
+        float _S319 = rgb_to_greyscale(F_2);
+        vec3 _S320 = _S245 * (1.0 - _S310.F_dielectric_0 * _S310.G1_l_0) * scale_0 * _S273.up_0;
+        vec3 _S321 = _S277 * (1.0 - _S310.F_dielectric_0) * scale_0 * _S279.through_0;
+        float _S322 = max(_S319, 0.0);
+        float _S323 = rgb_to_greyscale(_S320);
+        float _S324 = max(_S323, 0.0);
+        float _S325 = rgb_to_greyscale(_S321);
+        float _S326 = sign_0(length(_S310.refracted_0));
+        float _S327 = max(_S325 * _S326, 0.0);
+        float _S328 = _S322 + _S324 + _S327 + _S311;
+        if(_S290)
+        {
+            _S241 = !(_S328 > 0.0);
+        }
+        else
+        {
+            _S241 = false;
+        }
+        float _S329 = _S241 ? 1.0 : _S289;
+        float _S330 = (1.0 - _S329) / max(_S328, 0.0000152587890625);
+        float _S331 = _S324 * _S330;
+        float _S332 = _S322 * _S330;
+        float _S333 = _S327 * _S330;
+        Weights _S334 = Weights_x24init_0(_S310.v_dot_h_0, _S310.refracted_0, F_2, 1.0, _S320, _S321, _S331, _S332, _S333, _S329, 0.0 * _S330, sheen_1, _S205, _S264, _S311 * _S330, 0.0);
+        leaving_0 = _S334;
     }
     else
     {
-        leaving_0 = _S286;
+        leaving_0 = _S296;
     }
-    bool _S319 = (any(bvec3((notEqual(coat_n_0,coat_h_1)))));
-    if(_S319)
+    bool _S335 = (any(bvec3((notEqual(coat_n_0,coat_h_1)))));
+    if(_S335)
     {
-        _S236 = (dot(coat_n_0, coat_n_0)) > 0.0;
+        _S241 = (dot(coat_n_0, coat_n_0)) > 0.0;
     }
     else
     {
-        _S236 = false;
+        _S241 = false;
     }
     Weights coated_0;
-    if(_S236)
+    if(_S241)
     {
-        bool _S320 = (dot(coat_n_0, coat_n_0)) > 0.0;
-        if(_S320)
+        bool _S336 = (dot(coat_n_0, coat_n_0)) > 0.0;
+        if(_S336)
         {
-            float _S321 = coatFresnel(in_dir_2, v_5, coat_n_0, coat_frame_2, eta_i_2, _S223);
-            float _S322 = material_5.coat * _S321;
-            vec3 _S323 = material_5.coat_tint;
-            vec3 _S324 = _S323 * _S323;
-            vec3 _S325 = _S223 ? _S324 : _S201;
-            vec3 _S326 = _S322 * _S325;
-            float _S327 = 1.0 - _S321;
-            bool _S328 = !_S223;
-            vec3 _S329 = _S328 ? coat_series_0 : _S201;
-            vec3 _S330 = mix_0(_S201, _S327 * _S329, material_5.coat);
-            vec3 _S331 = mix_0(_S201, _S327 * material_5.coat_tint, material_5.coat);
-            CoatLayer_0 _S332 = CoatLayer_x24init_0(_S326, _S330, _S331);
-            layer_0 = _S332;
+            float _S337 = coatFresnel(in_dir_2, v_5, coat_n_0, coat_frame_2, eta_i_2, _S228);
+            float _S338 = material_5.coat * _S337;
+            vec3 _S339 = material_5.coat_tint;
+            vec3 _S340 = _S339 * _S339;
+            vec3 _S341 = _S228 ? _S340 : _S204;
+            vec3 _S342 = _S338 * _S341;
+            float _S343 = 1.0 - _S337;
+            bool _S344 = !_S228;
+            vec3 _S345 = _S344 ? coat_series_0 : _S204;
+            vec3 _S346 = mix_0(_S204, _S343 * _S345, material_5.coat);
+            vec3 _S347 = mix_0(_S204, _S343 * material_5.coat_tint, material_5.coat);
+            CoatLayer_0 _S348 = CoatLayer_x24init_0(_S342, _S346, _S347);
+            layer_0 = _S348;
         }
         else
         {
-            layer_0 = _S245;
+            layer_0 = _S250;
         }
-        vec3 _S333 = scale_0 * layer_0.coat_0;
-        float _S334 = rgb_to_greyscale(_S333);
-        vec3 _S335 = mix_0(_S244.F_dielectric_0, _S261, material_5.metallic);
-        CoatLayer_0 _S336 = layer_0;
-        vec3 F_3 = _S335 * scale_0 * layer_0.up_0;
-        float _S337 = rgb_to_greyscale(F_3);
-        vec3 _S338 = _S265 * _S336.up_0;
-        vec3 _S339 = _S268 * layer_0.through_0;
-        float _S340 = max(_S337, 0.0);
-        float _S341 = rgb_to_greyscale(_S338);
-        float _S342 = max(_S341, 0.0);
-        float _S343 = rgb_to_greyscale(_S339);
-        float _S344 = sign_0(_S275);
-        float _S345 = max(_S343 * _S344, 0.0);
-        float _S346 = _S340 + _S342 + _S345 + _S334;
-        if(_S280)
+        vec3 _S349 = scale_0 * layer_0.coat_0;
+        float _S350 = rgb_to_greyscale(_S349);
+        if(_S211)
         {
-            _S236 = !(_S346 > 0.0);
+            float _S351 = min(abs(_S249.v_dot_h_0), 1.0);
+            float _S352 = 1.0 - _S351;
+            float _S353 = _S352 * _S352;
+            vec3 _S354 = 1.0 - material_5.albedo;
+            vec3 _S355 = material_5.albedo + _S354 * 0.46266436576843262;
+            vec3 _S356 = clamp(material_5.albedo + _S354 * _S353 * _S353 * _S352 - (1.0 - material_5.specular_tint) * _S355 * _S351 * _S353 * _S353 * _S353 * 17.65138435363769531, _S205, _S204);
+            F_metal_0 = _S356;
         }
         else
         {
-            _S236 = false;
+            F_metal_0 = _S205;
         }
-        float _S347 = _S236 ? 1.0 : _S279;
-        float _S348 = (1.0 - _S347) / max(_S346, 0.0000152587890625);
-        float _S349 = _S342 * _S348;
-        float _S350 = _S340 * _S348;
-        float _S351 = _S345 * _S348;
-        Weights _S352 = Weights_x24init_0(_S244.v_dot_h_0, _S244.refracted_0, F_3, 1.0, _S338, _S339, _S349, _S350, _S351, _S347, 0.0 * _S348, sheen_1, _S202, _S333, _S334 * _S348, 0.0);
-        coated_0 = _S352;
+        vec3 _S357 = mix_0(_S249.F_dielectric_0, F_metal_0 * rebounce_0, material_5.metallic);
+        CoatLayer_0 _S358 = layer_0;
+        vec3 F_3 = _S357 * scale_0 * layer_0.up_0;
+        float _S359 = rgb_to_greyscale(F_3);
+        vec3 _S360 = _S275 * _S358.up_0;
+        vec3 _S361 = _S278 * layer_0.through_0;
+        float _S362 = max(_S359, 0.0);
+        float _S363 = rgb_to_greyscale(_S360);
+        float _S364 = max(_S363, 0.0);
+        float _S365 = rgb_to_greyscale(_S361);
+        float _S366 = sign_0(_S285);
+        float _S367 = max(_S365 * _S366, 0.0);
+        float _S368 = _S362 + _S364 + _S367 + _S350;
+        if(_S290)
+        {
+            _S241 = !(_S368 > 0.0);
+        }
+        else
+        {
+            _S241 = false;
+        }
+        float _S369 = _S241 ? 1.0 : _S289;
+        float _S370 = (1.0 - _S369) / max(_S368, 0.0000152587890625);
+        float _S371 = _S364 * _S370;
+        float _S372 = _S362 * _S370;
+        float _S373 = _S367 * _S370;
+        Weights _S374 = Weights_x24init_0(_S249.v_dot_h_0, _S249.refracted_0, F_3, 1.0, _S360, _S361, _S371, _S372, _S373, _S369, 0.0 * _S370, sheen_1, _S205, _S349, _S350 * _S370, 0.0);
+        coated_0 = _S374;
     }
     else
     {
-        coated_0 = _S286;
+        coated_0 = _S296;
     }
-    float _S353 = translucentShare(material_5);
-    return Weights_x24init_0(leaving_0.v_dot_h, leaving_0.refracted, leaving_0.F, leaving_0.reflect_weight, _S286.diffuse_weight, leaving_0.refract_weight, _S286.p_diffuse, leaving_0.p_reflect, leaving_0.p_refract, _S286.p_sheen_velvet, _S286.p_toon, sheen_1, _S202, coated_0.coat, coated_0.p_coat, _S353);
+    float _S375 = translucentShare(material_5);
+    return Weights_x24init_0(leaving_0.v_dot_h, leaving_0.refracted, leaving_0.F, leaving_0.reflect_weight, _S296.diffuse_weight, leaving_0.refract_weight, _S296.p_diffuse, leaving_0.p_reflect, leaving_0.p_refract, _S296.p_sheen_velvet, _S296.p_toon, sheen_1, _S205, coated_0.coat, coated_0.p_coat, _S375);
 }
 
 float diffusePDF(float n_i_dot_l_0, float n_i_dot_v_0, Material material_6, Weights w_2)
 {
-    float _S354 = w_2.p_diffuse * n_i_dot_l_0 * 0.31830987334251404;
-    float _S355 = w_2.p_diffuse * abs(n_i_dot_l_0) * 0.31830987334251404;
-    float _S356 = 1.0 - w_2.translucent_share;
-    bool _S357 = n_i_dot_l_0 < 0.0;
-    float _S358 = _S357 ? w_2.translucent_share : _S356;
-    float _S359 = _S355 * _S358;
-    bool _S360 = (w_2.translucent_share) > 0.0;
-    float _S361 = _S360 ? _S359 : _S354;
-    bool _S362 = n_i_dot_v_0 > 0.0;
-    float _S363 = _S362 ? _S361 : 0.0;
-    return _S363;
+    float _S376 = w_2.p_diffuse * n_i_dot_l_0 * 0.31830987334251404;
+    float _S377 = w_2.p_diffuse * abs(n_i_dot_l_0) * 0.31830987334251404;
+    float _S378 = 1.0 - w_2.translucent_share;
+    bool _S379 = n_i_dot_l_0 < 0.0;
+    float _S380 = _S379 ? w_2.translucent_share : _S378;
+    float _S381 = _S377 * _S380;
+    bool _S382 = (w_2.translucent_share) > 0.0;
+    float _S383 = _S382 ? _S381 : _S376;
+    bool _S384 = n_i_dot_v_0 > 0.0;
+    float _S385 = _S384 ? _S383 : 0.0;
+    return _S385;
 }
 
 vec3 diffuseBSDF(vec3 l_1, vec3 n_i_4, Material material_7, Weights w_3)
 {
-    bool _S364 = (dot(n_i_4, l_1)) < 0.0;
-    vec3 _S365 = _S364 ? material_7.translucent : material_7.albedo;
-    float _S366 = 1.0 - w_3.translucent_share;
-    float _S367 = _S364 ? w_3.translucent_share : _S366;
-    vec3 _S368 = _S365 / _S367;
-    bool _S369 = (w_3.translucent_share) > 0.0;
-    vec3 _S370 = _S369 ? _S368 : material_7.albedo;
-    return w_3.diffuse_weight * _S370 / w_3.p_diffuse;
+    bool _S386 = (dot(n_i_4, l_1)) < 0.0;
+    vec3 _S387 = _S386 ? material_7.translucent : material_7.albedo;
+    float _S388 = 1.0 - w_3.translucent_share;
+    float _S389 = _S386 ? w_3.translucent_share : _S388;
+    vec3 _S390 = _S387 / _S389;
+    bool _S391 = (w_3.translucent_share) > 0.0;
+    vec3 _S392 = _S391 ? _S390 : material_7.albedo;
+    return w_3.diffuse_weight * _S392 / w_3.p_diffuse;
 }
 
 float anisotropicD(vec3 h_1, vec2 alphas_2)
 {
-    float _S371 = alphas_2.x;
-    float _S372 = h_1.x / _S371;
-    float _S373 = alphas_2.y;
-    float _S374 = h_1.y / _S373;
-    float _S375 = h_1.z;
-    float _S376 = _S372 * _S372 + _S374 * _S374 + _S375 * _S375;
-    return 1.0 / max(3.14159274101257324 * _S371 * _S373 * _S376 * _S376, 1.17549435082228751e-38);
+    float _S393 = alphas_2.x;
+    float _S394 = h_1.x / _S393;
+    float _S395 = alphas_2.y;
+    float _S396 = h_1.y / _S395;
+    float _S397 = h_1.z;
+    float _S398 = _S394 * _S394 + _S396 * _S396 + _S397 * _S397;
+    return 1.0 / max(3.14159274101257324 * _S393 * _S395 * _S398 * _S398, 1.17549435082228751e-38);
 }
 
 float vndfPDF(vec3 v_6, vec3 h_2, vec3 n_i_5, float n_i_dot_v_1, float alpha_5, AnisotropicFrame frame_3, float v_dot_h_3)
 {
-    float _S377 = dot(n_i_5, h_2);
-    bool _S378 = (frame_3.alphas.x) > 0.0;
-    bool _S379;
-    if(_S378)
+    float _S399 = dot(n_i_5, h_2);
+    bool _S400 = (frame_3.alphas.x) > 0.0;
+    bool _S401;
+    if(_S400)
     {
-        vec3 _S380 = anisotropicLocal(v_6, frame_3.tangent, n_i_5);
-        float _S381 = anisotropicG1(_S380, frame_3.alphas);
-        vec3 _S382 = anisotropicLocal(h_2, frame_3.tangent, n_i_5);
-        float _S383 = anisotropicD(_S382, frame_3.alphas);
-        float _S384 = _S381 * _S383;
-        float _S385 = _S384 * v_dot_h_3 / n_i_dot_v_1;
-        bool _S386 = v_dot_h_3 > 0.0;
-        if(_S386)
+        vec3 _S402 = anisotropicLocal(v_6, frame_3.tangent, n_i_5);
+        float _S403 = anisotropicG1(_S402, frame_3.alphas);
+        vec3 _S404 = anisotropicLocal(h_2, frame_3.tangent, n_i_5);
+        float _S405 = anisotropicD(_S404, frame_3.alphas);
+        float _S406 = _S403 * _S405;
+        float _S407 = _S406 * v_dot_h_3 / n_i_dot_v_1;
+        bool _S408 = v_dot_h_3 > 0.0;
+        if(_S408)
         {
-            _S379 = _S377 > 0.0;
+            _S401 = _S399 > 0.0;
         }
         else
         {
-            _S379 = false;
+            _S401 = false;
         }
-        if(_S379)
+        if(_S401)
         {
-            _S379 = n_i_dot_v_1 > 0.0;
+            _S401 = n_i_dot_v_1 > 0.0;
         }
         else
         {
-            _S379 = false;
+            _S401 = false;
         }
-        float _S387 = _S379 ? _S385 : 0.0;
-        return _S387;
+        float _S409 = _S401 ? _S407 : 0.0;
+        return _S409;
     }
-    float _S388 = smithG1(alpha_5, n_i_dot_v_1);
-    float _S389 = _S388 * v_dot_h_3;
-    float _S390 = trowbridgeReitz(alpha_5, _S377);
-    float _S391 = _S389 * _S390 / n_i_dot_v_1;
-    bool _S392 = alpha_5 > 0.0;
-    if(_S392)
+    float _S410 = smithG1(alpha_5, n_i_dot_v_1);
+    float _S411 = _S410 * v_dot_h_3;
+    float _S412 = trowbridgeReitz(alpha_5, _S399);
+    float _S413 = _S411 * _S412 / n_i_dot_v_1;
+    bool _S414 = alpha_5 > 0.0;
+    if(_S414)
     {
-        _S379 = v_dot_h_3 > 0.0;
+        _S401 = v_dot_h_3 > 0.0;
     }
     else
     {
-        _S379 = false;
+        _S401 = false;
     }
-    if(_S379)
+    if(_S401)
     {
-        _S379 = _S377 > 0.0;
+        _S401 = _S399 > 0.0;
     }
     else
     {
-        _S379 = false;
+        _S401 = false;
     }
-    if(_S379)
+    if(_S401)
     {
-        _S379 = n_i_dot_v_1 > 0.0;
+        _S401 = n_i_dot_v_1 > 0.0;
     }
     else
     {
-        _S379 = false;
+        _S401 = false;
     }
-    float _S393 = _S379 ? _S391 : 0.0;
-    return _S393;
+    float _S415 = _S401 ? _S413 : 0.0;
+    return _S415;
 }
 
 float refractPDF(float l_dot_h_0, float pdf_h_0, Weights w_4, float eta_i_3, float eta_o_2)
 {
-    float _S394 = eta_i_3 * w_4.v_dot_h + eta_o_2 * l_dot_h_0;
-    float _S395 = w_4.p_refract * pdf_h_0 * eta_o_2 * eta_o_2 * abs(l_dot_h_0) / (_S394 * _S394);
-    bool _S396 = eta_i_3 != eta_o_2;
-    bool _S397;
-    if(_S396)
+    float _S416 = eta_i_3 * w_4.v_dot_h + eta_o_2 * l_dot_h_0;
+    float _S417 = w_4.p_refract * pdf_h_0 * eta_o_2 * eta_o_2 * abs(l_dot_h_0) / (_S416 * _S416);
+    bool _S418 = eta_i_3 != eta_o_2;
+    bool _S419;
+    if(_S418)
     {
-        _S397 = l_dot_h_0 < 0.0;
+        _S419 = l_dot_h_0 < 0.0;
     }
     else
     {
-        _S397 = false;
+        _S419 = false;
     }
-    float _S398 = _S397 ? _S395 : 0.0;
-    return _S398;
+    float _S420 = _S419 ? _S417 : 0.0;
+    return _S420;
 }
 
 vec3 refractBSDF(float G1_l_3, Material material_8, Weights w_5)
 {
-    bool _S399 = (material_8.ior) == 1.0;
-    float _S400 = _S399 ? 1.0 : G1_l_3;
-    return w_5.refract_weight * _S400 * sqrt(material_8.albedo) / w_5.p_refract;
+    bool _S421 = (material_8.ior) == 1.0;
+    float _S422 = _S421 ? 1.0 : G1_l_3;
+    return w_5.refract_weight * _S422 * sqrt(material_8.albedo) / w_5.p_refract;
 }
 
 float reflectPDF(float pdf_h_1, Weights w_6)
 {
-    float _S401 = w_6.p_reflect * pdf_h_1 / (4.0 * w_6.v_dot_h);
-    bool _S402 = pdf_h_1 > 0.0;
-    float _S403 = _S402 ? _S401 : 0.0;
-    return _S403;
+    float _S423 = w_6.p_reflect * pdf_h_1 / (4.0 * w_6.v_dot_h);
+    bool _S424 = pdf_h_1 > 0.0;
+    float _S425 = _S424 ? _S423 : 0.0;
+    return _S425;
 }
 
 vec3 reflectBSDF(float G1_l_4, Weights w_7)
 {
-    return w_7.reflect_weight * G1_l_4 * w_7.F / w_7.p_reflect;
+    const vec3 _S426 = vec3(0.0);
+    vec3 _S427 = w_7.reflect_weight * G1_l_4 * w_7.F / w_7.p_reflect;
+    bool _S428 = (w_7.p_reflect) > 0.0;
+    vec3 _S429 = _S428 ? _S427 : _S426;
+    return _S429;
 }
 
 float sheenVelvetPDF(float n_i_dot_l_1, float n_i_dot_v_2, Weights w_8)
 {
-    float _S404 = w_8.p_sheen_velvet * 0.5 * 0.31830987334251404;
-    bool _S405 = n_i_dot_l_1 > 0.0;
-    bool _S406;
-    if(_S405)
+    float _S430 = w_8.p_sheen_velvet * 0.5 * 0.31830987334251404;
+    bool _S431 = n_i_dot_l_1 > 0.0;
+    bool _S432;
+    if(_S431)
     {
-        _S406 = n_i_dot_v_2 > 0.0;
+        _S432 = n_i_dot_v_2 > 0.0;
     }
     else
     {
-        _S406 = false;
+        _S432 = false;
     }
-    float _S407 = _S406 ? _S404 : 0.0;
-    return _S407;
+    float _S433 = _S432 ? _S430 : 0.0;
+    return _S433;
 }
 
 vec3 sheenVelvetBSDF(vec3 l_2, vec3 v_7, vec3 h_3, vec3 n_i_6, Material material_9, Weights w_9)
 {
-    float _S408 = dot(n_i_6, h_3);
-    float _S409 = max(dot(n_i_6, l_2), 0.0);
-    float _S410 = max(dot(n_i_6, v_7), 0.0);
-    bool _S411 = ((VELVET));
-    bool _S412;
-    if(_S411)
+    float _S434 = dot(n_i_6, h_3);
+    float _S435 = max(dot(n_i_6, l_2), 0.0);
+    float _S436 = max(dot(n_i_6, v_7), 0.0);
+    bool _S437 = ((VELVET));
+    bool _S438;
+    if(_S437)
     {
-        _S412 = (material_9.velvet) > 0.0;
+        _S438 = (material_9.velvet) > 0.0;
     }
     else
     {
-        _S412 = false;
+        _S438 = false;
     }
     float f_0;
-    if(_S412)
+    if(_S438)
     {
-        float _S413 = max(material_9.sheen_roughness, 0.00999999977648258);
-        float _S414 = _S413 * _S413;
-        float _S415 = max(1.0 - _S408 * _S408, 0.0000152587890625);
-        float _S416 = exp(- _S408 * _S408 / (_S415 * _S414)) / (3.14159274101257324 * _S414 * _S415 * _S415) * min(1.0, 2.0 * _S408 * min(_S409, _S410) / max(abs(dot(h_3, v_7)), 0.0000152587890625)) / max(4.0 * _S409 * _S410, 0.0000152587890625);
-        f_0 = _S416;
+        float _S439 = max(material_9.sheen_roughness, 0.00999999977648258);
+        float _S440 = _S439 * _S439;
+        float _S441 = max(1.0 - _S434 * _S434, 0.0000152587890625);
+        float _S442 = exp(- _S434 * _S434 / (_S441 * _S440)) / (3.14159274101257324 * _S440 * _S441 * _S441) * min(1.0, 2.0 * _S434 * min(_S435, _S436) / max(abs(dot(h_3, v_7)), 0.0000152587890625)) / max(4.0 * _S435 * _S436, 0.0000152587890625);
+        f_0 = _S442;
     }
     else
     {
-        float _S417 = 1.0 / max(material_9.sheen_roughness, 0.05000000074505806);
-        float _S418 = (2.0 + _S417) * pow(max(1.0 - _S408 * _S408, 0.0), 0.5 * _S417) * 0.5 * 0.31830987334251404 / max(4.0 * (_S409 + _S410 - _S409 * _S410), 0.0000152587890625);
-        f_0 = _S418;
+        float _S443 = 1.0 / max(material_9.sheen_roughness, 0.05000000074505806);
+        float _S444 = (2.0 + _S443) * pow(max(1.0 - _S434 * _S434, 0.0), 0.5 * _S443) * 0.5 * 0.31830987334251404 / max(4.0 * (_S435 + _S436 - _S435 * _S436), 0.0000152587890625);
+        f_0 = _S444;
     }
-    return w_9.sheen * (f_0 * _S409 * 2.0 * 3.14159274101257324 / w_9.p_sheen_velvet);
+    return w_9.sheen * (f_0 * _S435 * 2.0 * 3.14159274101257324 / w_9.p_sheen_velvet);
 }
 
 float coatPDF(vec3 v_8, vec3 coat_h_2, CoatFrame coat_frame_3, Weights w_10)
 {
-    bool _S419 = !((coat_frame_3.alpha) > 0.0);
-    if(_S419)
+    bool _S445 = !((coat_frame_3.alpha) > 0.0);
+    if(_S445)
     {
         return 0.0;
     }
-    float _S420 = dot(coat_frame_3.normal, v_8);
-    float _S421 = smithG1(coat_frame_3.alpha, _S420);
-    float _S422 = trowbridgeReitz(coat_frame_3.alpha, dot(coat_frame_3.normal, coat_h_2));
-    return w_10.p_coat * (_S421 * _S422 / (4.0 * _S420));
+    float _S446 = dot(coat_frame_3.normal, v_8);
+    float _S447 = smithG1(coat_frame_3.alpha, _S446);
+    float _S448 = trowbridgeReitz(coat_frame_3.alpha, dot(coat_frame_3.normal, coat_h_2));
+    return w_10.p_coat * (_S447 * _S448 / (4.0 * _S446));
 }
 
 vec3 coatBSDF(Weights w_11)
@@ -1192,156 +1243,156 @@ struct Facets
 
 void BSDF(vec3 in_dir_3, vec3 out_dir_1, vec3 n_5, Material material_10, float eta_i_4, float eta_o_3, bool refracted_4, Facets facets_0, out vec3  throughputs_0[6], out float  pdfs_0[6])
 {
-    vec3 _S423 = negate_0(in_dir_3);
-    float _S424 = dot(n_5, _S423);
-    float _S425 = sign_0(_S424);
-    vec3 _S426 = n_5 * _S425;
-    float _S427 = dot(_S426, out_dir_1);
-    float _S428 = material_10.roughness;
-    float _S429 = _S428 * _S428;
-    AnisotropicFrame _S430 = anisotropicFrame(material_10, _S426);
-    SheenProfile _S431 = sheenProfile(_S423, _S426, material_10);
-    CoatFrame _S432 = coatFrame(material_10, _S426);
-    vec3 _S433 = coatSeries(_S432, material_10);
-    bool _S434 = ((TRANSLUCENT));
-    bool _S435;
-    if(_S434)
+    vec3 _S449 = negate_0(in_dir_3);
+    float _S450 = dot(n_5, _S449);
+    float _S451 = sign_0(_S450);
+    vec3 _S452 = n_5 * _S451;
+    float _S453 = dot(_S452, out_dir_1);
+    float _S454 = material_10.roughness;
+    float _S455 = _S454 * _S454;
+    AnisotropicFrame _S456 = anisotropicFrame(material_10, _S452);
+    SheenProfile _S457 = sheenProfile(_S449, _S452, material_10);
+    CoatFrame _S458 = coatFrame(material_10, _S452);
+    vec3 _S459 = coatSeries(_S458, material_10);
+    bool _S460 = ((TRANSLUCENT));
+    bool _S461;
+    if(_S460)
     {
-        float _S436 = rgb_to_greyscale(material_10.translucent);
-        _S435 = _S436 > 0.0;
+        float _S462 = rgb_to_greyscale(material_10.translucent);
+        _S461 = _S462 > 0.0;
     }
     else
     {
-        _S435 = false;
+        _S461 = false;
     }
-    bool _S437 = (dot(n_5, out_dir_1) * _S424) < 0.0;
-    vec3 _S438 = facets_0.coat_h;
-    bool _S439 = (dot(_S438, _S438)) > 0.0;
-    if(_S435)
+    bool _S463 = (dot(n_5, out_dir_1) * _S450) < 0.0;
+    vec3 _S464 = facets_0.coat_h;
+    bool _S465 = (dot(_S464, _S464)) > 0.0;
+    if(_S461)
     {
-        _S435 = _S437;
+        _S461 = _S463;
     }
     else
     {
-        _S435 = false;
+        _S461 = false;
     }
-    bool _S440 = _S435 == refracted_4;
-    bool _S441 = !refracted_4;
-    if(_S441)
+    bool _S466 = _S461 == refracted_4;
+    bool _S467 = !refracted_4;
+    if(_S467)
     {
-        _S435 = _S439;
+        _S461 = _S465;
     }
     else
     {
-        _S435 = false;
+        _S461 = false;
     }
-    const vec3 _S442 = vec3(0.0);
+    const vec3 _S468 = vec3(0.0);
     vec3 ggx_n_1;
     if(refracted_4)
     {
-        vec3 _S443 = negate_0(eta_i_4 * _S423 + eta_o_3 * out_dir_1);
-        vec3 _S444 = normalize_0(_S443);
-        float _S445 = sign_0(dot(_S444, _S426));
-        vec3 _S446 = _S444 * _S445;
-        ggx_n_1 = _S446;
+        vec3 _S469 = negate_0(eta_i_4 * _S449 + eta_o_3 * out_dir_1);
+        vec3 _S470 = normalize_0(_S469);
+        float _S471 = sign_0(dot(_S470, _S452));
+        vec3 _S472 = _S470 * _S471;
+        ggx_n_1 = _S472;
     }
     else
     {
-        vec3 _S447 = reflectedHalf(in_dir_3, out_dir_1);
-        ggx_n_1 = _S447;
+        vec3 _S473 = reflectedHalf(in_dir_3, out_dir_1);
+        ggx_n_1 = _S473;
     }
-    vec3 _S448 = _S435 ? ggx_n_1 : _S442;
-    Weights _S449 = lobeWeights(in_dir_3, _S423, _S426, facets_0.h, facets_0.coat_h, ggx_n_1, _S448, _S430, _S431, _S432, _S433, material_10, eta_i_4, eta_o_3);
-    const vec3  _S450[6] = vec3[](_S442, _S442, _S442, _S442, _S442, _S442);
-    throughputs_0[0] = _S442;
-    throughputs_0[1] = _S442;
-    throughputs_0[2] = _S442;
-    throughputs_0[3] = _S442;
-    throughputs_0[4] = _S442;
-    throughputs_0[5] = _S442;
-    const float  _S451[6] = float[](0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    vec3 _S474 = _S461 ? ggx_n_1 : _S468;
+    Weights _S475 = lobeWeights(in_dir_3, _S449, _S452, facets_0.h, facets_0.coat_h, ggx_n_1, _S474, _S456, _S457, _S458, _S459, material_10, eta_i_4, eta_o_3);
+    const vec3  _S476[6] = vec3[](_S468, _S468, _S468, _S468, _S468, _S468);
+    throughputs_0[0] = _S468;
+    throughputs_0[1] = _S468;
+    throughputs_0[2] = _S468;
+    throughputs_0[3] = _S468;
+    throughputs_0[4] = _S468;
+    throughputs_0[5] = _S468;
+    const float  _S477[6] = float[](0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     pdfs_0[0] = 0.0;
     pdfs_0[1] = 0.0;
     pdfs_0[2] = 0.0;
     pdfs_0[3] = 0.0;
     pdfs_0[4] = 0.0;
     pdfs_0[5] = 0.0;
-    bool _S452;
-    if(_S440)
+    bool _S478;
+    if(_S466)
     {
-        _S452 = (_S449.p_diffuse) > 0.0;
+        _S478 = (_S475.p_diffuse) > 0.0;
     }
     else
     {
-        _S452 = false;
+        _S478 = false;
     }
-    if(_S452)
+    if(_S478)
     {
-        float _S453 = diffusePDF(_S427, abs(_S424), material_10, _S449);
-        pdfs_0[0] = _S453;
-        vec3 _S454 = diffuseBSDF(out_dir_1, _S426, material_10, _S449);
-        throughputs_0[0] = _S454;
+        float _S479 = diffusePDF(_S453, abs(_S450), material_10, _S475);
+        pdfs_0[0] = _S479;
+        vec3 _S480 = diffuseBSDF(out_dir_1, _S452, material_10, _S475);
+        throughputs_0[0] = _S480;
     }
-    float _S455 = refracted_4 ? _S449.p_refract : _S449.p_reflect;
-    bool _S456 = _S455 > 0.0;
-    if(_S456)
+    float _S481 = refracted_4 ? _S475.p_refract : _S475.p_reflect;
+    bool _S482 = _S481 > 0.0;
+    if(_S482)
     {
-        float _S457 = vndfPDF(_S423, ggx_n_1, _S426, abs(_S424), _S429, _S430, _S449.v_dot_h);
+        float _S483 = vndfPDF(_S449, ggx_n_1, _S452, abs(_S450), _S455, _S456, _S475.v_dot_h);
         if(refracted_4)
         {
-            float _S458 = refractPDF(dot(out_dir_1, ggx_n_1), _S457, _S449, eta_i_4, eta_o_3);
-            pdfs_0[1] = _S458;
-            float _S459 = maskingG1(out_dir_1, _S426, -1.0, _S429, _S430);
-            vec3 _S460 = refractBSDF(_S459, material_10, _S449);
-            throughputs_0[1] = _S460;
+            float _S484 = refractPDF(dot(out_dir_1, ggx_n_1), _S483, _S475, eta_i_4, eta_o_3);
+            pdfs_0[1] = _S484;
+            float _S485 = maskingG1(out_dir_1, _S452, -1.0, _S455, _S456);
+            vec3 _S486 = refractBSDF(_S485, material_10, _S475);
+            throughputs_0[1] = _S486;
         }
         else
         {
-            float _S461 = reflectPDF(_S457, _S449);
-            pdfs_0[2] = _S461;
-            float _S462 = maskingG1(out_dir_1, _S426, 1.0, _S429, _S430);
-            vec3 _S463 = reflectBSDF(_S462, _S449);
-            throughputs_0[2] = _S463;
+            float _S487 = reflectPDF(_S483, _S475);
+            pdfs_0[2] = _S487;
+            float _S488 = maskingG1(out_dir_1, _S452, 1.0, _S455, _S456);
+            vec3 _S489 = reflectBSDF(_S488, _S475);
+            throughputs_0[2] = _S489;
         }
     }
-    if(_S441)
+    if(_S467)
     {
-        _S452 = (_S449.p_sheen_velvet) > 0.0;
+        _S478 = (_S475.p_sheen_velvet) > 0.0;
     }
     else
     {
-        _S452 = false;
+        _S478 = false;
     }
-    if(_S452)
+    if(_S478)
     {
-        float _S464 = sheenVelvetPDF(_S427, abs(_S424), _S449);
-        pdfs_0[3] = _S464;
-        vec3 _S465 = sheenVelvetBSDF(out_dir_1, _S423, ggx_n_1, _S426, material_10, _S449);
-        throughputs_0[3] = _S465;
+        float _S490 = sheenVelvetPDF(_S453, abs(_S450), _S475);
+        pdfs_0[3] = _S490;
+        vec3 _S491 = sheenVelvetBSDF(out_dir_1, _S449, ggx_n_1, _S452, material_10, _S475);
+        throughputs_0[3] = _S491;
     }
-    if(_S435)
+    if(_S461)
     {
-        _S435 = (_S449.p_coat) > 0.0;
+        _S461 = (_S475.p_coat) > 0.0;
     }
     else
     {
-        _S435 = false;
+        _S461 = false;
     }
-    if(_S435)
+    if(_S461)
     {
-        float _S466 = coatPDF(_S423, _S448, _S432, _S449);
-        pdfs_0[5] = _S466;
-        vec3 _S467 = coatBSDF(_S449);
-        throughputs_0[5] = _S467;
+        float _S492 = coatPDF(_S449, _S474, _S458, _S475);
+        pdfs_0[5] = _S492;
+        vec3 _S493 = coatBSDF(_S475);
+        throughputs_0[5] = _S493;
     }
     return;
 }
 
 uint stream(uint seed_0, uint index_0)
 {
-    uint _S468 = hash(index_0);
-    uint _S469 = hash(seed_0 ^ _S468);
-    return _S469;
+    uint _S494 = hash(index_0);
+    uint _S495 = hash(seed_0 ^ _S494);
+    return _S495;
 }
 
 uvec2 noiseOffset(uint k_0, uint size_0)
@@ -1351,18 +1402,18 @@ uvec2 noiseOffset(uint k_0, uint size_0)
 
 uint noiseTexel_0(uint address_0, uint variable_0)
 {
-    uint _S470 = address_0 >> 22U;
-    uint _S471 = _S470 / 32U;
-    uint _S472 = (fkBlueNoiseSize());
-    uint _S473 = variable_0 & 2147483647U;
-    uint _S474 = stream(_S471, _S473);
-    uvec2 _S475 = uvec2(address_0 & 2047U, (address_0 >> 11U) & 2047U);
-    uvec2 _S476 = noiseOffset(_S473, _S472);
-    uvec2 _S477 = _S475 + _S476;
-    uvec2 _S478 = noiseOffset(4096U + _S471, _S472);
-    uvec2 _S479 = (_S477 + _S478 + uvec2(_S474, _S474 >> 16U)) & (_S472 - 1U);
-    uint _S480 = (fkBlueNoise((_S479.x), (_S479.y), ((_S470 + ((_S471 * 2654435769U) >> 27U)) % 32U)));
-    return _S480;
+    uint _S496 = address_0 >> 22U;
+    uint _S497 = _S496 / 32U;
+    uint _S498 = (fkBlueNoiseSize());
+    uint _S499 = variable_0 & 2147483647U;
+    uint _S500 = stream(_S497, _S499);
+    uvec2 _S501 = uvec2(address_0 & 2047U, (address_0 >> 11U) & 2047U);
+    uvec2 _S502 = noiseOffset(_S499, _S498);
+    uvec2 _S503 = _S501 + _S502;
+    uvec2 _S504 = noiseOffset(4096U + _S497, _S498);
+    uvec2 _S505 = (_S503 + _S504 + uvec2(_S500, _S500 >> 16U)) & (_S498 - 1U);
+    uint _S506 = (fkBlueNoise((_S505.x), (_S505.y), ((_S496 + ((_S497 * 2654435769U) >> 27U)) % 32U)));
+    return _S506;
 }
 
 float noiseValue_0(uint rank_0)
@@ -1372,71 +1423,71 @@ float noiseValue_0(uint rank_0)
 
 vec2 drawPair(uint address_1, uint variable_1)
 {
-    uint _S481 = noiseTexel_0(address_1, variable_1);
-    bool _S482 = _S481 == 4294967295U;
-    if(_S482)
+    uint _S507 = noiseTexel_0(address_1, variable_1);
+    bool _S508 = _S507 == 4294967295U;
+    if(_S508)
     {
-        uint _S483 = stream(address_1, variable_1);
-        Random _S484 = pcg(_S483);
-        Random _S485 = pcg(_S484.state);
-        return vec2(_S484.value, _S485.value);
+        uint _S509 = stream(address_1, variable_1);
+        Random _S510 = pcg(_S509);
+        Random _S511 = pcg(_S510.state);
+        return vec2(_S510.value, _S511.value);
     }
-    float _S486 = noiseValue_0(_S481);
-    float _S487 = noiseValue_0(_S481 >> 16U);
-    return vec2(_S486, _S487);
+    float _S512 = noiseValue_0(_S507);
+    float _S513 = noiseValue_0(_S507 >> 16U);
+    return vec2(_S512, _S513);
 }
 
 vec3 sampleHalfVector(vec3 v_9, vec3 n_i_7, float alpha_6, AnisotropicFrame frame_4, inout uint random_state_0, uint first_0)
 {
-    vec2 _S488 = drawPair(random_state_0, first_0);
-    bool _S489 = !((frame_4.alphas.x) > 0.0);
+    vec2 _S514 = drawPair(random_state_0, first_0);
+    bool _S515 = !((frame_4.alphas.x) > 0.0);
     vec3 tangent_1;
     vec2 alphas_3;
-    if(_S489)
+    if(_S515)
     {
         const vec3 a_5 = vec3(0.0, 1.0, 0.0);
-        bool _S490 = (abs(dot(n_i_7, a_5))) > 0.9999847412109375;
-        if(_S490)
+        bool _S516 = (abs(dot(n_i_7, a_5))) > 0.9999847412109375;
+        if(_S516)
         {
-            const vec3 _S491 = vec3(1.0, 0.0, 0.0);
-            tangent_1 = _S491;
+            const vec3 _S517 = vec3(1.0, 0.0, 0.0);
+            tangent_1 = _S517;
         }
         else
         {
             tangent_1 = a_5;
         }
-        vec3 _S492 = normalize_0(cross(n_i_7, tangent_1));
-        vec2 _S493 = vec2(alpha_6);
-        tangent_1 = _S492;
-        alphas_3 = _S493;
+        vec3 _S518 = normalize_0(cross(n_i_7, tangent_1));
+        vec2 _S519 = vec2(alpha_6);
+        tangent_1 = _S518;
+        alphas_3 = _S519;
     }
     else
     {
         tangent_1 = frame_4.tangent;
         alphas_3 = frame_4.alphas;
     }
-    vec3 _S494 = anisotropicLocal(v_9, tangent_1, n_i_7);
-    float _S495 = alphas_3.x;
-    float _S496 = alphas_3.y;
-    vec3 _S497 = sampleGGXVNDF(vec3(_S495 * _S494.x, _S496 * _S494.y, _S494.z), 1.0, _S488.x, _S488.y);
-    vec3 _S498 = normalize_0(vec3(_S495 * _S497.x, _S496 * _S497.y, _S497.z));
-    return _S498.x * tangent_1 + _S498.y * cross(n_i_7, tangent_1) + _S498.z * n_i_7;
+    vec3 _S520 = anisotropicLocal(v_9, tangent_1, n_i_7);
+    float _S521 = alphas_3.x;
+    float _S522 = alphas_3.y;
+    vec3 _S523 = sampleGGXVNDF(vec3(_S521 * _S520.x, _S522 * _S520.y, _S520.z), 1.0, _S514.x, _S514.y);
+    vec3 _S524 = normalize_0(vec3(_S521 * _S523.x, _S522 * _S523.y, _S523.z));
+    return _S524.x * tangent_1 + _S524.y * cross(n_i_7, tangent_1) + _S524.z * n_i_7;
 }
 
 Weights normalWeights(vec3 in_dir_4, vec3 n_6, Material material_11, float eta_i_5, float eta_o_4)
 {
-    vec3 _S499 = negate_0(in_dir_4);
-    float _S500 = sign_0(dot(n_6, _S499));
-    vec3 _S501 = n_6 * _S500;
-    CoatFrame _S502 = coatFrame(material_11, _S501);
-    const vec3 _S503 = vec3(0.0);
-    bool _S504 = (material_11.coat) > 0.0;
-    vec3 _S505 = _S504 ? _S502.normal : _S503;
-    AnisotropicFrame _S506 = anisotropicFrame(material_11, _S501);
-    SheenProfile _S507 = sheenProfile(_S499, _S501, material_11);
-    vec3 _S508 = coatSeries(_S502, material_11);
-    Weights _S509 = lobeWeights(in_dir_4, _S499, _S501, _S501, _S505, _S501, _S505, _S506, _S507, _S502, _S508, material_11, eta_i_5, eta_o_4);
-    return _S509;
+    vec3 _S525 = negate_0(in_dir_4);
+    float _S526 = sign_0(dot(n_6, _S525));
+    vec3 _S527 = n_6 * _S526;
+    CoatFrame _S528 = coatFrame(material_11, _S527);
+    const vec3 _S529 = vec3(0.0);
+    bool _S530 = (material_11.coat) > 0.0;
+    vec3 _S531 = _S530 ? _S528.normal : _S529;
+    AnisotropicFrame _S532 = anisotropicFrame(material_11, _S527);
+    SheenProfile _S533 = sheenProfile(_S525, _S527, material_11);
+    vec3 _S534 = coatSeries(_S528, material_11);
+    Weights _S535 = lobeWeights(in_dir_4, _S525, _S527, _S527, _S531, _S527, _S531, _S532, _S533, _S528, _S534, material_11, eta_i_5, eta_o_4);
+    return _S535;
 }
 
 struct SampleBSDF
@@ -1451,178 +1502,178 @@ struct SampleBSDF
 
 SampleBSDF SampleBSDF_x24init_0(vec3 unit_direction_0, vec3 throughput_0, uint random_state_1, bool refracted_5, uint lobe_0, float pdf_0)
 {
-    SampleBSDF _S510;
-    _S510.unit_direction = unit_direction_0;
-    _S510.throughput = throughput_0;
-    _S510.random_state = random_state_1;
-    _S510.refracted = refracted_5;
-    _S510.lobe = lobe_0;
-    _S510.pdf = pdf_0;
-    return _S510;
+    SampleBSDF _S536;
+    _S536.unit_direction = unit_direction_0;
+    _S536.throughput = throughput_0;
+    _S536.random_state = random_state_1;
+    _S536.refracted = refracted_5;
+    _S536.lobe = lobe_0;
+    _S536.pdf = pdf_0;
+    return _S536;
 }
 
 SampleBSDF diffuseSample(float u_0, vec3 n_i_8, float n_i_dot_v_3, Material material_12, Weights w_12, uint random_state_2)
 {
-    vec2 _S511 = drawPair(random_state_2, 3U);
-    vec3 _S512 = sampleCosWeightedHemisphere(_S511.x, _S511.y);
-    bool _S513 = u_0 < (w_12.p_diffuse * w_12.translucent_share);
-    float _S514 = _S512.y;
-    float _S515 = - _S514;
-    float _S516 = _S513 ? _S515 : _S514;
-    vec3 _S517 = tangentToWorld(vec3(_S512.x, _S516, _S512.z), n_i_8);
-    vec3 _S518 = diffuseBSDF(_S517, n_i_8, material_12, w_12);
-    float _S519 = diffusePDF(_S516, n_i_dot_v_3, material_12, w_12);
-    return SampleBSDF_x24init_0(_S517, _S518, random_state_2, _S513, 0U, _S519);
+    vec2 _S537 = drawPair(random_state_2, 3U);
+    vec3 _S538 = sampleCosWeightedHemisphere(_S537.x, _S537.y);
+    bool _S539 = u_0 < (w_12.p_diffuse * w_12.translucent_share);
+    float _S540 = _S538.y;
+    float _S541 = - _S540;
+    float _S542 = _S539 ? _S541 : _S540;
+    vec3 _S543 = tangentToWorld(vec3(_S538.x, _S542, _S538.z), n_i_8);
+    vec3 _S544 = diffuseBSDF(_S543, n_i_8, material_12, w_12);
+    float _S545 = diffusePDF(_S542, n_i_dot_v_3, material_12, w_12);
+    return SampleBSDF_x24init_0(_S543, _S544, random_state_2, _S539, 0U, _S545);
 }
 
 SampleBSDF sheenVelvetSample(vec3 v_10, vec3 n_i_9, float n_i_dot_v_4, Material material_13, Weights w_13, uint random_state_3)
 {
-    vec2 _S520 = drawPair(random_state_3, 3U);
-    float _S521 = _S520.x;
-    float _S522 = sqrt(max(0.0, 1.0 - _S521 * _S521));
-    float _S523 = 6.28318548202514648 * _S520.y;
-    vec3 _S524 = tangentToWorld(vec3(_S522 * cos(_S523), _S521, _S522 * sin(_S523)), n_i_9);
-    vec3 _S525 = normalize_0(_S524 + v_10);
-    vec3 _S526 = sheenVelvetBSDF(_S524, v_10, _S525, n_i_9, material_13, w_13);
-    float _S527 = sheenVelvetPDF(_S521, n_i_dot_v_4, w_13);
-    return SampleBSDF_x24init_0(_S524, _S526, random_state_3, false, 4U, _S527);
+    vec2 _S546 = drawPair(random_state_3, 3U);
+    float _S547 = _S546.x;
+    float _S548 = sqrt(max(0.0, 1.0 - _S547 * _S547));
+    float _S549 = 6.28318548202514648 * _S546.y;
+    vec3 _S550 = tangentToWorld(vec3(_S548 * cos(_S549), _S547, _S548 * sin(_S549)), n_i_9);
+    vec3 _S551 = normalize_0(_S550 + v_10);
+    vec3 _S552 = sheenVelvetBSDF(_S550, v_10, _S551, n_i_9, material_13, w_13);
+    float _S553 = sheenVelvetPDF(_S547, n_i_dot_v_4, w_13);
+    return SampleBSDF_x24init_0(_S550, _S552, random_state_3, false, 4U, _S553);
 }
 
 SampleBSDF coatSample(vec3 in_dir_5, vec3 v_11, vec3 coat_h_3, CoatFrame coat_frame_4, Weights w_14, uint random_state_4)
 {
-    vec3 _S528 = normalize_0(reflect(in_dir_5, coat_h_3));
-    vec3 _S529 = coatBSDF(w_14);
-    float _S530 = coatPDF(v_11, coat_h_3, coat_frame_4, w_14);
-    return SampleBSDF_x24init_0(_S528, _S529, random_state_4, false, 5U, _S530);
+    vec3 _S554 = normalize_0(reflect(in_dir_5, coat_h_3));
+    vec3 _S555 = coatBSDF(w_14);
+    float _S556 = coatPDF(v_11, coat_h_3, coat_frame_4, w_14);
+    return SampleBSDF_x24init_0(_S554, _S555, random_state_4, false, 5U, _S556);
 }
 
 SampleBSDF refractSample(vec3 ggx_n_2, vec3 n_i_10, float alpha_7, AnisotropicFrame frame_5, Material material_14, Weights w_15, float pdf_h_2, float eta_i_6, float eta_o_5, uint random_state_5)
 {
-    float _S531 = maskingG1(w_15.refracted, n_i_10, -1.0, alpha_7, frame_5);
-    vec3 _S532 = refractBSDF(_S531, material_14, w_15);
-    float _S533 = refractPDF(dot(w_15.refracted, ggx_n_2), pdf_h_2, w_15, eta_i_6, eta_o_5);
-    return SampleBSDF_x24init_0(w_15.refracted, _S532, random_state_5, true, 1U, _S533);
+    float _S557 = maskingG1(w_15.refracted, n_i_10, -1.0, alpha_7, frame_5);
+    vec3 _S558 = refractBSDF(_S557, material_14, w_15);
+    float _S559 = refractPDF(dot(w_15.refracted, ggx_n_2), pdf_h_2, w_15, eta_i_6, eta_o_5);
+    return SampleBSDF_x24init_0(w_15.refracted, _S558, random_state_5, true, 1U, _S559);
 }
 
 SampleBSDF reflectSample(vec3 in_dir_6, vec3 ggx_n_3, vec3 n_i_11, float alpha_8, AnisotropicFrame frame_6, Weights w_16, float pdf_h_3, uint random_state_6)
 {
-    vec3 _S534 = normalize_0(reflect(in_dir_6, ggx_n_3));
-    float _S535 = maskingG1(_S534, n_i_11, 1.0, alpha_8, frame_6);
-    vec3 _S536 = reflectBSDF(_S535, w_16);
-    float _S537 = reflectPDF(pdf_h_3, w_16);
-    return SampleBSDF_x24init_0(_S534, _S536, random_state_6, false, 2U, _S537);
+    vec3 _S560 = normalize_0(reflect(in_dir_6, ggx_n_3));
+    float _S561 = maskingG1(_S560, n_i_11, 1.0, alpha_8, frame_6);
+    vec3 _S562 = reflectBSDF(_S561, w_16);
+    float _S563 = reflectPDF(pdf_h_3, w_16);
+    return SampleBSDF_x24init_0(_S560, _S562, random_state_6, false, 2U, _S563);
 }
 
 Random draw(uint address_2, uint variable_2)
 {
-    uint _S538 = noiseTexel_0(address_2, variable_2);
-    bool _S539 = (variable_2 & 2147483648U) != 0U;
-    bool _S540 = _S538 == 4294967295U;
-    if(_S540)
+    uint _S564 = noiseTexel_0(address_2, variable_2);
+    bool _S565 = (variable_2 & 2147483648U) != 0U;
+    bool _S566 = _S564 == 4294967295U;
+    if(_S566)
     {
-        uint _S541 = stream(address_2, variable_2 & 2147483647U);
-        Random _S542 = pcg(_S541);
-        if(_S539)
+        uint _S567 = stream(address_2, variable_2 & 2147483647U);
+        Random _S568 = pcg(_S567);
+        if(_S565)
         {
-            Random _S543 = pcg(_S542.state);
-            return Random_x24init_0(address_2, _S543.value);
+            Random _S569 = pcg(_S568.state);
+            return Random_x24init_0(address_2, _S569.value);
         }
-        return Random_x24init_0(address_2, _S542.value);
+        return Random_x24init_0(address_2, _S568.value);
     }
-    uint _S544 = _S539 ? 16U : 0U;
-    float _S545 = noiseValue_0(_S538 >> _S544);
-    return Random_x24init_0(address_2, _S545);
+    uint _S570 = _S565 ? 16U : 0U;
+    float _S571 = noiseValue_0(_S564 >> _S570);
+    return Random_x24init_0(address_2, _S571);
 }
 
 SampleBSDF sampleBSDF(vec3 in_dir_7, vec3 n_7, Material material_15, float eta_i_7, float eta_o_6, Facets facets_1, uint random_init_0, vec2 screen_space_0)
 {
-    vec3 _S546 = negate_0(in_dir_7);
-    float _S547 = dot(n_7, _S546);
-    float _S548 = sign_0(_S547);
-    vec3 n_i_12 = n_7 * _S548;
-    float _S549 = abs(_S547);
-    float _S550 = material_15.roughness;
-    float _S551 = _S550 * _S550;
-    AnisotropicFrame _S552 = anisotropicFrame(material_15, n_i_12);
-    SheenProfile _S553 = sheenProfile(_S546, n_i_12, material_15);
-    CoatFrame _S554 = coatFrame(material_15, n_i_12);
-    vec3 _S555 = coatSeries(_S554, material_15);
-    Weights _S556 = lobeWeights(in_dir_7, _S546, n_i_12, facets_1.h, facets_1.coat_h, facets_1.h, facets_1.coat_h, _S552, _S553, _S554, _S555, material_15, eta_i_7, eta_o_6);
-    Random _S557 = draw(random_init_0, 2U);
-    bool _S558 = (_S557.value) < (_S556.p_sheen_velvet);
-    if(_S558)
+    vec3 _S572 = negate_0(in_dir_7);
+    float _S573 = dot(n_7, _S572);
+    float _S574 = sign_0(_S573);
+    vec3 n_i_12 = n_7 * _S574;
+    float _S575 = abs(_S573);
+    float _S576 = material_15.roughness;
+    float _S577 = _S576 * _S576;
+    AnisotropicFrame _S578 = anisotropicFrame(material_15, n_i_12);
+    SheenProfile _S579 = sheenProfile(_S572, n_i_12, material_15);
+    CoatFrame _S580 = coatFrame(material_15, n_i_12);
+    vec3 _S581 = coatSeries(_S580, material_15);
+    Weights _S582 = lobeWeights(in_dir_7, _S572, n_i_12, facets_1.h, facets_1.coat_h, facets_1.h, facets_1.coat_h, _S578, _S579, _S580, _S581, material_15, eta_i_7, eta_o_6);
+    Random _S583 = draw(random_init_0, 2U);
+    bool _S584 = (_S583.value) < (_S582.p_sheen_velvet);
+    if(_S584)
     {
-        SampleBSDF _S559 = sheenVelvetSample(_S546, n_i_12, _S549, material_15, _S556, _S557.state);
-        return _S559;
+        SampleBSDF _S585 = sheenVelvetSample(_S572, n_i_12, _S575, material_15, _S582, _S583.state);
+        return _S585;
     }
-    float _S560 = _S557.value - _S556.p_sheen_velvet;
-    bool _S561 = _S560 < (_S556.p_coat);
-    if(_S561)
+    float _S586 = _S583.value - _S582.p_sheen_velvet;
+    bool _S587 = _S586 < (_S582.p_coat);
+    if(_S587)
     {
-        SampleBSDF _S562 = coatSample(in_dir_7, _S546, facets_1.coat_h, _S554, _S556, _S557.state);
-        return _S562;
+        SampleBSDF _S588 = coatSample(in_dir_7, _S572, facets_1.coat_h, _S580, _S582, _S583.state);
+        return _S588;
     }
-    float _S563 = _S560 - _S556.p_coat;
-    bool _S564 = _S563 < (_S556.p_diffuse);
-    if(_S564)
+    float _S589 = _S586 - _S582.p_coat;
+    bool _S590 = _S589 < (_S582.p_diffuse);
+    if(_S590)
     {
-        SampleBSDF _S565 = diffuseSample(_S563, n_i_12, _S549, material_15, _S556, _S557.state);
-        return _S565;
+        SampleBSDF _S591 = diffuseSample(_S589, n_i_12, _S575, material_15, _S582, _S583.state);
+        return _S591;
     }
-    float _S566 = vndfPDF(_S546, facets_1.h, n_i_12, _S549, _S551, _S552, _S556.v_dot_h);
-    bool _S567 = _S563 < (_S556.p_diffuse + _S556.p_refract);
-    if(_S567)
+    float _S592 = vndfPDF(_S572, facets_1.h, n_i_12, _S575, _S577, _S578, _S582.v_dot_h);
+    bool _S593 = _S589 < (_S582.p_diffuse + _S582.p_refract);
+    if(_S593)
     {
-        SampleBSDF _S568 = refractSample(facets_1.h, n_i_12, _S551, _S552, material_15, _S556, _S566, eta_i_7, eta_o_6, _S557.state);
-        return _S568;
+        SampleBSDF _S594 = refractSample(facets_1.h, n_i_12, _S577, _S578, material_15, _S582, _S592, eta_i_7, eta_o_6, _S583.state);
+        return _S594;
     }
-    SampleBSDF _S569 = reflectSample(in_dir_7, facets_1.h, n_i_12, _S551, _S552, _S556, _S566, _S557.state);
-    return _S569;
+    SampleBSDF _S595 = reflectSample(in_dir_7, facets_1.h, n_i_12, _S577, _S578, _S582, _S592, _S583.state);
+    return _S595;
 }
 
 vec3 coatHalf(vec3 v_12, CoatFrame coat_frame_5, uint random_state_7)
 {
-    bool _S570 = !((dot(coat_frame_5.normal, v_12)) > 0.0);
-    if(_S570)
+    bool _S596 = !((dot(coat_frame_5.normal, v_12)) > 0.0);
+    if(_S596)
     {
         return vec3(0.0);
     }
     uint state_5 = random_state_7;
-    vec3 _S571 = sampleHalfVector(v_12, coat_frame_5.normal, coat_frame_5.alpha, AnisotropicFrame_x24init_0(vec3(0.0), vec2(0.0)), state_5, 1U);
-    return _S571;
+    vec3 _S597 = sampleHalfVector(v_12, coat_frame_5.normal, coat_frame_5.alpha, AnisotropicFrame_x24init_0(vec3(0.0), vec2(0.0)), state_5, 1U);
+    return _S597;
 }
 
 Facets Facets_x24init_0(vec3 h_4, vec3 coat_h_4)
 {
-    Facets _S572;
-    _S572.h = h_4;
-    _S572.coat_h = coat_h_4;
-    return _S572;
+    Facets _S598;
+    _S598.h = h_4;
+    _S598.coat_h = coat_h_4;
+    return _S598;
 }
 
 Facets drawFacets(vec3 in_dir_8, vec3 n_8, Material material_16, uint random_state_8)
 {
-    vec3 _S573 = negate_0(in_dir_8);
-    float _S574 = sign_0(dot(n_8, _S573));
-    vec3 _S575 = n_8 * _S574;
+    vec3 _S599 = negate_0(in_dir_8);
+    float _S600 = sign_0(dot(n_8, _S599));
+    vec3 _S601 = n_8 * _S600;
     uint state_6 = random_state_8;
-    float _S576 = material_16.roughness;
-    float _S577 = _S576 * _S576;
-    AnisotropicFrame _S578 = anisotropicFrame(material_16, _S575);
-    vec3 _S579 = sampleHalfVector(_S573, _S575, _S577, _S578, state_6, 0U);
-    CoatFrame _S580 = coatFrame(material_16, _S575);
-    vec3 _S581 = coatHalf(_S573, _S580, random_state_8);
-    return Facets_x24init_0(_S579, _S581);
+    float _S602 = material_16.roughness;
+    float _S603 = _S602 * _S602;
+    AnisotropicFrame _S604 = anisotropicFrame(material_16, _S601);
+    vec3 _S605 = sampleHalfVector(_S599, _S601, _S603, _S604, state_6, 0U);
+    CoatFrame _S606 = coatFrame(material_16, _S601);
+    vec3 _S607 = coatHalf(_S599, _S606, random_state_8);
+    return Facets_x24init_0(_S605, _S607);
 }
 
 vec3 refractedHalf(vec3 in_dir_9, vec3 out_dir_2, vec3 n_9, float eta_i_8, float eta_o_7)
 {
-    vec3 _S582 = negate_0(in_dir_9);
-    vec3 _S583 = negate_0(eta_i_8 * _S582 + eta_o_7 * out_dir_2);
-    vec3 _S584 = normalize_0(_S583);
-    float _S585 = sign_0(dot(n_9, _S582));
-    float _S586 = sign_0(dot(_S583, n_9 * _S585));
-    return _S584 * _S586;
+    vec3 _S608 = negate_0(in_dir_9);
+    vec3 _S609 = negate_0(eta_i_8 * _S608 + eta_o_7 * out_dir_2);
+    vec3 _S610 = normalize_0(_S609);
+    float _S611 = sign_0(dot(n_9, _S608));
+    float _S612 = sign_0(dot(_S609, n_9 * _S611));
+    return _S610 * _S612;
 }
 
 vec3 pointLightRadiance(vec3 color_0, float intensity_0, float radius_0)
@@ -1632,52 +1683,52 @@ vec3 pointLightRadiance(vec3 color_0, float intensity_0, float radius_0)
 
 vec3 beerLambert(float distance_0, vec3 absorption_0)
 {
-    vec3 _S587 = max(absorption_0, vec3(0.0000152587890625));
-    return exp(distance_0 * log(_S587));
+    vec3 _S613 = max(absorption_0, vec3(0.0000152587890625));
+    return exp(distance_0 * log(_S613));
 }
 
 vec2 vertexEta(Material material_17, float n_dot_v_0)
 {
-    bool _S588 = n_dot_v_0 < 0.0;
-    float _S589 = _S588 ? material_17.ior : 1.0;
-    float _S590 = _S588 ? 1.0 : material_17.ior;
-    return vec2(_S589, _S590);
+    bool _S614 = n_dot_v_0 < 0.0;
+    float _S615 = _S614 ? material_17.ior : 1.0;
+    float _S616 = _S614 ? 1.0 : material_17.ior;
+    return vec2(_S615, _S616);
 }
 
 bool dispersive(Material material_18)
 {
-    bool _S591 = (material_18.dispersion) > 0.0;
-    bool _S592;
-    if(_S591)
+    bool _S617 = (material_18.dispersion) > 0.0;
+    bool _S618;
+    if(_S617)
     {
-        _S592 = (material_18.ior) != 1.0;
+        _S618 = (material_18.ior) != 1.0;
     }
     else
     {
-        _S592 = false;
+        _S618 = false;
     }
-    return _S592;
+    return _S618;
 }
 
 float dispersedIor(float ior_1, float dispersion_0, float wavelength_0)
 {
-    bool _S593 = !(dispersion_0 > 0.0);
-    if(_S593)
+    bool _S619 = !(dispersion_0 > 0.0);
+    if(_S619)
     {
         return ior_1;
     }
-    float _S594 = (ior_1 - 1.0) * dispersion_0 / 1.90962409973144531;
-    return ior_1 + _S594 * (1.0 / (wavelength_0 * wavelength_0) - 2.89662933349609375);
+    float _S620 = (ior_1 - 1.0) * dispersion_0 / 1.90962409973144531;
+    return ior_1 + _S620 * (1.0 / (wavelength_0 * wavelength_0) - 2.89662933349609375);
 }
 
 vec3 wavelengthWeights(float wavelength_1)
 {
-    float _S595 = clamp((wavelength_1 - 0.37999999523162842) / 0.00499999988824129, 0.0, 80.0);
-    uint _S596 = min(uint(_S595), 79U);
-    uint _S597 = 3U * _S596;
-    vec3 _S598 = vec3(WAVELENGTH_WEIGHTS_0[_S597], WAVELENGTH_WEIGHTS_0[_S597 + 1U], WAVELENGTH_WEIGHTS_0[_S597 + 2U]);
-    vec3 _S599 = vec3(WAVELENGTH_WEIGHTS_0[_S597 + 3U], WAVELENGTH_WEIGHTS_0[_S597 + 4U], WAVELENGTH_WEIGHTS_0[_S597 + 5U]);
-    return _S598 + (_S599 - _S598) * (_S595 - float(_S596));
+    float _S621 = clamp((wavelength_1 - 0.37999999523162842) / 0.00499999988824129, 0.0, 80.0);
+    uint _S622 = min(uint(_S621), 79U);
+    uint _S623 = 3U * _S622;
+    vec3 _S624 = vec3(WAVELENGTH_WEIGHTS_0[_S623], WAVELENGTH_WEIGHTS_0[_S623 + 1U], WAVELENGTH_WEIGHTS_0[_S623 + 2U]);
+    vec3 _S625 = vec3(WAVELENGTH_WEIGHTS_0[_S623 + 3U], WAVELENGTH_WEIGHTS_0[_S623 + 4U], WAVELENGTH_WEIGHTS_0[_S623 + 5U]);
+    return _S624 + (_S625 - _S624) * (_S621 - float(_S622));
 }
 
 vec2 sampleWavelength(float u_1)
@@ -1693,128 +1744,129 @@ vec2 sampleWavelength(float u_1)
         {
             break;
         }
-        uint _S600 = (low_0 + high_0 + 1U) / 2U;
-        bool _S601 = (WAVELENGTH_CDF_0[_S600]) <= u_1;
-        if(_S601)
+        uint _S626 = (low_0 + high_0 + 1U) / 2U;
+        bool _S627 = (WAVELENGTH_CDF_0[_S626]) <= u_1;
+        if(_S627)
         {
-            low_0 = _S600;
+            low_0 = _S626;
         }
         else
         {
-            uint _S602 = _S600 - 1U;
-            high_0 = _S602;
+            uint _S628 = _S626 - 1U;
+            high_0 = _S628;
         }
     }
-    uint _S603 = low_0;
-    float _S604 = WAVELENGTH_CDF_0[low_0 + 1U] - WAVELENGTH_CDF_0[low_0];
-    return vec2(0.37999999523162842 + 0.00499999988824129 * (float(low_0) + (u_1 - WAVELENGTH_CDF_0[_S603]) / _S604), _S604 / 0.00499999988824129);
+    uint _S629 = low_0;
+    float _S630 = WAVELENGTH_CDF_0[low_0 + 1U] - WAVELENGTH_CDF_0[low_0];
+    return vec2(0.37999999523162842 + 0.00499999988824129 * (float(low_0) + (u_1 - WAVELENGTH_CDF_0[_S629]) / _S630), _S630 / 0.00499999988824129);
 }
 
 uint wavelengthStratum(uint pixel_0, uint n_10)
 {
-    uint _S605 = stream(pixel_0, 512U);
-    return (_S605 + n_10 * 2654435769U) >> 25U;
+    uint _S631 = stream(pixel_0, 512U);
+    return (_S631 + n_10 * 2654435769U) >> 25U;
 }
 
 float stratifiedWavelengthU(uint pixel_1, uint n_11, float u_2)
 {
-    uint _S606 = wavelengthStratum(pixel_1, n_11);
-    return (float(_S606) + u_2) / 128.0;
+    uint _S632 = wavelengthStratum(pixel_1, n_11);
+    return (float(_S632) + u_2) / 128.0;
 }
 
 float upsample(vec3 rgb_1, float wavelength_2)
 {
-    float _S607 = clamp((wavelength_2 - 0.37999999523162842) / 0.00499999988824129, 0.0, 80.0);
-    uint _S608 = min(uint(_S607), 79U);
-    uint _S609 = 3U * _S608;
-    vec3 _S610 = vec3(SPECTRAL_PRIMARIES_0[_S609], SPECTRAL_PRIMARIES_0[_S609 + 1U], SPECTRAL_PRIMARIES_0[_S609 + 2U]);
-    vec3 _S611 = vec3(SPECTRAL_PRIMARIES_0[_S609 + 3U], SPECTRAL_PRIMARIES_0[_S609 + 4U], SPECTRAL_PRIMARIES_0[_S609 + 5U]);
-    return dot(rgb_1, _S610 + (_S611 - _S610) * (_S607 - float(_S608)));
+    float _S633 = clamp((wavelength_2 - 0.37999999523162842) / 0.00499999988824129, 0.0, 80.0);
+    uint _S634 = min(uint(_S633), 79U);
+    uint _S635 = 3U * _S634;
+    vec3 _S636 = vec3(SPECTRAL_PRIMARIES_0[_S635], SPECTRAL_PRIMARIES_0[_S635 + 1U], SPECTRAL_PRIMARIES_0[_S635 + 2U]);
+    vec3 _S637 = vec3(SPECTRAL_PRIMARIES_0[_S635 + 3U], SPECTRAL_PRIMARIES_0[_S635 + 4U], SPECTRAL_PRIMARIES_0[_S635 + 5U]);
+    return dot(rgb_1, _S636 + (_S637 - _S636) * (_S633 - float(_S634)));
 }
 
 Material atWavelength(Material material_19, float wavelength_3)
 {
     Material at_0 = material_19;
-    float _S612 = upsample(material_19.albedo, wavelength_3);
-    vec3 _S613 = vec3(_S612);
-    at_0.albedo = _S613;
-    float _S614 = upsample(material_19.emissive, wavelength_3);
-    vec3 _S615 = vec3(_S614);
-    at_0.emissive = _S615;
-    float _S616 = upsample(material_19.absorption, wavelength_3);
-    vec3 _S617 = vec3(_S616);
-    at_0.absorption = _S617;
-    float _S618 = upsample(material_19.specular_tint, wavelength_3);
-    vec3 _S619 = vec3(_S618);
-    at_0.specular_tint = _S619;
-    float _S620 = upsample(material_19.translucent, wavelength_3);
-    vec3 _S621 = vec3(_S620);
-    at_0.translucent = _S621;
-    float _S622 = upsample(material_19.sheen, wavelength_3);
-    vec3 _S623 = vec3(_S622);
-    at_0.sheen = _S623;
-    float _S624 = upsample(material_19.coat_tint, wavelength_3);
-    vec3 _S625 = vec3(_S624);
-    at_0.coat_tint = _S625;
+    float _S638 = upsample(material_19.albedo, wavelength_3);
+    vec3 _S639 = vec3(_S638);
+    at_0.albedo = _S639;
+    float _S640 = upsample(material_19.emissive, wavelength_3);
+    vec3 _S641 = vec3(_S640);
+    at_0.emissive = _S641;
+    float _S642 = upsample(material_19.absorption, wavelength_3);
+    vec3 _S643 = vec3(_S642);
+    at_0.absorption = _S643;
+    float _S644 = upsample(material_19.specular_tint, wavelength_3);
+    vec3 _S645 = vec3(_S644);
+    at_0.specular_tint = _S645;
+    float _S646 = upsample(material_19.translucent, wavelength_3);
+    vec3 _S647 = vec3(_S646);
+    at_0.translucent = _S647;
+    float _S648 = upsample(material_19.sheen, wavelength_3);
+    vec3 _S649 = vec3(_S648);
+    at_0.sheen = _S649;
+    float _S650 = upsample(material_19.coat_tint, wavelength_3);
+    vec3 _S651 = vec3(_S650);
+    at_0.coat_tint = _S651;
     return at_0;
 }
 
 Material pathMaterial(Material material_20, float wavelength_4)
 {
-    Material _S626;
-    if(wavelength_4 > 0.0)
+    bool _S652 = wavelength_4 > 0.0;
+    Material at_1;
+    if(_S652)
     {
-        Material _S627 = atWavelength(material_20, wavelength_4);
-        _S626 = _S627;
+        Material _S653 = atWavelength(material_20, wavelength_4);
+        at_1 = _S653;
     }
     else
     {
-        _S626 = material_20;
+        at_1 = material_20;
     }
-    return _S626;
+    return at_1;
 }
 
 vec2 wavelengthEta(Material material_21, float n_dot_v_1, float wavelength_5)
 {
     Material refractive_0 = material_21;
-    bool _S628 = wavelength_5 > 0.0;
-    if(_S628)
+    bool _S654 = wavelength_5 > 0.0;
+    if(_S654)
     {
-        float _S629 = dispersedIor(material_21.ior, material_21.dispersion, wavelength_5);
-        refractive_0.ior = _S629;
+        float _S655 = dispersedIor(material_21.ior, material_21.dispersion, wavelength_5);
+        refractive_0.ior = _S655;
     }
-    vec2 _S630 = vertexEta(refractive_0, n_dot_v_1);
-    return _S630;
+    vec2 _S656 = vertexEta(refractive_0, n_dot_v_1);
+    return _S656;
 }
 
 vec3 pathColor(vec3 f_1, vec3 weight_0, float wavelength_6)
 {
-    bool _S631 = wavelength_6 > 0.0;
-    if(_S631)
+    bool _S657 = wavelength_6 > 0.0;
+    if(_S657)
     {
-        float _S632 = upsample(f_1, wavelength_6);
-        return weight_0 * _S632;
+        float _S658 = upsample(f_1, wavelength_6);
+        return weight_0 * _S658;
     }
     return f_1;
 }
 
 bool neeDecision(Material material_22, float n_dot_v_2, float eta_i_9, float eta_o_8)
 {
-    float _S633 = fresnel(abs(n_dot_v_2), eta_i_9, eta_o_8);
-    vec3 _S634 = mix_0(vec3(_S633), material_22.albedo, material_22.metallic);
-    float _S635 = rgb_to_greyscale(_S634);
-    float _S636 = max((1.0 - _S635) * (1.0 - material_22.metallic) * (1.0 - material_22.transmission), 0.0);
-    bool _S637 = _S636 > 0.03999999910593033;
-    bool _S638;
-    if(_S637)
+    float _S659 = fresnel(abs(n_dot_v_2), eta_i_9, eta_o_8);
+    vec3 _S660 = mix_0(vec3(_S659), material_22.albedo, material_22.metallic);
+    float _S661 = rgb_to_greyscale(_S660);
+    float _S662 = max((1.0 - _S661) * (1.0 - material_22.metallic) * (1.0 - material_22.transmission), 0.0);
+    bool _S663 = _S662 > 0.03999999910593033;
+    bool _S664;
+    if(_S663)
     {
-        _S638 = true;
+        _S664 = true;
     }
     else
     {
-        _S638 = (material_22.roughness) > 0.10000000149011612;
+        _S664 = (material_22.roughness) > 0.10000000149011612;
     }
-    return _S638;
+    return _S664;
 }
 
 vec3 straightThrough(Material material_23)
@@ -1829,23 +1881,25 @@ float shadowLength(vec3 shadow_0)
 
 vec3 occluderTransmittance(vec3 toward_0, vec3 n_12, Material material_24, float coverage_0)
 {
+    const vec3 _S665 = vec3(0.0);
+    bool _S666 = (material_24.ior) == 1.0;
     vec3 through_2;
-    if((material_24.ior) == 1.0)
+    if(_S666)
     {
-        vec3 _S639 = straightThrough(material_24);
-        through_2 = _S639;
+        vec3 _S667 = straightThrough(material_24);
+        through_2 = _S667;
     }
     else
     {
-        through_2 = vec3(0.0);
+        through_2 = _S665;
     }
-    CoatFrame _S640 = coatFrame(material_24, n_12);
-    bool _S641 = (_S640.ior) > 0.0;
-    if(_S641)
+    CoatFrame _S668 = coatFrame(material_24, n_12);
+    bool _S669 = (_S668.ior) > 0.0;
+    if(_S669)
     {
-        float _S642 = fresnel(abs(dot(_S640.normal, toward_0)), 1.0, _S640.ior);
-        vec3 _S643 = mix_0(vec3(1.0), (1.0 - _S642) * material_24.coat_tint, material_24.coat);
-        vec3 through_3 = through_2 * _S643;
+        float _S670 = fresnel(abs(dot(_S668.normal, toward_0)), 1.0, _S668.ior);
+        vec3 _S671 = mix_0(vec3(1.0), (1.0 - _S670) * material_24.coat_tint, material_24.coat);
+        vec3 through_3 = through_2 * _S671;
         through_2 = through_3;
     }
     return through_2 * coverage_0 + (1.0 - coverage_0);
@@ -1853,17 +1907,17 @@ vec3 occluderTransmittance(vec3 toward_0, vec3 n_12, Material material_24, float
 
 vec3 safeDivide(vec3 a_6, vec3 b_0)
 {
-    vec3 _S644 = a_6 / b_0;
-    const vec3 _S645 = vec3(0.0);
-    bvec3 _S646 = equal(b_0,_S645);
-    vec3 _S647 = mix(_S644, _S645, _S646);
-    return _S647;
+    vec3 _S672 = a_6 / b_0;
+    const vec3 _S673 = vec3(0.0);
+    bvec3 _S674 = equal(b_0,_S673);
+    vec3 _S675 = mix(_S672, _S673, _S674);
+    return _S675;
 }
 
 float resamplingTarget(vec3 f_2)
 {
-    float _S648 = rgb_to_greyscale(abs(f_2));
-    return _S648;
+    float _S676 = rgb_to_greyscale(abs(f_2));
+    return _S676;
 }
 
 struct Reservoir
@@ -1877,6 +1931,7 @@ struct Reservoir
     uvec4 rc;
     vec3 dir;
     vec3 radiance;
+    uint bounces;
 };
 
 struct Selection
@@ -1889,30 +1944,30 @@ struct Selection
 
 void offer(inout Selection sel_0, Reservoir candidate_0, vec3 weight_1)
 {
-    float _S649 = resamplingTarget(weight_1);
-    bool _S650 = _S649 > 0.0;
-    bool _S651;
-    if(_S650)
+    float _S677 = resamplingTarget(weight_1);
+    bool _S678 = _S677 > 0.0;
+    bool _S679;
+    if(_S678)
     {
-        _S651 = _S649 < 3.00000000549775576e+38;
+        _S679 = _S677 < 3.00000000549775576e+38;
     }
     else
     {
-        _S651 = false;
+        _S679 = false;
     }
-    bool _S652 = !_S651;
-    if(_S652)
+    bool _S680 = !_S679;
+    if(_S680)
     {
         return;
     }
-    float _S653 = sel_0.w_sum + _S649;
-    sel_0.w_sum = _S653;
-    vec3 _S654 = sel_0.color + weight_1;
-    sel_0.color = _S654;
-    Random _S655 = pcg(sel_0.random_state);
-    sel_0.random_state = _S655.state;
-    bool _S656 = (_S655.value * sel_0.w_sum) <= _S649;
-    if(_S656)
+    float _S681 = sel_0.w_sum + _S677;
+    sel_0.w_sum = _S681;
+    vec3 _S682 = sel_0.color + weight_1;
+    sel_0.color = _S682;
+    Random _S683 = pcg(sel_0.random_state);
+    sel_0.random_state = _S683.state;
+    bool _S684 = (_S683.value * sel_0.w_sum) <= _S677;
+    if(_S684)
     {
         sel_0.r = candidate_0;
     }
@@ -1928,10 +1983,10 @@ struct Shift
 void offerShifted(inout Selection sel_1, Reservoir r_0, Shift shifted_0, float mis_0)
 {
     Reservoir candidate_1 = r_0;
-    vec3 _S657 = shifted_0.f / shifted_0.jac;
-    candidate_1.f = _S657;
-    float _S658 = r_0.jac * shifted_0.jac;
-    candidate_1.jac = _S658;
+    vec3 _S685 = shifted_0.f / shifted_0.jac;
+    candidate_1.f = _S685;
+    float _S686 = r_0.jac * shifted_0.jac;
+    candidate_1.jac = _S686;
     offer(sel_1, candidate_1, mis_0 * shifted_0.f * r_0.w);
     return;
 }
@@ -1939,45 +1994,45 @@ void offerShifted(inout Selection sel_1, Reservoir r_0, Shift shifted_0, float m
 Reservoir finalize(Selection sel_2, float c_0)
 {
     Reservoir r_1 = sel_2.r;
-    float _S659 = resamplingTarget(r_1.f);
-    float _S660 = sel_2.w_sum / _S659;
-    bool _S661 = _S659 > 0.0;
-    float _S662 = _S661 ? _S660 : 0.0;
-    r_1.w = _S662;
+    float _S687 = resamplingTarget(r_1.f);
+    float _S688 = sel_2.w_sum / _S687;
+    bool _S689 = _S687 > 0.0;
+    float _S690 = _S689 ? _S688 : 0.0;
+    r_1.w = _S690;
     r_1.c = c_0;
     return r_1;
 }
 
 uint insertBits_0(uint e_1, uint newbits_0, uint offset_0, uint count_0)
 {
-    uint _S663 = (1U << count_0) - 1U;
-    return (e_1 & (~(_S663 << offset_0))) | ((newbits_0 & _S663) << offset_0);
+    uint _S691 = (1U << count_0) - 1U;
+    return (e_1 & (~(_S691 << offset_0))) | ((newbits_0 & _S691) << offset_0);
 }
 
 Reservoir withEnd(Reservoir r_2, uint end_type_0, uint end_0, vec3 f_3)
 {
     Reservoir candidate_2 = r_2;
-    uint _S664 = insertBits_0(r_2.path, end_0, 0U, 5U);
-    uint _S665 = insertBits_0(_S664, end_type_0, 12U, 3U);
-    candidate_2.path = _S665;
+    uint _S692 = insertBits_0(r_2.path, end_0, 0U, 5U);
+    uint _S693 = insertBits_0(_S692, end_type_0, 12U, 3U);
+    candidate_2.path = _S693;
     candidate_2.f = f_3;
     return candidate_2;
 }
 
 float facingSign(float transmission_1, vec3 face_0, vec3 direction_0)
 {
-    bool _S666 = transmission_1 > 0.0;
-    bool _S667;
-    if(_S666)
+    bool _S694 = transmission_1 > 0.0;
+    bool _S695;
+    if(_S694)
     {
-        _S667 = true;
+        _S695 = true;
     }
     else
     {
-        _S667 = (dot(face_0, direction_0)) < 0.0;
+        _S695 = (dot(face_0, direction_0)) < 0.0;
     }
-    float _S668 = _S667 ? 1.0 : -1.0;
-    return _S668;
+    float _S696 = _S695 ? 1.0 : -1.0;
+    return _S696;
 }
 
 float survivalProbability(vec3 throughput_1, float density_0)
@@ -1987,10 +2042,10 @@ float survivalProbability(vec3 throughput_1, float density_0)
 
 float cosSubClamped(float sin_a_0, float cos_a_0, float sin_b_0, float cos_b_0)
 {
-    float _S669 = cos_a_0 * cos_b_0 + sin_a_0 * sin_b_0;
-    bool _S670 = cos_a_0 > cos_b_0;
-    float _S671 = _S670 ? 1.0 : _S669;
-    return _S671;
+    float _S697 = cos_a_0 * cos_b_0 + sin_a_0 * sin_b_0;
+    bool _S698 = cos_a_0 > cos_b_0;
+    float _S699 = _S698 ? 1.0 : _S697;
+    return _S699;
 }
 
 float sine(float c_1)
@@ -2009,127 +2064,127 @@ struct LightBounds
 
 float importance(LightBounds node_0, vec3 p_0, vec3 normal_1)
 {
-    vec3 _S672 = (node_0.low + node_0.high) * 0.5;
-    vec3 _S673 = node_0.high - node_0.low;
-    vec3 _S674 = p_0 - _S672;
-    vec3 _S675 = normalize_0(_S674);
-    float _S676 = dot(_S674, _S674);
-    float _S677 = dot(_S673, _S673) / 4.0;
-    float _S678 = abs(dot(node_0.w, _S675));
-    float _S679 = sine(node_0.cos_theta_o);
-    float _S680 = sqrt(max(1.0 - _S677 / _S676, 0.0));
-    bool _S681 = _S676 < _S677;
-    float _S682 = _S681 ? -1.0 : _S680;
-    float _S683 = sine(_S682);
-    float _S684 = sine(_S678);
-    float _S685 = cosSubClamped(_S684, _S678, _S679, node_0.cos_theta_o);
-    float _S686 = sine(_S678);
-    float _S687 = _S686 * node_0.cos_theta_o - _S678 * _S679;
-    bool _S688 = _S678 > (node_0.cos_theta_o);
-    float _S689 = _S688 ? 0.0 : _S687;
-    float _S690 = cosSubClamped(_S689, _S685, _S683, _S682);
-    bool _S691 = _S690 <= 0.0;
-    if(_S691)
+    vec3 _S700 = (node_0.low + node_0.high) * 0.5;
+    vec3 _S701 = node_0.high - node_0.low;
+    vec3 _S702 = p_0 - _S700;
+    vec3 _S703 = normalize_0(_S702);
+    float _S704 = dot(_S702, _S702);
+    float _S705 = dot(_S701, _S701) / 4.0;
+    float _S706 = abs(dot(node_0.w, _S703));
+    float _S707 = sine(node_0.cos_theta_o);
+    float _S708 = sqrt(max(1.0 - _S705 / _S704, 0.0));
+    bool _S709 = _S704 < _S705;
+    float _S710 = _S709 ? -1.0 : _S708;
+    float _S711 = sine(_S710);
+    float _S712 = sine(_S706);
+    float _S713 = cosSubClamped(_S712, _S706, _S707, node_0.cos_theta_o);
+    float _S714 = sine(_S706);
+    float _S715 = _S714 * node_0.cos_theta_o - _S706 * _S707;
+    bool _S716 = _S706 > (node_0.cos_theta_o);
+    float _S717 = _S716 ? 0.0 : _S715;
+    float _S718 = cosSubClamped(_S717, _S713, _S711, _S710);
+    bool _S719 = _S718 <= 0.0;
+    if(_S719)
     {
         return 0.0;
     }
-    float _S692 = - dot(_S675, normal_1);
-    float _S693 = node_0.phi * _S690 / max(_S676, length(_S673) / 2.0);
-    float _S694 = sine(_S692);
-    float _S695 = cosSubClamped(_S694, _S692, _S683, _S682);
-    bool _S696 = (dot(normal_1, normal_1)) == 0.0;
-    float _S697 = _S696 ? 1.0 : _S695;
-    return max(_S693 * _S697, 0.0);
+    float _S720 = - dot(_S703, normal_1);
+    float _S721 = node_0.phi * _S718 / max(_S704, _S705);
+    float _S722 = sine(_S720);
+    float _S723 = cosSubClamped(_S722, _S720, _S711, _S710);
+    bool _S724 = (dot(normal_1, normal_1)) == 0.0;
+    float _S725 = _S724 ? 1.0 : _S723;
+    return max(_S721 * _S725, 0.0);
 }
 
 float solidAngle(float probability_0, vec3 normal_2, vec3 toward_1)
 {
-    float _S698 = dot(toward_1, toward_1);
-    return 2.0 * probability_0 * _S698 * sqrt(_S698) / abs(dot(normal_2, toward_1));
+    float _S726 = dot(toward_1, toward_1);
+    return 2.0 * probability_0 * _S726 * sqrt(_S726) / abs(dot(normal_2, toward_1));
 }
 
 uint pickChild(LightBounds first_1, LightBounds second_0, vec3 p_1, vec3 normal_3, inout float pick_0, inout float probability_1)
 {
-    float _S699 = importance(first_1, p_1, normal_3);
-    float _S700 = importance(second_0, p_1, normal_3);
-    vec2 _S701 = vec2(_S699, _S700);
-    bool _S702 = _S699 == 0.0;
-    bool _S703;
-    if(_S702)
+    float _S727 = importance(first_1, p_1, normal_3);
+    float _S728 = importance(second_0, p_1, normal_3);
+    vec2 _S729 = vec2(_S727, _S728);
+    bool _S730 = _S727 == 0.0;
+    bool _S731;
+    if(_S730)
     {
-        _S703 = _S700 == 0.0;
+        _S731 = _S728 == 0.0;
     }
     else
     {
-        _S703 = false;
+        _S731 = false;
     }
-    if(_S703)
+    if(_S731)
     {
         return 2U;
     }
-    float _S704 = _S699 + _S700;
-    bool _S705 = _S700 > 0.0;
-    if(_S705)
+    float _S732 = _S727 + _S728;
+    bool _S733 = _S728 > 0.0;
+    if(_S733)
     {
-        _S703 = (pick_0 * _S704) >= _S699;
+        _S731 = (pick_0 * _S732) >= _S727;
     }
     else
     {
-        _S703 = false;
+        _S731 = false;
     }
-    uint _S706 = uint(_S703);
-    float _S707 = min((pick_0 * _S704 - float(_S706) * _S699) / _S701[_S706], 0.99999994039535522);
-    pick_0 = _S707;
-    float _S708 = probability_1 * (_S701[_S706] / _S704);
-    probability_1 = _S708;
-    return _S706;
+    uint _S734 = uint(_S731);
+    float _S735 = min((pick_0 * _S732 - float(_S734) * _S727) / _S729[_S734], 0.99999994039535522);
+    pick_0 = _S735;
+    float _S736 = probability_1 * (_S729[_S734] / _S732);
+    probability_1 = _S736;
+    return _S734;
 }
 
 float childShare(LightBounds first_2, LightBounds second_1, vec3 p_2, vec3 normal_4, uint child_0)
 {
-    float _S709 = importance(first_2, p_2, normal_4);
-    float _S710 = importance(second_1, p_2, normal_4);
-    vec2 _S711 = vec2(_S709, _S710);
-    float _S712 = _S711[child_0] / (_S709 + _S710);
-    bool _S713 = (_S711[child_0]) > 0.0;
-    float _S714 = _S713 ? _S712 : 0.0;
-    return _S714;
+    float _S737 = importance(first_2, p_2, normal_4);
+    float _S738 = importance(second_1, p_2, normal_4);
+    vec2 _S739 = vec2(_S737, _S738);
+    float _S740 = _S739[child_0] / (_S737 + _S738);
+    bool _S741 = (_S739[child_0]) > 0.0;
+    float _S742 = _S741 ? _S740 : 0.0;
+    return _S742;
 }
 
 float powerHeuristic(float a_7, float b_1)
 {
-    float _S715 = 1.0 / (1.0 + b_1 / a_7 * (b_1 / a_7));
-    bool _S716 = b_1 > 0.0;
-    float _S717 = _S716 ? _S715 : 1.0;
-    return _S717;
+    float _S743 = 1.0 / (1.0 + b_1 / a_7 * (b_1 / a_7));
+    bool _S744 = b_1 > 0.0;
+    float _S745 = _S744 ? _S743 : 1.0;
+    return _S745;
 }
 
 float sphereDensity(vec3 center_0, float radius_1, vec3 p_3)
 {
-    vec3 _S718 = center_0 - p_3;
-    float _S719 = radius_1 * radius_1 / dot(_S718, _S718);
-    bool _S720 = _S719 >= 1.0;
-    if(_S720)
+    vec3 _S746 = center_0 - p_3;
+    float _S747 = radius_1 * radius_1 / dot(_S746, _S746);
+    bool _S748 = _S747 >= 1.0;
+    if(_S748)
     {
         return 0.07957746833562851;
     }
-    return (1.0 + sqrt(1.0 - _S719)) / (6.28318548202514648 * _S719);
+    return (1.0 + sqrt(1.0 - _S747)) / (6.28318548202514648 * _S747);
 }
 
 vec3 sampleSphere(vec3 center_1, float radius_2, vec3 p_4, float u1_0, float u2_0)
 {
-    vec3 _S721 = center_1 - p_4;
-    float _S722 = radius_2 * radius_2 / dot(_S721, _S721);
-    float _S723 = u1_0 * _S722 / (1.0 + sqrt(max(1.0 - _S722, 0.0)));
-    float _S724 = 2.0 * u1_0;
-    bool _S725 = _S722 >= 1.0;
-    float _S726 = _S725 ? _S724 : _S723;
-    float _S727 = sqrt(max(_S726 * (2.0 - _S726), 0.0));
-    float _S728 = 6.28318548202514648 * u2_0;
-    vec3 _S729 = vec3(_S727 * cos(_S728), 1.0 - _S726, _S727 * sin(_S728));
-    vec3 _S730 = normalize_0(_S721);
-    vec3 _S731 = tangentToWorld(_S729, _S730);
-    return _S731;
+    vec3 _S749 = center_1 - p_4;
+    float _S750 = radius_2 * radius_2 / dot(_S749, _S749);
+    float _S751 = u1_0 * _S750 / (1.0 + sqrt(max(1.0 - _S750, 0.0)));
+    float _S752 = 2.0 * u1_0;
+    bool _S753 = _S750 >= 1.0;
+    float _S754 = _S753 ? _S752 : _S751;
+    float _S755 = sqrt(max(_S754 * (2.0 - _S754), 0.0));
+    float _S756 = 6.28318548202514648 * u2_0;
+    vec3 _S757 = vec3(_S755 * cos(_S756), 1.0 - _S754, _S755 * sin(_S756));
+    vec3 _S758 = normalize_0(_S749);
+    vec3 _S759 = tangentToWorld(_S757, _S758);
+    return _S759;
 }
 
 uint noiseWhite(uint x_4, uint y_0, uint t_3, uint size_1)
@@ -2145,11 +2200,11 @@ uint noiseWhite(uint x_4, uint y_0, uint t_3, uint size_1)
         {
             break;
         }
-        uint _S732 = size_1 - 1U;
-        uint _S733 = (x_4 + size_1 / 2U) & _S732;
-        bool _S734 = i_0 < 2U;
-        uint _S735 = _S734 ? x_4 : _S733;
-        uint l_3 = _S735;
+        uint _S760 = size_1 - 1U;
+        uint _S761 = (x_4 + size_1 / 2U) & _S760;
+        bool _S762 = i_0 < 2U;
+        uint _S763 = _S762 ? x_4 : _S761;
+        uint l_3 = _S763;
         uint r_3 = y_0;
         uint k_1 = 0U;
         for(;;)
@@ -2161,110 +2216,110 @@ uint noiseWhite(uint x_4, uint y_0, uint t_3, uint size_1)
             {
                 break;
             }
-            uint _S736 = hash(((r_3 ^ (t_3 << 16U)) ^ (k_1 << 28U)) ^ ((i_0 & 1U) << 31U));
-            uint _S737 = l_3 ^ (_S736 & _S732);
+            uint _S764 = hash(((r_3 ^ (t_3 << 16U)) ^ (k_1 << 28U)) ^ ((i_0 & 1U) << 31U));
+            uint _S765 = l_3 ^ (_S764 & _S760);
             uint k_2 = k_1 + 1U;
             l_3 = r_3;
-            r_3 = _S737;
+            r_3 = _S765;
             k_1 = k_2;
         }
-        uint _S738 = l_3 + r_3 * size_1;
-        uint _S739 = size_1 * size_1;
-        uint _S740;
-        if(_S739 >= 65536U)
+        uint _S766 = l_3 + r_3 * size_1;
+        uint _S767 = size_1 * size_1;
+        bool _S768 = _S767 >= 65536U;
+        if(_S768)
         {
-            uint _S741 = _S738 / (_S739 / 65536U);
-            _S740 = _S741;
+            uint _S769 = _S766 / (_S767 / 65536U);
+            ranks_0[i_0] = _S769;
         }
         else
         {
-            uint _S742 = 65536U / _S739;
-            _S740 = _S738 * _S742;
+            uint _S770 = 65536U / _S767;
+            uint _S771 = _S766 * _S770;
+            ranks_0[i_0] = _S771;
         }
-        ranks_0[i_0] = _S740;
         uint i_1 = i_0 + 1U;
         i_0 = i_1;
     }
-    bool _S743 = (ranks_0[0]) == 65535U;
-    bool _S744;
-    if(_S743)
+    bool _S772 = (ranks_0[0]) == 65535U;
+    bool _S773;
+    if(_S772)
     {
-        _S744 = (ranks_0[1]) == 65535U;
+        _S773 = (ranks_0[1]) == 65535U;
     }
     else
     {
-        _S744 = false;
+        _S773 = false;
     }
-    bool _S745 = (ranks_0[2]) == 65535U;
-    bool _S746;
-    if(_S745)
+    bool _S774 = (ranks_0[2]) == 65535U;
+    bool _S775;
+    if(_S774)
     {
-        _S746 = (ranks_0[3]) == 65535U;
-    }
-    else
-    {
-        _S746 = false;
-    }
-    if(_S744)
-    {
-        _S744 = (ranks_0[3]) != 65535U;
+        _S775 = (ranks_0[3]) == 65535U;
     }
     else
     {
-        _S744 = false;
+        _S775 = false;
     }
-    if(_S744)
+    if(_S773)
     {
-        _S744 = true;
+        _S773 = (ranks_0[3]) != 65535U;
     }
     else
     {
-        if(_S746)
+        _S773 = false;
+    }
+    if(_S773)
+    {
+        _S773 = true;
+    }
+    else
+    {
+        if(_S775)
         {
-            _S744 = (ranks_0[1]) != 65535U;
+            _S773 = (ranks_0[1]) != 65535U;
         }
         else
         {
-            _S744 = false;
+            _S773 = false;
         }
     }
-    uint _S747 = ranks_0[0];
-    uint _S748 = ranks_0[1];
-    uint _S749 = ranks_0[3];
-    uint _S750 = _S744 ? _S749 : _S748;
-    return _S747 | (_S750 << 16U);
+    uint _S776 = ranks_0[0];
+    uint _S777 = ranks_0[1];
+    uint _S778 = ranks_0[3];
+    uint _S779 = _S773 ? _S778 : _S777;
+    return _S776 | (_S779 << 16U);
 }
 
 uvec3 noiseBlock(uint sweep_0, uint colour_0, uint block_0, uint size_2)
 {
-    uint _S751 = hash(sweep_0 * 7919U + 1U);
-    uint _S752 = size_2 / 16U;
-    uint _S753 = block_0 % _S752;
-    uint _S754 = block_0 / _S752;
-    uint _S755 = _S754 % _S752;
-    uint _S756 = block_0 / (_S752 * _S752);
-    uvec3 _S757 = uvec3(_S753, _S755, _S756);
-    uvec3 _S758 = uvec3(colour_0 & 1U, (colour_0 >> 1U) & 1U, colour_0 >> 2U);
-    return _S757 * 16U + _S758 * 8U + uvec3(_S751 & 7U, (_S751 >> 3U) & 7U, (_S751 >> 6U) & 7U);
+    uint _S780 = hash(sweep_0 * 7919U + 1U);
+    uint _S781 = size_2 / 16U;
+    uint _S782 = block_0 % _S781;
+    uint _S783 = block_0 / _S781;
+    uint _S784 = _S783 % _S781;
+    uint _S785 = block_0 / (_S781 * _S781);
+    uvec3 _S786 = uvec3(_S782, _S784, _S785);
+    uvec3 _S787 = uvec3(colour_0 & 1U, (colour_0 >> 1U) & 1U, colour_0 >> 2U);
+    return _S786 * 16U + _S787 * 8U + uvec3(_S780 & 7U, (_S780 >> 3U) & 7U, (_S780 >> 6U) & 7U);
 }
 
 uint noiseOrigin(uvec2 p_5, uint k_3)
 {
-    uint _S759 = ((p_5.x) >> 11U) | (((p_5.y) >> 11U) << 4U);
-    uint _S760 = 8192U + (k_3 >> 10U) + (_S759 << 20U);
-    uint _S761 = (fkBlueNoiseSize());
-    uvec2 _S762 = noiseOffset(_S760, _S761);
-    uvec2 _S763 = (p_5 + _S762) & 2047U;
-    return ((_S763.x) | ((_S763.y) << 11U)) | ((k_3 & 1023U) << 22U);
+    uint _S788 = ((p_5.x) >> 11U) | (((p_5.y) >> 11U) << 4U);
+    uint _S789 = 8192U + (k_3 >> 10U) + (_S788 << 20U);
+    uint _S790 = (fkBlueNoiseSize());
+    uvec2 _S791 = noiseOffset(_S789, _S790);
+    uvec2 _S792 = (p_5 + _S791) & 2047U;
+    return ((_S792.x) | ((_S792.y) << 11U)) | ((k_3 & 1023U) << 22U);
 }
 
 uint noiseAddress(uint origin_0, uint bounce_0)
 {
-    uvec2 _S764 = uvec2(origin_0 & 2047U, (origin_0 >> 11U) & 2047U);
-    uint _S765 = 64U + bounce_0 * 17U;
-    uint _S766 = (fkBlueNoiseSize());
-    uvec2 _S767 = noiseOffset(_S765, _S766);
-    uvec2 _S768 = (_S764 + _S767) & 2047U;
-    return ((_S768.x) | ((_S768.y) << 11U)) | ((origin_0 >> 22U) << 22U);
+    uvec2 _S793 = uvec2(origin_0 & 2047U, (origin_0 >> 11U) & 2047U);
+    uint _S794 = 64U + bounce_0 * 17U;
+    uint _S795 = (fkBlueNoiseSize());
+    uvec2 _S796 = noiseOffset(_S794, _S795);
+    uvec2 _S797 = (_S793 + _S796) & 2047U;
+    return ((_S797.x) | ((_S797.y) << 11U)) | ((origin_0 >> 22U) << 22U);
 }
 
