@@ -665,7 +665,9 @@ fn loadReservoir(source: texture_2d_array<u32>, p: vec2<i32>) -> Reservoir {
     let l3: vec4<u32> = textureLoad(source, p, 3, 0);
     let l4: vec4<u32> = textureLoad(source, p, 4, 0);
     return Reservoir(l0.x, l0.y, bitcast<f32>(l0.z), bitcast<f32>(l0.w), bitcast<vec3<f32>>(l1.xyz), bitcast<f32>(l1.w),
-        textureLoad(source, p, 2, 0), bitcast<vec3<f32>>(l3.xyz), vec3<f32>(bitcast<f32>(l3.w), bitcast<vec2<f32>>(l4.xy)));
+        textureLoad(source, p, 2, 0), bitcast<vec3<f32>>(l3.xyz),
+        vec3<f32>(bitcast<f32>(l3.w), bitcast<vec2<f32>>(l4.xy)),
+        select((l4.z >> 27u) << 24u, 0u, l4.z == UINT_MAX));
 }
 
 fn storeReservoir(destination: texture_storage_2d_array<rgba32uint, write>, p: vec2<i32>, r: Reservoir, x1: Hit) {
@@ -673,7 +675,14 @@ fn storeReservoir(destination: texture_storage_2d_array<rgba32uint, write>, p: v
     textureStore(destination, p, 1, vec4<u32>(bitcast<vec3<u32>>(r.f), bitcast<u32>(r.jac)));
     textureStore(destination, p, 2, r.rc);
     textureStore(destination, p, 3, vec4<u32>(bitcast<vec3<u32>>(r.dir), bitcast<u32>(r.radiance.x)));
-    textureStore(destination, p, 4, vec4<u32>(bitcast<vec2<u32>>(r.radiance.yz), x1.instance_index, x1.triangle_index));
+    textureStore(destination, p, 4, vec4<u32>(bitcast<vec2<u32>>(r.radiance.yz),
+        select(x1.instance_index | (extractBits(r.bounces, 24u, 5u) << 27u), UINT_MAX, x1.instance_index == UINT_MAX),
+        x1.triangle_index));
+}
+
+// Layer 4's z: instance, bits 27-31 the transparent bounces
+fn storedInstance(z: u32) -> u32 {
+    return select(z & 0x7FFFFFFu, z, z == UINT_MAX);
 }
 
 fn hitPosition(hit: Hit) -> vec3<f32> {
@@ -701,7 +710,7 @@ fn storedDomain(source: texture_2d_array<u32>, p: vec2<i32>, dom: ptr<function, 
         return false;
     }
     let hit: vec2<u32> = textureLoad(source, p, 4, 0).zw;
-    return hitDomain(p, hit.x, hit.y, dom);
+    return hitDomain(p, storedInstance(hit.x), hit.y, dom);
 }
 
 // The instance index marks background pixels in stored reservoirs
@@ -713,17 +722,18 @@ fn hitDomain(p: vec2<i32>, instance_index: u32, triangle_index: u32, dom: ptr<fu
     let x1: vec3<f32> = textureLoad(texture_absolute_position, p, 0).xyz;
     let uv: vec2<f32> = textureLoad(texture_uv, p, 0).xy;
     let distance_x1: f32 = distance(x1, uniforms_float.camera_position);
-    *dom = Domain(uniforms_float.camera_position, x1, Hit(vec2<f32>(uv.y, 1.0f - uv.x - uv.y), instance_index, triangle_index, 0u, distance_x1));
+    *dom = Domain(uniforms_float.camera_position, x1, Hit(vec2<f32>(uv.y, 1.0f - uv.x - uv.y), instance_index, triangle_index, 0u, distance_x1), 0.0f, 0.0f, vec2<f32>(-1.0f));
     return true;
 }
 
 // Camera and primary hit a pixel had in the previous frame
 fn previousDomain(q: vec2<i32>) -> Domain {
     let l4: vec4<u32> = textureLoad(reservoir_prev, q, 4, 0);
-    var hit: Hit = Hit(bitcast<vec2<f32>>(textureLoad(reservoir_prev, q, 5, 0).xy), l4.z, l4.w, 0u, 0.0f);
+    var hit: Hit = Hit(bitcast<vec2<f32>>(textureLoad(reservoir_prev, q, 5, 0).xy), storedInstance(l4.z), l4.w, 0u,
+        0.0f);
     let x1: vec3<f32> = hitPosition(hit);
     hit.distance = distance(x1, uniforms_float.prev_camera_position);
-    return Domain(uniforms_float.prev_camera_position, x1, hit);
+    return Domain(uniforms_float.prev_camera_position, x1, hit, 0.0f, 0.0f, vec2<f32>(-1.0f));
 }
 
 @compute
