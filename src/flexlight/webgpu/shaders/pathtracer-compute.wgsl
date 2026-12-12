@@ -450,6 +450,14 @@ fn radialTangent(instance_index: u32, p: vec3<f32>) -> vec3<f32> {
 
 // Fetch geometry and textured material of a triangle hit, transparent texels are skipped stochastically
 fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
+    // A point light's sphere at origin, as FlexKernels' light samples shade it: its radiance, facing out
+    if (hit.is_point_light == 1u) {
+        var lamp: Surface;
+        lamp.material.emissive = calculatePointLightContrib(hit.instance_index);
+        lamp.smooth_n = normalize(origin - lights[hit.instance_index].position);
+        lamp.random_state = init_random_state;
+        return lamp;
+    }
     var random_state: u32 = init_random_state;
     var skip_hit: bool = false;
     let triangle_offset: u32 = hit.triangle_index * TRIANGLE_SIZE;
