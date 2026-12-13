@@ -548,7 +548,6 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
             if (is_inside && medium == vec3(0.0)) {
                 // The amount of light transmitted is T = exp(-sigma_a * d).
                 vec3 absorption = material.absorption;
-                if (wavelength > 0.0) absorption = vec3(upsample(absorption, wavelength));
                 vec3 absorption_coefficient = max(absorption, vec3(BIAS));
                 vec3 transmittance = exp(hit.dist * log(absorption_coefficient));
                 importancy_factor *= transmittance;
@@ -629,13 +628,10 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                     // λ stratified over the pixel's samples, as FlexKernels' walk draws it
                     vec2 drawn = sampleWavelength(stratifiedWavelengthU(pixel, n, random_wavelength.value));
                     wavelength = drawn.x;
-                    // Spectral from here: the colour weight aside, the RGB throughput so far a reflectance at λ
+                    // From here the wavelength chooses the glass's index alone: the path keeps its three colours, which pathColor
+                    // takes at λ where they meet light
                     spectral_weight = wavelengthWeights(drawn.x) / drawn.y;
-                    importancy_factor = vec3(upsample(importancy_factor, wavelength));
-                    medium = vec3(upsample(medium, wavelength));
                 }
-                // The material's colours at the path's wavelength past its first dispersive hit
-                if (wavelength > 0.0) material = atWavelength(material, wavelength);
                 // Surfaces transmitting nothing face the ray with both normals once they emitted, as in flex-cuda-pt's walk and Cycles
                 float facing = material.transmission > 0.0 || dot(geometry_n, ray.unit_direction) < 0.0 ? 1.0 : -1.0;
                 smooth_n *= facing;
