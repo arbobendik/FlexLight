@@ -97,6 +97,10 @@ override TRANSLUCENT: bool = false;
 override SHEEN: bool = false;
 // Whether the scene has an anisotropic material: without, materials read as isotropic, and anisotropy compiles out
 override ANISOTROPY: bool = false;
+// Whether the scene has rough glass: without, light's second meeting with it compiles out
+override ROUGH_GLASS: bool = false;
+// Whether the scene has closed coloured glass, which absorbs a path's whole way through it: without, that compiles out
+override ABSORPTION: bool = false;
 // Whether the scene has a transmissive material of IOR 1: without, every occluder blocks shadow rays
 override STRAIGHT_THROUGH: bool = false;
 
