@@ -99,6 +99,8 @@ override SHEEN: bool = false;
 override ANISOTROPY: bool = false;
 // Whether the scene has a transmissive material of IOR 1: without, every occluder blocks shadow rays
 override STRAIGHT_THROUGH: bool = false;
+// Whether ReSTIR reuses the initial samples: without, restir_initial writes the image itself
+override RESTIR_USED: bool = true;
 
 struct Intersect{
     uv: vec2<f32>,
@@ -292,9 +294,7 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
             // Child 0 is a point light
             let light_dist: f32 = raySphere(bv0.xyz, bv0.w, ray, hit.distance);
             if (light_dist != POW32) {
-                hit.distance = light_dist;
-                hit.is_point_light = 1u;
-                hit.instance_index = u32(bv1.y);
+                hit = Hit(vec2<f32>(0.0f, 0.0f), u32(bv1.y), UINT_MAX, 1u, light_dist);
             }
         } else if (child0 != UINT_MAX_M1) {
             // Child 0 is an instance
@@ -305,9 +305,7 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
             // Child 1 is a point light
             let light_dist: f32 = raySphere(vec3<f32>(bv1.zw, bv2.x), bv2.y, ray, hit.distance);
             if (light_dist != POW32) {
-                hit.distance = light_dist;
-                hit.is_point_light = 1u;
-                hit.instance_index = u32(bv2.w);
+                hit = Hit(vec2<f32>(0.0f, 0.0f), u32(bv2.w), UINT_MAX, 1u, light_dist);
             }
         } else if (child0 != UINT_MAX && child1 != UINT_MAX_M1) {
             // Child 1 is an instance
@@ -637,6 +635,38 @@ fn compute(
     }
 }
 
+// FlexKernels' light of a primary miss: the environment along the view ray, or the ambient colour
+fn missed(p: vec2<i32>, dom: Domain, scale: f32) -> vec3<f32> {
+    if (uniforms_uint.environment_map_size.x > 1u && uniforms_uint.environment_map_size.y > 1u) {
+        return scale * env_map_sample(normalize(dom.x1 - dom.x0));
+    }
+    // If no environment map is present, use ambient color
+    return scale * uniforms_float.ambient;
+}
+
+// FlexKernels' colour of a pass (w 1 initial, 0 ReSTIR's spatial, which adds the primary emission), the temporal layer
+// too; under ReSTIR the initial pass writes only primary misses (their sky), the spatial pass only hits
+fn addColor(p: vec2<i32>, color: vec4<f32>) {
+    var dom: Domain;
+    _ = currentDomain(p, &dom);
+    if (RESTIR_USED && (color.w == 1.0f) != (dom.hit.instance_index == UINT_MAX)) {
+        return;
+    }
+    let buffer_index: u32 = u32(p.x) + uniforms_uint.render_size.x * u32(p.y);
+    let primary: Surface = surfaceAt(dom.hit, dom.x1, stream(stream(hash(uniforms_uint.frame), buffer_index), 193u));
+    var final_color: vec3<f32> = color.xyz + select(primary.material.emissive * max(sign(dot(normalize(dom.x0 - dom.x1),
+        primary.smooth_n)), 0.0f), vec3<f32>(0.0f), primary.skip || color.w == 1.0f);
+    // Clamp color to 16 bit float
+    // Maximal representable number in f16 is 65520
+    final_color = clamp(final_color, vec3<f32>(-65519.0f), vec3<f32>(65519.0f));
+    textureStore(compute_out, p, 0, vec4<f32>(final_color, 1.0f));
+    // Write to additional textures for temporal pass
+    if (uniforms_uint.is_temporal == 1u) {
+        let miss: bool = dom.hit.instance_index == UINT_MAX;
+        textureStore(compute_out, p, 1, select(vec4<f32>(dom.x1, f32(dom.hit.instance_index)), vec4<f32>(0.0f), miss));
+    }
+}
+
 // ReSTIR PT Enhanced (Lin, Kettunen and Wyman 2026)
 
 // Layers 0 - 5 previous frame reservoirs, 6 - 10 temporal reservoirs, 11 - 15 initial reservoirs or paired shifts, 16 duplication map
@@ -675,7 +705,9 @@ fn loadReservoir(source: texture_2d_array<u32>, p: vec2<i32>) -> Reservoir {
     let l3: vec4<u32> = textureLoad(source, p, 3, 0);
     let l4: vec4<u32> = textureLoad(source, p, 4, 0);
     return Reservoir(l0.x, l0.y, bitcast<f32>(l0.z), bitcast<f32>(l0.w), bitcast<vec3<f32>>(l1.xyz), bitcast<f32>(l1.w),
-        textureLoad(source, p, 2, 0), bitcast<vec3<f32>>(l3.xyz), vec3<f32>(bitcast<f32>(l3.w), bitcast<vec2<f32>>(l4.xy)));
+        textureLoad(source, p, 2, 0), bitcast<vec3<f32>>(l3.xyz),
+        vec3<f32>(bitcast<f32>(l3.w), bitcast<vec2<f32>>(l4.xy)),
+        select((l4.z >> 27u) << 24u, 0u, l4.z == UINT_MAX));
 }
 
 fn storeReservoir(destination: texture_storage_2d_array<rgba32uint, write>, p: vec2<i32>, r: Reservoir, x1: Hit) {
@@ -683,7 +715,14 @@ fn storeReservoir(destination: texture_storage_2d_array<rgba32uint, write>, p: v
     textureStore(destination, p, 1, vec4<u32>(bitcast<vec3<u32>>(r.f), bitcast<u32>(r.jac)));
     textureStore(destination, p, 2, r.rc);
     textureStore(destination, p, 3, vec4<u32>(bitcast<vec3<u32>>(r.dir), bitcast<u32>(r.radiance.x)));
-    textureStore(destination, p, 4, vec4<u32>(bitcast<vec2<u32>>(r.radiance.yz), x1.instance_index, x1.triangle_index));
+    textureStore(destination, p, 4, vec4<u32>(bitcast<vec2<u32>>(r.radiance.yz),
+        select(x1.instance_index | (extractBits(r.bounces, 24u, 5u) << 27u), UINT_MAX, x1.instance_index == UINT_MAX),
+        x1.triangle_index));
+}
+
+// Layer 4's z: instance, bits 27-31 the transparent bounces
+fn storedInstance(z: u32) -> u32 {
+    return select(z & 0x7FFFFFFu, z, z == UINT_MAX);
 }
 
 fn hitPosition(hit: Hit) -> vec3<f32> {
@@ -702,7 +741,16 @@ fn currentDomain(p: vec2<i32>, dom: ptr<function, Domain>) -> bool {
         return false;
     }
     let buffer_index: u32 = u32(p.x) + uniforms_uint.render_size.x * u32(p.y);
-    return hitDomain(p, texture_offset[buffer_index * 2u] - 1u, texture_offset[buffer_index * 2u + 1u] - 1u, dom);
+    if (hitDomain(p, texture_offset[buffer_index * 2u] - 1u, texture_offset[buffer_index * 2u + 1u] - 1u, dom)) {
+        return true;
+    }
+    // A raster miss, its instance UINT_MAX: the view ray from the camera, whose light FlexKernels takes from missed
+    let screen_space: vec2<f32> = vec2<f32>(p) / vec2<f32>(uniforms_uint.render_size.xy) * vec2<f32>(2.0f, -2.0f)
+        + vec2<f32>(-1.0f, 1.0f);
+    (*dom).x0 = uniforms_float.camera_position;
+    (*dom).x1 = uniforms_float.camera_position
+        + normalize(uniforms_float.inv_view_matrix * vec3<f32>(screen_space, 1.0f));
+    return true;
 }
 
 // Current domain from the primary hit stored with the pixel's initial or temporal reservoir
@@ -711,7 +759,7 @@ fn storedDomain(source: texture_2d_array<u32>, p: vec2<i32>, dom: ptr<function, 
         return false;
     }
     let hit: vec2<u32> = textureLoad(source, p, 4, 0).zw;
-    return hitDomain(p, hit.x, hit.y, dom);
+    return hitDomain(p, storedInstance(hit.x), hit.y, dom);
 }
 
 // The instance index marks background pixels in stored reservoirs
@@ -723,17 +771,24 @@ fn hitDomain(p: vec2<i32>, instance_index: u32, triangle_index: u32, dom: ptr<fu
     let x1: vec3<f32> = textureLoad(texture_absolute_position, p, 0).xyz;
     let uv: vec2<f32> = textureLoad(texture_uv, p, 0).xy;
     let distance_x1: f32 = distance(x1, uniforms_float.camera_position);
-    *dom = Domain(uniforms_float.camera_position, x1, Hit(vec2<f32>(uv.y, 1.0f - uv.x - uv.y), instance_index, triangle_index, 0u, distance_x1));
+    (*dom).x0 = uniforms_float.camera_position;
+    (*dom).x1 = x1;
+    (*dom).hit = Hit(vec2<f32>(uv.y, 1.0f - uv.x - uv.y), instance_index, triangle_index, 0u, distance_x1);
     return true;
 }
 
 // Camera and primary hit a pixel had in the previous frame
 fn previousDomain(q: vec2<i32>) -> Domain {
     let l4: vec4<u32> = textureLoad(reservoir_prev, q, 4, 0);
-    var hit: Hit = Hit(bitcast<vec2<f32>>(textureLoad(reservoir_prev, q, 5, 0).xy), l4.z, l4.w, 0u, 0.0f);
+    var hit: Hit = Hit(bitcast<vec2<f32>>(textureLoad(reservoir_prev, q, 5, 0).xy), storedInstance(l4.z), l4.w, 0u,
+        0.0f);
     let x1: vec3<f32> = hitPosition(hit);
     hit.distance = distance(x1, uniforms_float.prev_camera_position);
-    return Domain(uniforms_float.prev_camera_position, x1, hit);
+    var dom: Domain;
+    dom.x0 = uniforms_float.prev_camera_position;
+    dom.x1 = x1;
+    dom.hit = hit;
+    return dom;
 }
 
 @compute
