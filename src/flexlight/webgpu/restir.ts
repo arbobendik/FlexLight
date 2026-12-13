@@ -10,7 +10,7 @@ const LAYERS: Record<number, [number, number]> = { 6: [0, 6], 7: [6, 5], 8: [6, 
 // Entry points and the group 0 bindings each of them uses. The temporal and spatial round of the shift queue each count,
 // queue and then run the shifts over the compacted queue.
 const PASSES: Array<[string, Array<number>]> = [
-  ["restir_initial", [1, 2, 3, 16]],
+  ["restir_initial", [0, 1, 2, 3, 16]],
   ["restir_temporal_count", [2, 3, 6, 15, 18]],
   ["restir_temporal_prepass", [2, 3, 6, 15, 17, 18]],
   ["restir_temporal_shift", [2, 3, 6, 15, 17, 19]],
