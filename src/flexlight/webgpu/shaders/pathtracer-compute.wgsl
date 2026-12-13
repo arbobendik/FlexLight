@@ -103,6 +103,10 @@ override ROUGH_GLASS: bool = false;
 override ABSORPTION: bool = false;
 // Whether the scene has a transmissive material of IOR 1: without, every occluder blocks shadow rays
 override STRAIGHT_THROUGH: bool = false;
+// Whether glass disperses light, whose wavelengths' light is kept apart then
+override DISPERSION: bool = true;
+// Whether ReSTIR reuses the initial samples: without, restir_initial writes the image itself
+override RESTIR_USED: bool = true;
 
 struct Hit {
     uv: vec2<f32>,
@@ -262,9 +266,7 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
             // Child 0 is a point light
             let light_dist: f32 = raySphere(bv0.xyz, bv0.w, ray, hit.distance);
             if (light_dist != POW32) {
-                hit.distance = light_dist;
-                hit.is_point_light = 1u;
-                hit.instance_index = u32(bv1.y);
+                hit = Hit(vec2<f32>(0.0f, 0.0f), u32(bv1.y), UINT_MAX, 1u, light_dist);
             }
         } else if (child0 != UINT_MAX_M1) {
             // Child 0 is an instance
@@ -275,9 +277,7 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
             // Child 1 is a point light
             let light_dist: f32 = raySphere(vec3<f32>(bv1.zw, bv2.x), bv2.y, ray, hit.distance);
             if (light_dist != POW32) {
-                hit.distance = light_dist;
-                hit.is_point_light = 1u;
-                hit.instance_index = u32(bv2.w);
+                hit = Hit(vec2<f32>(0.0f, 0.0f), u32(bv2.w), UINT_MAX, 1u, light_dist);
             }
         } else if (child1 != UINT_MAX && child1 != UINT_MAX_M1) {
             // Child 1 is an instance
@@ -323,11 +323,13 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
 
 // Light let through along a shadow ray of length l: occluders of IOR 1 pass it straight through, layer by layer from the
 // nearest, by FlexKernels' occluderTransmittance, as flex-cuda-pt's light sampling; any other occluder blocks it. Each
-// layer lies beyond BIAS from the last, so the layers end with the length left
-fn shadowTransmittance(ray: Ray, l: f32) -> vec3<f32> {
+// layer lies beyond BIAS from the last, so the layers end with the length left. Closed glass absorbs the way through it,
+// first the one the ray starts in, by its extinction
+fn shadowTransmittance(ray: Ray, l: f32, extinction: vec3<f32>) -> vec3<f32> {
     if (!shadowTraverseInstanceBVH(ray, l, true)) {
-        return vec3<f32>(1.0f);
+        return select(vec3<f32>(1.0f), exp(- extinction * l), ABSORPTION);
     }
+    var medium: vec3<f32> = extinction;
     var transmitted: vec3<f32> = vec3<f32>(f32(STRAIGHT_THROUGH));
     var start: vec3<f32> = ray.origin;
     var left: f32 = l;
@@ -335,9 +337,16 @@ fn shadowTransmittance(ray: Ray, l: f32) -> vec3<f32> {
         let hit: Hit = traverseInstanceBVH(Ray(start, ray.unit_direction), false, left,
             Hit(vec2<f32>(0.0f, 0.0f), UINT_MAX, UINT_MAX, 0u, 0.0f));
         if (hit.instance_index == UINT_MAX) {
-            return transmitted;
+            return transmitted * select(vec3<f32>(1.0f), exp(- medium * left), ABSORPTION);
         }
         let surface: Surface = surfaceAt(hit, start, 0u);
+        if (ABSORPTION) {
+            // Closed glass lies behind its layer where the ray enters it, before it where the ray leaves; an open pane is thin
+            let own: vec3<f32> = - log(max(surface.material.absorption, vec3<f32>(BIAS)));
+            let enters: bool = dot(ray.unit_direction, surface.geometry_n) < 0.0f;
+            transmitted *= exp(- select(medium, own, surface.encloses && !enters) * hit.distance);
+            medium = select(medium, select(vec3<f32>(0.0f), own, enters), surface.encloses);
+        }
         transmitted *= occluderTransmittance(ray.unit_direction, surface.smooth_n, surface.material, 1.0f);
         start += ray.unit_direction * hit.distance;
         left -= hit.distance;
@@ -385,7 +394,9 @@ struct Surface {
     geometry_offset: f32,
     material: Material,
     skip: bool,
-    random_state: u32
+    random_state: u32,
+    // Whether it is of closed coloured glass, which absorbs what crosses it
+    encloses: bool
 }
 
 // Blender's default tangent at the point p of the instance's prototype: radial about z through the middle of the
@@ -460,6 +471,8 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
     let barycentric: vec2<f32> = fract(mat3x2<f32>(t4.zw, t5.xy, t5.zw) * geometry_uvw);
     // Sample material
     var material: Material = instance_material[hit.instance_index];
+    // Closed glass encloses what absorbs, the tangent's y telling a closed mesh until the tangent is written
+    let encloses: bool = ABSORPTION && material.tangent.y > 0.0f && material.transmission > 0.0f;
     material.translucent = select(vec3<f32>(0.0f), material.translucent, TRANSLUCENT);
     material.sheen = select(vec3<f32>(0.0f), material.sheen, SHEEN);
     material.anisotropy = select(0.0f, material.anisotropy, ANISOTROPY);
@@ -517,7 +530,7 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
     let passes: bool = passesLight(select(0.0f, material.transmission, material.roughness > 0.0f),
         material.translucent);
     // Rays leave on the face's side: against the smooth normal where it, by the mesh or a normal map, points to the face's back
-    return Surface(smooth_n, geometry_n, max(select(geometry_offset, 0.0f, passes), roundingLift(origin, hit.distance)) * sign(dot(smooth_n, geometry_n)), material, skip_hit, random_state);
+    return Surface(smooth_n, geometry_n, max(select(geometry_offset, 0.0f, passes), roundingLift(origin, hit.distance)) * sign(dot(smooth_n, geometry_n)), material, skip_hit, random_state, encloses);
 }
 
 fn env_map_sample(dir: vec3<f32>) -> vec3<f32> {
@@ -607,6 +620,40 @@ fn compute(
     }
 }
 
+// FlexKernels' light of a primary miss: the environment along the view ray, or the ambient colour
+fn missed(p: vec2<i32>, dom: Domain, scale: f32) -> vec3<f32> {
+    if (uniforms_uint.environment_map_size.x > 1u && uniforms_uint.environment_map_size.y > 1u) {
+        return scale * env_map_sample(normalize(dom.x1 - dom.x0));
+    }
+    // If no environment map is present, use ambient color
+    return scale * uniforms_float.ambient;
+}
+
+// FlexKernels' colour of a pass (w 1 initial, 0 ReSTIR's spatial, which adds the primary emission), the temporal layer
+// too; under ReSTIR the initial pass writes only primary misses (their sky), the spatial pass only hits, with the light
+// the initial pass kept for them
+fn addColor(p: vec2<i32>, color: vec4<f32>) {
+    var dom: Domain;
+    _ = currentDomain(p, &dom);
+    if (RESTIR_USED && (color.w == 1.0f) != (dom.hit.instance_index == UINT_MAX)) {
+        kept_light = color.xyz;
+        return;
+    }
+    let buffer_index: u32 = u32(p.x) + uniforms_uint.render_size.x * u32(p.y);
+    let primary: Surface = surfaceAt(dom.hit, dom.x1, stream(stream(hash(uniforms_uint.frame), buffer_index), 193u));
+    var final_color: vec3<f32> = color.xyz + kept_light + select(primary.material.emissive * max(sign(dot(normalize(dom.x0 - dom.x1),
+        primary.smooth_n)), 0.0f), vec3<f32>(0.0f), primary.skip || color.w == 1.0f);
+    // A colour that is infinite or no number would stay in the pixel's average for good: black in its place, for this frame
+    // alone. Asked by its size, as compilers take neither to occur and drop a question for them, even one on the bits
+    final_color = select(vec3<f32>(0.0f), final_color, all(abs(final_color) < vec3<f32>(1e37f)));
+    textureStore(compute_out, p, 0, vec4<f32>(final_color, 1.0f));
+    // Write to additional textures for temporal pass
+    if (uniforms_uint.is_temporal == 1u) {
+        let miss: bool = dom.hit.instance_index == UINT_MAX;
+        textureStore(compute_out, p, 1, select(vec4<f32>(dom.x1, f32(dom.hit.instance_index)), vec4<f32>(0.0f), miss));
+    }
+}
+
 // ReSTIR PT Enhanced (Lin, Kettunen and Wyman 2026)
 
 // Layers 0 - 5 previous frame reservoirs, 6 - 10 temporal reservoirs, 11 - 15 initial reservoirs or paired shifts, 16 duplication map
@@ -627,6 +674,10 @@ fn compute(
 // Layers 17 - 18 shifts of temporal reuse
 @group(0) @binding(17) var temporal_shifts_out: texture_storage_2d_array<rgba32uint, write>;
 @group(0) @binding(20) var temporal_shifts: texture_2d_array<u32>;
+// Layer 19, with dispersion alone: the light of a hit's initial samples that no reservoir holds, which may be negative
+@group(0) @binding(22) var kept_light_out: texture_storage_2d_array<rgba32uint, write>;
+@group(0) @binding(23) var kept_light_in: texture_2d_array<u32>;
+var<private> kept_light: vec3<f32>;
 
 // Stream compaction of the temporal and paired spatial shifts (Sec. 6.2.2), sorted into bins of equal reconnection type and replay depth
 const SHIFT_BINS: u32 = 40u;
@@ -645,15 +696,53 @@ fn loadReservoir(source: texture_2d_array<u32>, p: vec2<i32>) -> Reservoir {
     let l3: vec4<u32> = textureLoad(source, p, 3, 0);
     let l4: vec4<u32> = textureLoad(source, p, 4, 0);
     return Reservoir(l0.x, l0.y, bitcast<f32>(l0.z), bitcast<f32>(l0.w), bitcast<vec3<f32>>(l1.xyz), bitcast<f32>(l1.w),
-        textureLoad(source, p, 2, 0), bitcast<vec3<f32>>(l3.xyz), vec3<f32>(bitcast<f32>(l3.w), bitcast<vec2<f32>>(l4.xy)));
+        textureLoad(source, p, 2, 0), bitcast<vec3<f32>>(l3.xyz),
+        vec3<f32>(bitcast<f32>(l3.w), bitcast<vec2<f32>>(l4.xy)),
+        select((l4.z >> 27u) << 24u, 0u, l4.z == UINT_MAX));
 }
 
-fn storeReservoir(destination: texture_storage_2d_array<rgba32uint, write>, p: vec2<i32>, r: Reservoir, x1: Hit) {
-    textureStore(destination, p, 0, vec4<u32>(r.seed, r.path, bitcast<u32>(r.w), bitcast<u32>(r.c)));
-    textureStore(destination, p, 1, vec4<u32>(bitcast<vec3<u32>>(r.f), bitcast<u32>(r.jac)));
-    textureStore(destination, p, 2, r.rc);
-    textureStore(destination, p, 3, vec4<u32>(bitcast<vec3<u32>>(r.dir), bitcast<u32>(r.radiance.x)));
-    textureStore(destination, p, 4, vec4<u32>(bitcast<vec2<u32>>(r.radiance.yz), x1.instance_index, x1.triangle_index));
+fn reservoirLayers(r: Reservoir, x1: Hit) -> array<vec4<u32>, 5> {
+    return array<vec4<u32>, 5>(
+        vec4<u32>(r.seed, r.path, bitcast<u32>(r.w), bitcast<u32>(r.c)),
+        vec4<u32>(bitcast<vec3<u32>>(r.f), bitcast<u32>(r.jac)),
+        r.rc,
+        vec4<u32>(bitcast<vec3<u32>>(r.dir), bitcast<u32>(r.radiance.x)),
+        vec4<u32>(bitcast<vec2<u32>>(r.radiance.yz),
+            select(x1.instance_index | (extractBits(r.bounces, 24u, 5u) << 27u), UINT_MAX, x1.instance_index == UINT_MAX),
+            x1.triangle_index));
+}
+
+// FlexKernels' stores, one per texture, as Firefox lets none be written that is a function's argument
+fn storeReservoirInitial(p: vec2<i32>, r: Reservoir, x1: Hit) {
+    let layers: array<vec4<u32>, 5> = reservoirLayers(r, x1);
+    textureStore(reservoir_initial_out, p, 0, layers[0]);
+    textureStore(reservoir_initial_out, p, 1, layers[1]);
+    textureStore(reservoir_initial_out, p, 2, layers[2]);
+    textureStore(reservoir_initial_out, p, 3, layers[3]);
+    textureStore(reservoir_initial_out, p, 4, layers[4]);
+}
+
+fn storeReservoirTemporal(p: vec2<i32>, r: Reservoir, x1: Hit) {
+    let layers: array<vec4<u32>, 5> = reservoirLayers(r, x1);
+    textureStore(reservoir_temp_out, p, 0, layers[0]);
+    textureStore(reservoir_temp_out, p, 1, layers[1]);
+    textureStore(reservoir_temp_out, p, 2, layers[2]);
+    textureStore(reservoir_temp_out, p, 3, layers[3]);
+    textureStore(reservoir_temp_out, p, 4, layers[4]);
+}
+
+fn storeReservoirPrevious(p: vec2<i32>, r: Reservoir, x1: Hit) {
+    let layers: array<vec4<u32>, 5> = reservoirLayers(r, x1);
+    textureStore(reservoir_prev_out, p, 0, layers[0]);
+    textureStore(reservoir_prev_out, p, 1, layers[1]);
+    textureStore(reservoir_prev_out, p, 2, layers[2]);
+    textureStore(reservoir_prev_out, p, 3, layers[3]);
+    textureStore(reservoir_prev_out, p, 4, layers[4]);
+}
+
+// Layer 4's z: instance, bits 27-31 the transparent bounces
+fn storedInstance(z: u32) -> u32 {
+    return select(z & 0x7FFFFFFu, z, z == UINT_MAX);
 }
 
 fn hitPosition(hit: Hit) -> vec3<f32> {
@@ -672,7 +761,16 @@ fn currentDomain(p: vec2<i32>, dom: ptr<function, Domain>) -> bool {
         return false;
     }
     let buffer_index: u32 = u32(p.x) + uniforms_uint.render_size.x * u32(p.y);
-    return hitDomain(p, texture_offset[buffer_index * 2u] - 1u, texture_offset[buffer_index * 2u + 1u] - 1u, dom);
+    if (hitDomain(p, texture_offset[buffer_index * 2u] - 1u, texture_offset[buffer_index * 2u + 1u] - 1u, dom)) {
+        return true;
+    }
+    // A raster miss, its instance UINT_MAX: the view ray from the camera, whose light FlexKernels takes from missed
+    let screen_space: vec2<f32> = vec2<f32>(p) / vec2<f32>(uniforms_uint.render_size.xy) * vec2<f32>(2.0f, -2.0f)
+        + vec2<f32>(-1.0f, 1.0f);
+    (*dom).x0 = uniforms_float.camera_position;
+    (*dom).x1 = uniforms_float.camera_position
+        + normalize(uniforms_float.inv_view_matrix * vec3<f32>(screen_space, 1.0f));
+    return true;
 }
 
 // Current domain from the primary hit stored with the pixel's initial or temporal reservoir
@@ -681,7 +779,7 @@ fn storedDomain(source: texture_2d_array<u32>, p: vec2<i32>, dom: ptr<function, 
         return false;
     }
     let hit: vec2<u32> = textureLoad(source, p, 4, 0).zw;
-    return hitDomain(p, hit.x, hit.y, dom);
+    return hitDomain(p, storedInstance(hit.x), hit.y, dom);
 }
 
 // The instance index marks background pixels in stored reservoirs
@@ -693,23 +791,33 @@ fn hitDomain(p: vec2<i32>, instance_index: u32, triangle_index: u32, dom: ptr<fu
     let x1: vec3<f32> = textureLoad(texture_absolute_position, p, 0).xyz;
     let uv: vec2<f32> = textureLoad(texture_uv, p, 0).xy;
     let distance_x1: f32 = distance(x1, uniforms_float.camera_position);
-    *dom = Domain(uniforms_float.camera_position, x1, Hit(vec2<f32>(uv.y, 1.0f - uv.x - uv.y), instance_index, triangle_index, 0u, distance_x1));
+    (*dom).x0 = uniforms_float.camera_position;
+    (*dom).x1 = x1;
+    (*dom).hit = Hit(vec2<f32>(uv.y, 1.0f - uv.x - uv.y), instance_index, triangle_index, 0u, distance_x1);
     return true;
 }
 
 // Camera and primary hit a pixel had in the previous frame
 fn previousDomain(q: vec2<i32>) -> Domain {
     let l4: vec4<u32> = textureLoad(reservoir_prev, q, 4, 0);
-    var hit: Hit = Hit(bitcast<vec2<f32>>(textureLoad(reservoir_prev, q, 5, 0).xy), l4.z, l4.w, 0u, 0.0f);
+    var hit: Hit = Hit(bitcast<vec2<f32>>(textureLoad(reservoir_prev, q, 5, 0).xy), storedInstance(l4.z), l4.w, 0u,
+        0.0f);
     let x1: vec3<f32> = hitPosition(hit);
     hit.distance = distance(x1, uniforms_float.prev_camera_position);
-    return Domain(uniforms_float.prev_camera_position, x1, hit);
+    var dom: Domain;
+    dom.x0 = uniforms_float.prev_camera_position;
+    dom.x1 = x1;
+    dom.hit = hit;
+    return dom;
 }
 
 @compute
 @workgroup_size(8, 8)
 fn restir_initial(@builtin(global_invocation_id) global_invocation_id: vec3<u32>) {
     restir_initial_hook(global_invocation_id);
+    if (DISPERSION) {
+        textureStore(kept_light_out, global_invocation_id.xy, 0, vec4<u32>(bitcast<vec3<u32>>(kept_light), 0u));
+    }
 }
 
 // Temporal reuse with the shifts of the temporal round
@@ -761,6 +869,9 @@ fn restir_shift(@builtin(workgroup_id) workgroup_id: vec3<u32>, @builtin(local_i
 @compute
 @workgroup_size(8, 8)
 fn restir_spatial(@builtin(global_invocation_id) global_invocation_id: vec3<u32>) {
+    if (DISPERSION) {
+        kept_light = bitcast<vec3<f32>>(textureLoad(kept_light_in, global_invocation_id.xy, 0, 0).xyz);
+    }
     restir_spatial_hook(global_invocation_id);
 }
 
