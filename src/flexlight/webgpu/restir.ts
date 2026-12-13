@@ -5,12 +5,12 @@ const PAIRING_SIZES = [254, 230, 210];
 // Gaussian standard deviation with the mean distance of a 30 pixel uniform disk (Sec. 7)
 const PAIRING_SIGMA = 16;
 // Layers 0 - 5 previous frame reservoirs, 6 - 10 temporal reservoirs, 11 - 15 initial reservoirs or paired shifts, 16 duplication map,
-// 17 - 18 shifts of temporal reuse
+// 17 - 18 shifts of temporal reuse, 19 the light the initial pass keeps for the spatial one, with dispersion alone, else 17 bound unused
 const LAYERS: Record<number, [number, number]> = { 6: [0, 6], 7: [6, 5], 8: [6, 5], 9: [0, 6], 10: [11, 3], 11: [11, 3], 12: [16, 1], 13: [16, 1], 15: [11, 5], 16: [11, 5], 17: [17, 2], 20: [17, 2] };
 // Entry points and the group 0 bindings each of them uses. The temporal and spatial round of the shift queue each count,
 // queue and then run the shifts over the compacted queue.
 const PASSES: Array<[string, Array<number>]> = [
-  ["restir_initial", [1, 2, 3, 16]],
+  ["restir_initial", [0, 1, 2, 3, 16, 22]],
   ["restir_temporal_count", [2, 3, 6, 15, 18]],
   ["restir_temporal_prepass", [2, 3, 6, 15, 17, 18]],
   ["restir_temporal_shift", [2, 3, 6, 15, 17, 19]],
@@ -18,7 +18,7 @@ const PASSES: Array<[string, Array<number>]> = [
   ["restir_count", [2, 3, 7, 14, 18]],
   ["restir_prepass", [2, 3, 7, 11, 14, 18]],
   ["restir_shift", [2, 3, 7, 11, 14, 19]],
-  ["restir_spatial", [0, 1, 2, 3, 7, 9, 10, 14]],
+  ["restir_spatial", [0, 1, 2, 3, 7, 9, 10, 14, 23]],
   ["restir_duplicates", [6, 13]]
 ];
 // Bytes of the indirect dispatch size, shift counts and write cursors of the 40 bins ahead of the queued shifts
@@ -65,16 +65,18 @@ export class ReSTIR {
   private device: GPUDevice;
   private passes: Array<{ pipeline: GPUComputePipeline, layout: GPUBindGroupLayout, bindings: Array<number> }>;
   private pairing: GPUTexture;
+  private keepsLight: boolean;
 
   constructor(device: GPUDevice, shader: string, sharedLayouts: Array<GPUBindGroupLayout>, constants: Record<string, number>) {
     this.device = device;
+    this.keepsLight = constants["DISPERSION"] !== 0;
     const texture = (sampleType: GPUTextureSampleType, viewDimension: GPUTextureViewDimension = "2d-array") => ({ texture: { sampleType, viewDimension } });
     const storage = (format: GPUTextureFormat) => ({ storageTexture: { access: "write-only" as const, format, viewDimension: "2d-array" as const } });
     const entries: Record<number, Omit<GPUBindGroupLayoutEntry, "binding" | "visibility">> = {
       0: storage("rgba32float"), 1: { buffer: { type: "read-only-storage" } }, 2: texture("unfilterable-float", "2d"), 3: texture("unfilterable-float", "2d"),
       6: texture("uint"), 7: texture("uint"), 8: storage("rgba32uint"), 9: storage("rgba32uint"), 10: texture("uint"),
       11: storage("rgba32uint"), 12: texture("uint"), 13: storage("rgba32uint"), 14: texture("sint"), 15: texture("uint"), 16: storage("rgba32uint"),
-      17: storage("rgba32uint"), 18: { buffer: { type: "storage" } }, 19: { buffer: { type: "read-only-storage" } }, 20: texture("uint")
+      17: storage("rgba32uint"), 18: { buffer: { type: "storage" } }, 19: { buffer: { type: "read-only-storage" } }, 20: texture("uint"), 22: storage("rgba32uint"), 23: texture("uint")
     };
     const module = device.createShaderModule({ code: shader });
     this.passes = PASSES.map(([entryPoint, bindings]) => {
@@ -94,7 +96,7 @@ export class ReSTIR {
   // Per pixel reservoirs and the queue holding up to three shifts per pixel
   createResources(width: number, height: number): ReSTIRResources {
     return {
-      reservoirs: this.device.createTexture({ size: [width, height, 19], format: "rgba32uint", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT }),
+      reservoirs: this.device.createTexture({ size: [width, height, this.keepsLight ? 20 : 19], format: "rgba32uint", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT }),
       shiftQueue: this.device.createBuffer({ size: QUEUE_HEADER + width * height * 12, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST })
     };
   }
@@ -104,7 +106,7 @@ export class ReSTIR {
   encode(commandEncoder: GPUCommandEncoder, target: GPUTextureView, offsetBuffer: GPUBuffer, absolutePosition: GPUTexture, uv: GPUTexture, { reservoirs, shiftQueue }: ReSTIRResources, sharedGroups: Array<GPUBindGroup>, width: number, height: number, sceneChanged: boolean) {
     if (sceneChanged) commandEncoder.beginRenderPass({ colorAttachments: [{ view: reservoirs.createView({ dimension: "2d", arrayLayerCount: 1 }), loadOp: "clear", storeOp: "store" }] }).end();
     const resources: Record<number, GPUBindingResource> = { 0: target, 1: { buffer: offsetBuffer }, 2: absolutePosition.createView(), 3: uv.createView(), 14: this.pairing.createView(), 18: { buffer: shiftQueue }, 19: { buffer: shiftQueue } };
-    for (const [binding, [baseArrayLayer, arrayLayerCount]] of Object.entries(LAYERS)) resources[Number(binding)] = reservoirs.createView({ dimension: "2d-array", baseArrayLayer, arrayLayerCount });
+    for (const [binding, [baseArrayLayer, arrayLayerCount]] of Object.entries<[number, number]>({ ...LAYERS, 22: [this.keepsLight ? 19 : 17, 1], 23: [this.keepsLight ? 19 : 17, 1] })) resources[Number(binding)] = reservoirs.createView({ dimension: "2d-array", baseArrayLayer, arrayLayerCount });
     for (const { pipeline, layout, bindings } of this.passes) {
       const group = this.device.createBindGroup({ layout, entries: bindings.map(binding => ({ binding, resource: resources[binding]! })) });
       if (pipeline.label.endsWith("count")) commandEncoder.clearBuffer(shiftQueue, 0, QUEUE_HEADER);
