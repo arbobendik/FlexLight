@@ -11,11 +11,13 @@ import FlexKernelsShader from './shaders/flexkernels/pathtracer.glsl';
 // @ts-ignore
 import CommonShader from "./shaders/common.glsl";
 // @ts-ignore
+import MaterialShader from "./shaders/material.glsl";
+// @ts-ignore
 import PathtracerShader from "./shaders/pathtracer-fragment.glsl";
 
 export class PathTracerWGL2 extends RendererWGL2 {
   readonly type: RendererType = "pathtracer";
-  protected readonly shadingShader: string = CommonShader + FlexKernelsShader + PathtracerShader;
+  protected readonly shadingShader: string = CommonShader + FlexKernelsShader + MaterialShader + PathtracerShader;
   protected readonly accumulate: boolean = true;
 
   // Create new PathTracer from canvas
