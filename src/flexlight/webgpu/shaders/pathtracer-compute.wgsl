@@ -107,14 +107,6 @@ struct Intersect{
     distance: f32
 };
 
-struct Hit {
-    uv: vec2<f32>,
-    instance_index: u32,
-    triangle_index: u32,
-    is_point_light: u32,
-    distance: f32,
-};
-
 
 fn moellerTrumbore(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, l: f32) -> Intersect {
     let edge1: vec3<f32> = b - a;
@@ -411,15 +403,6 @@ fn calculatePointLightContrib(point_light_index: u32) -> vec3<f32> {
     return pointLightRadiance(point_light.color, point_light.intensity, point_light.variance);
 }
 
-struct Surface {
-    smooth_n: vec3<f32>,
-    geometry_n: vec3<f32>,
-    geometry_offset: f32,
-    material: Material,
-    skip: bool,
-    random_state: u32
-}
-
 // Blender's default tangent at the point p of the instance's prototype: radial about z through the middle of the
 // prototype's bounds, of its generated point, its corners those of its BVH's root, two triangles or two boxes
 fn radialTangent(instance_index: u32, p: vec3<f32>) -> vec3<f32> {
@@ -496,7 +479,7 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
     material.anisotropy = select(0.0f, material.anisotropy, ANISOTROPY);
     // Anisotropic materials' tangent, Blender's default in its object, transformed into the world as a normal, or the UV
     // map's, the triangle's made normal to the smooth normal
-    if (material.anisotropy != 0.0f && material.tangent_source != 0.0f) {
+    if (material.anisotropy != 0.0f && material.tangent.x != 0.0f) {
         material.tangent = normalMapTBN(t[0], t[1], t[2], t4.zw, t5.xy, t5.zw, smooth_n)[0];
     } else if (material.anisotropy != 0.0f) {
         material.tangent = transpose(instance_transform[hit.instance_index * 2u + 1u].rotation) * radialTangent(
@@ -547,7 +530,8 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
     // Rays leave a translucent or rough transmitting surface from the hit, not lifted by the geometry offset
     let passes: bool = passesLight(select(0.0f, material.transmission, material.roughness > 0.0f),
         material.translucent);
-    return Surface(smooth_n, geometry_n, select(geometry_offset, 0.0f, passes), material, skip_hit, random_state);
+    return Surface(smooth_n, geometry_n, select(geometry_offset, 0.0f, passes), material, skip_hit, random_state, 1.0f,
+        false, Medium(), UINT_MAX, vec3<f32>(0.0f), 0u, 0u, false);
 }
 
 fn env_map_sample(dir: vec3<f32>) -> vec3<f32> {
@@ -725,6 +709,20 @@ fn previousDomain(q: vec2<i32>) -> Domain {
     return dom;
 }
 
+// A world point's pixel through the current camera or the previous frame's, its y down from the top
+fn pixelOf(position: vec3<f32>, previous: bool) -> vec2<f32> {
+    var view: mat3x3<f32> = uniforms_float.view_matrix;
+    var camera: vec3<f32> = uniforms_float.camera_position;
+    if (previous) {
+        view = uniforms_float.prev_view_matrix;
+        camera = uniforms_float.prev_camera_position;
+    }
+    let clip: vec3<f32> = view * (position - camera);
+    let half: vec2<f32> = vec2<f32>(0.5f);
+    let screen: vec2<f32> = clip.xy / vec2<f32>(clip.z) * half + half;
+    return vec2<f32>(screen.x, 1.0f - screen.y) * vec2<f32>(uniforms_uint.render_size);
+}
+
 @compute
 @workgroup_size(8, 8)
 fn restir_initial(@builtin(global_invocation_id) global_invocation_id: vec3<u32>) {
@@ -794,10 +792,23 @@ fn restir_duplicates(
     restir_duplicates_hook(global_invocation_id, local_invocation_id, local_invocation_index);
 }
 
-// Mean emission r + g + b over each triangle of an instance with an emissive texture at stratified points, as
-// flex-cuda-pt's __raygen__lights, one instance per row of workgroups
+// Mean emission r + g + b over each triangle of an instance with an emissive texture, by FlexKernels' meanEmission,
+// one instance per row of workgroups
 @group(0) @binding(21) var<storage, read_write> triangle_emission: array<f32>;
-const LIGHT_SAMPLES: u32 = 256u;
+// The emissive texture and the triangle meanEmission samples, which lightEmission reads
+var<private> emitting_texture: u32;
+var<private> emitting_triangle: u32;
+
+// FlexKernels' emission at a light's barycentric point uv, of its emissive texture alone, which has no back
+fn lightEmission(light: u32, uv: vec2<f32>, back: bool) -> vec3<f32> {
+    if (back) {
+        return vec3<f32>(0.0f);
+    }
+    let t4 = access_triangle(emitting_triangle + 4u);
+    let t5 = access_triangle(emitting_triangle + 5u);
+    let geometry_uvw: vec3<f32> = vec3<f32>(1.0f - uv.x - uv.y, uv);
+    return textureSample(emitting_texture, fract(mat3x2<f32>(t4.zw, t5.xy, t5.zw) * geometry_uvw)).xyz * INV_255;
+}
 
 @compute
 @workgroup_size(64)
@@ -808,23 +819,10 @@ fn triangle_emissions(
     let location: u32 = global_invocation_id.y * INSTANCE_UINT_SIZE;
     let first: u32 = instance_uint[location + 8u];
     let end: u32 = select(arrayLength(&triangle_emission), instance_uint[location + INSTANCE_UINT_SIZE + 8u], global_invocation_id.y + 1u < num_workgroups.y);
-    let emissive_texture_id: u32 = instance_uint[location + 5u];
-    if (emissive_texture_id == UINT_MAX || first + global_invocation_id.x >= end) {
+    emitting_texture = instance_uint[location + 5u];
+    if (emitting_texture == UINT_MAX || first + global_invocation_id.x >= end) {
         return;
     }
-    let triangle_offset: u32 = instance_uint[location] + global_invocation_id.x * TRIANGLE_SIZE;
-    let t4 = access_triangle(triangle_offset + 4u);
-    let t5 = access_triangle(triangle_offset + 5u);
-    var random_state: u32 = hash(first + global_invocation_id.x);
-    var mean: f32 = 0.0f;
-    for (var i: u32 = 0u; i < LIGHT_SAMPLES; i++) {
-        let random_side: Random = pcg(random_state);
-        let random_along: Random = pcg(random_side.state);
-        random_state = random_along.state;
-        let side: f32 = sqrt((f32(i) + random_side.value) / f32(LIGHT_SAMPLES));
-        let geometry_uvw: vec3<f32> = vec3<f32>(1.0f - side, side * (1.0f - random_along.value), side * random_along.value);
-        let emission: vec3<f32> = textureSample(emissive_texture_id, fract(mat3x2<f32>(t4.zw, t5.xy, t5.zw) * geometry_uvw)).xyz * INV_255;
-        mean += (emission.x + emission.y + emission.z) / f32(LIGHT_SAMPLES);
-    }
-    triangle_emission[first + global_invocation_id.x] = mean;
+    emitting_triangle = instance_uint[location] + global_invocation_id.x * TRIANGLE_SIZE;
+    triangle_emission[first + global_invocation_id.x] = meanEmission_hook(first + global_invocation_id.x, 0.0f);
 }
