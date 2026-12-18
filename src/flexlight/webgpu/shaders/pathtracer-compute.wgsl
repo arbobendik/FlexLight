@@ -395,7 +395,17 @@ fn lightSlot(hit: Hit) -> u32 {
     if (hit.is_point_light == 1u) {
         return access_light_tree(0u).z + hit.instance_index;
     }
-    return instance_uint[hit.instance_index * INSTANCE_UINT_SIZE + 8u] + hit.triangle_index - instance_uint[hit.instance_index * INSTANCE_UINT_SIZE] / TRIANGLE_SIZE;
+    return instance_uint[hit.instance_index * INSTANCE_UINT_SIZE + 8u] + hit.triangle_index - triangleOffset(hit.instance_index);
+}
+
+// First triangle of an instance among the triangles of all prototypes
+fn triangleOffset(instance_index: u32) -> u32 {
+    return instance_uint[instance_index * INSTANCE_UINT_SIZE] / TRIANGLE_SIZE;
+}
+
+// Light of the index FlexKernels' light BVH names, the point lights first
+fn light(index: u32) -> Light {
+    return lights[index];
 }
 
 fn calculatePointLightContrib(point_light_index: u32) -> vec3<f32> {
@@ -545,6 +555,15 @@ fn env_map_sample(dir: vec3<f32>) -> vec3<f32> {
     var tex_coord: vec2<f32> = vec2(s , ((asin(dir.y) * -2.0 / PI ) + 1.0) * 0.5);
     // return vec3<f32>(0.5f, 0.5f, 0.5f);
     return textureSampleLevel(environment_map, environment_map_sampler, tex_coord, 0.0f).xyz * 255.0f;
+}
+
+// Cell of the environment map's luminance CDF and the CDF's size, which FlexKernels samples the environment by
+fn environmentCdf(cell: vec2<u32>) -> vec4<f32> {
+    return textureLoad(environment_cdf, cell, 0);
+}
+
+fn environmentCdfSize() -> vec2<u32> {
+    return textureDimensions(environment_cdf);
 }
 
 // The path tracer without ReSTIR: FlexKernels' initial pass, writing the image, its reservoirs unstored
