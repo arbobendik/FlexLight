@@ -217,6 +217,8 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
     vec2 barycentric = fract(mat3x2(t4.zw, t5.xy, t5.zw) * geometry_uvw);
     // Sample material
     Material material = access_instance_material(hit.instance_index);
+    // The tangent as uploaded, whether it is the UV map's, which the rasterizer leaves to FlexKernels' default
+    material.tangent = vec3(0.0);
     // Read material textures
     uint albedo_texture_id = access_instance_uint(hit.instance_index * INSTANCE_UINT_SIZE + 3u);
     if (albedo_texture_id != UINT_MAX) {

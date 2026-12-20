@@ -238,7 +238,7 @@ export abstract class RendererWGL2 extends Renderer {
     this.engineState.sheen = this.scene.sheen;
     this.engineState.velvet = this.scene.velvet;
     this.engineState.anisotropic = this.scene.anisotropic;
-    return createFullscreenProgram(gl, this.shadingShader.replace("#version 300 es", `#version 300 es\nconst bool TRANSLUCENT = ${this.engineState.translucent};\nconst bool SHEEN = ${this.engineState.sheen};\nconst bool VELVET = ${this.engineState.velvet};\nconst bool ANISOTROPY = ${this.engineState.anisotropic};`));
+    return createFullscreenProgram(gl, this.shadingShader.replace("#version 300 es", `#version 300 es\nconst bool TRANSLUCENT = ${this.engineState.translucent};\nconst bool SHEEN = ${this.engineState.sheen};\nconst bool VELVET = ${this.engineState.velvet};\nconst bool ANISOTROPY = ${this.engineState.anisotropic};\nconst bool COAT = true;`));
   }
 
   // Internal render engine Functions
