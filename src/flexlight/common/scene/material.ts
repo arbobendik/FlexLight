@@ -107,9 +107,7 @@ export class InstanceMaterial implements Material {
             material.specularLevel,
 
             // Translucent
-            material.translucent.x, material.translucent.y, material.translucent.z,
-            // Velvet
-            Number(material.velvet),
+            material.translucent.x, material.translucent.y, material.translucent.z, 0,
 
             // Sheen
             material.sheen.x, material.sheen.y, material.sheen.z,
@@ -117,14 +115,14 @@ export class InstanceMaterial implements Material {
             material.sheenRoughness,
 
             // Anisotropy and its rotation
-            material.anisotropy, material.anisotropicRotation, Number(material.tangentSource === "uv"), 0,
-            // Tangent
-            0, 0, 0,
-            // Dispersion
-            material.dispersion,
+            material.anisotropy, material.anisotropicRotation, 0, 0,
+            // Tangent, which the hit writes, until then whether it is the UV map's over Blender's default
+            Number(material.tangentSource === "uv"), 0, 0,
+            // Velvet
+            Number(material.velvet),
 
-            // Coat, its roughness and IOR
-            material.coat, material.coatRoughness, material.coatIor, 0,
+            // Dispersion, coat, its roughness and IOR
+            material.dispersion, material.coat, material.coatRoughness, material.coatIor,
             // Coat tint
             material.coatTint.x, material.coatTint.y, material.coatTint.z, 0,
             // Coat normal
@@ -289,56 +287,56 @@ export class InstanceMaterial implements Material {
     }
 
     set tangentSource(tangentSource: "radial" | "uv") {
-        this.materialArray[30] = Number(tangentSource === "uv");
+        this.materialArray[32] = Number(tangentSource === "uv");
         // Update gpu buffer if it exists
-        this._materialFloatManager.gpuBufferManager?.update(this.materialArray.byteOffset + 30 * this.materialArray.BYTES_PER_ELEMENT, 1);
+        this._materialFloatManager.gpuBufferManager?.update(this.materialArray.byteOffset + 32 * this.materialArray.BYTES_PER_ELEMENT, 1);
     }
 
     get tangentSource(): "radial" | "uv" {
-        return this.materialArray[30] === 1 ? "uv" : "radial";
+        return this.materialArray[32] === 1 ? "uv" : "radial";
     }
 
     set velvet(velvet: boolean) {
-        this.materialArray[23] = Number(velvet);
+        this.materialArray[35] = Number(velvet);
         // Update gpu buffer if it exists
-        this._materialFloatManager.gpuBufferManager?.update(this.materialArray.byteOffset + 23 * this.materialArray.BYTES_PER_ELEMENT, 1);
+        this._materialFloatManager.gpuBufferManager?.update(this.materialArray.byteOffset + 35 * this.materialArray.BYTES_PER_ELEMENT, 1);
     }
 
     get velvet(): boolean {
-        return this.materialArray[23] === 1;
+        return this.materialArray[35] === 1;
     }
 
     set coat(coat: number) {
-        this.materialArray[36] = coat;
-        // Update gpu buffer if it exists
-        this._materialFloatManager.gpuBufferManager?.update(
-            this.materialArray.byteOffset + 36 * this.materialArray.BYTES_PER_ELEMENT, 1);
-    }
-
-    get coat(): number {
-        return this.materialArray[36] ?? 0;
-    }
-
-    set coatRoughness(coatRoughness: number) {
-        this.materialArray[37] = coatRoughness;
+        this.materialArray[37] = coat;
         // Update gpu buffer if it exists
         this._materialFloatManager.gpuBufferManager?.update(
             this.materialArray.byteOffset + 37 * this.materialArray.BYTES_PER_ELEMENT, 1);
     }
 
-    get coatRoughness(): number {
-        return this.materialArray[37] ?? 0.03;
+    get coat(): number {
+        return this.materialArray[37] ?? 0;
     }
 
-    set coatIor(coatIor: number) {
-        this.materialArray[38] = coatIor;
+    set coatRoughness(coatRoughness: number) {
+        this.materialArray[38] = coatRoughness;
         // Update gpu buffer if it exists
         this._materialFloatManager.gpuBufferManager?.update(
             this.materialArray.byteOffset + 38 * this.materialArray.BYTES_PER_ELEMENT, 1);
     }
 
+    get coatRoughness(): number {
+        return this.materialArray[38] ?? 0.03;
+    }
+
+    set coatIor(coatIor: number) {
+        this.materialArray[39] = coatIor;
+        // Update gpu buffer if it exists
+        this._materialFloatManager.gpuBufferManager?.update(
+            this.materialArray.byteOffset + 39 * this.materialArray.BYTES_PER_ELEMENT, 1);
+    }
+
     get coatIor(): number {
-        return this.materialArray[38] ?? 1.5;
+        return this.materialArray[39] ?? 1.5;
     }
 
     set coatTint(coatTint: Vector<3>) {
@@ -368,13 +366,13 @@ export class InstanceMaterial implements Material {
     }
 
     set dispersion(dispersion: number) {
-        this.materialArray[35] = dispersion;
+        this.materialArray[36] = dispersion;
         // Update gpu buffer if it exists
-        this._materialFloatManager.gpuBufferManager?.update(this.materialArray.byteOffset + 35 * this.materialArray.BYTES_PER_ELEMENT, 1);
+        this._materialFloatManager.gpuBufferManager?.update(this.materialArray.byteOffset + 36 * this.materialArray.BYTES_PER_ELEMENT, 1);
     }
 
     get dispersion(): number {
-        return this.materialArray[35] ?? 0;
+        return this.materialArray[36] ?? 0;
     }
 
     // The Abbe number V = 1 / dispersion, infinite for none
