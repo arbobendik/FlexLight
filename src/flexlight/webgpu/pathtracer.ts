@@ -33,8 +33,6 @@ import PathtracerShiftShader from './shaders/pathtracer-shift.wgsl';
 // @ts-ignore
 import FlexKernelsShader from './shaders/flexkernels-restir/pathtracer.wgsl';
 // @ts-ignore
-import MaterialSource from './shaders/material.wgsl';
-// @ts-ignore
 import SceneSource from './shaders/scene.wgsl';
 // @ts-ignore
 import PathtracerComputeSource from './shaders/pathtracer-compute.wgsl';
@@ -43,7 +41,7 @@ import PathtracerSelectiveAverageShader from './shaders/pathtracer-selective-ave
 // @ts-ignore
 import PathtracerCanvasShader from './shaders/canvas.wgsl';
 // WGSL has no includes, the shared kernels, the material and the scene precede the shader of the path tracer and of ReSTIR
-const PATHTRACER_COMPUTE_SHADER = FlexKernelsShader + MaterialSource + SceneSource + PathtracerComputeSource;
+const PATHTRACER_COMPUTE_SHADER = FlexKernelsShader + SceneSource + PathtracerComputeSource;
 
 
 interface PathTracerPipelines {
@@ -120,6 +118,8 @@ interface EngineState {
   translucent: boolean;
   sheen: boolean;
   anisotropic: boolean;
+  coat: boolean;
+  dispersion: boolean;
   straightThrough: boolean;
   renderResolution: number;
   antialiasing: WebGPUAntialiasingType;
@@ -142,7 +142,7 @@ export class PathTracerWGPU extends RendererWGPU {
   // View matrix and camera position of the previous frame for reprojection
   private previousView: Array<number> = new Array(16).fill(0);
   private engineState: EngineState = {
-    temporal: false, restir: false, translucent: false, sheen: false, anisotropic: false, straightThrough: false,
+    temporal: false, restir: false, translucent: false, sheen: false, anisotropic: false, coat: false, dispersion: false, straightThrough: false,
     renderResolution: 0, antialiasing: undefined
   };
 
@@ -389,7 +389,7 @@ export class PathTracerWGPU extends RendererWGPU {
     const rasterPipeline = this.createRenderPipeline(device, UniformsSource + PathtracerRasterShader, "raster pipeline", bindGroupLayouts.rasterRenderGroupLayout, bindGroupLayouts.rasterGeometryGroupLayout, bindGroupLayouts.rasterDynamicGroupLayout);
     const computePipeline = this.engineState.restir ? undefined : device.createComputePipeline({ label: "compute pipeline",
       layout: device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayouts.computeRenderGroupLayout, bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout] }),
-      compute: { module: device.createShaderModule({ code: PATHTRACER_COMPUTE_SHADER }), entryPoint: "compute", constants: { RESTIR_USED: 0, TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) } } });
+      compute: { module: device.createShaderModule({ code: PATHTRACER_COMPUTE_SHADER }), entryPoint: "compute", constants: { RESTIR_USED: 0, TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) } } });
 
     let shiftPipeline: GPUComputePipeline | undefined = undefined;
     let selectiveAveragePipeline: GPUComputePipeline | undefined = undefined;
@@ -420,7 +420,7 @@ export class PathTracerWGPU extends RendererWGPU {
 
     const bindGroupLayouts = this.createBindGroupLayouts(device);
     const pipelines = this.createPipelines(device, bindGroupLayouts);
-    this.restir = this.engineState.restir ? new ReSTIR(device, PATHTRACER_COMPUTE_SHADER, [bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout], { TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) }) : undefined;
+    this.restir = this.engineState.restir ? new ReSTIR(device, PATHTRACER_COMPUTE_SHADER, [bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout], { TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) }) : undefined;
     // Render passes are given attachments to write into.
     const renderPassColorAttachment: GPURenderPassColorAttachment = { view: context.getCurrentTexture().createView(), clearValue: [0, 0, 0, 0], loadOp: "clear", storeOp: "store" };
     const renderPassDescriptor = { colorAttachments: [renderPassColorAttachment] };
@@ -466,12 +466,14 @@ export class PathTracerWGPU extends RendererWGPU {
   ) {
     if (!this.isRunning) return;
     // Check if recompile is required
-    if (this.engineState.temporal !== this.config.temporal || this.engineState.restir !== this.config.restir || this.engineState.renderResolution !== this.config.renderResolution || this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.straightThrough !== this.scene.straightThrough) {
+    if (this.engineState.temporal !== this.config.temporal || this.engineState.restir !== this.config.restir || this.engineState.renderResolution !== this.config.renderResolution || this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.coat !== this.scene.coat || this.engineState.dispersion !== this.scene.dispersion || this.engineState.straightThrough !== this.scene.straightThrough) {
       this.engineState.temporal = this.config.temporal;
       this.engineState.restir = this.config.restir;
       this.engineState.translucent = this.scene.translucent;
       this.engineState.sheen = this.scene.sheen;
       this.engineState.anisotropic = this.scene.anisotropic;
+      this.engineState.coat = this.scene.coat;
+      this.engineState.dispersion = this.scene.dispersion;
       this.engineState.straightThrough = this.scene.straightThrough;
       this.engineState.renderResolution = this.config.renderResolution;
       // Unbind GPUBuffers
