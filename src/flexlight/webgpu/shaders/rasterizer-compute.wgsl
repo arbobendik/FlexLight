@@ -327,6 +327,8 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, clip_space: v
     let barycentric: vec2<f32> = fract(mat3x2<f32>(t4.zw, t5.xy, t5.zw) * geometry_uvw);
     // Sample material
     var material: Material = instance_material[hit.instance_index];
+    // The tangent as uploaded, whether it is the UV map's, which the rasterizer leaves to FlexKernels' default
+    material.tangent = vec3<f32>(0.0f);
     // Read material textures
     let albedo_texture_id: u32 = instance_uint[hit.instance_index * INSTANCE_UINT_SIZE + 3u];
     if (albedo_texture_id != UINT_MAX) {
