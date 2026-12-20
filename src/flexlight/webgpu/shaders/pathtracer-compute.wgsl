@@ -97,6 +97,9 @@ override TRANSLUCENT: bool = false;
 override SHEEN: bool = false;
 // Whether the scene has an anisotropic material: without, materials read as isotropic, and anisotropy compiles out
 override ANISOTROPY: bool = false;
+// FlexKernels' switches of the coat and of dispersion
+override COAT: bool = true;
+override DISPERSION: bool = true;
 // Whether the scene has a transmissive material of IOR 1: without, every occluder blocks shadow rays
 override STRAIGHT_THROUGH: bool = false;
 // Whether ReSTIR reuses the initial samples: without, restir_initial writes the image itself
@@ -105,14 +108,6 @@ override RESTIR_USED: bool = true;
 struct Intersect{
     uv: vec2<f32>,
     distance: f32
-};
-
-struct Hit {
-    uv: vec2<f32>,
-    instance_index: u32,
-    triangle_index: u32,
-    is_point_light: u32,
-    distance: f32,
 };
 
 
@@ -411,15 +406,6 @@ fn calculatePointLightContrib(point_light_index: u32) -> vec3<f32> {
     return pointLightRadiance(point_light.color, point_light.intensity, point_light.variance);
 }
 
-struct Surface {
-    smooth_n: vec3<f32>,
-    geometry_n: vec3<f32>,
-    geometry_offset: f32,
-    material: Material,
-    skip: bool,
-    random_state: u32
-}
-
 // Blender's default tangent at the point p of the instance's prototype: radial about z through the middle of the
 // prototype's bounds, of its generated point, its corners those of its BVH's root, two triangles or two boxes
 fn radialTangent(instance_index: u32, p: vec3<f32>) -> vec3<f32> {
@@ -496,7 +482,7 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
     material.anisotropy = select(0.0f, material.anisotropy, ANISOTROPY);
     // Anisotropic materials' tangent, Blender's default in its object, transformed into the world as a normal, or the UV
     // map's, the triangle's made normal to the smooth normal
-    if (material.anisotropy != 0.0f && material.tangent_source != 0.0f) {
+    if (material.anisotropy != 0.0f && material.tangent.x != 0.0f) {
         material.tangent = normalMapTBN(t[0], t[1], t[2], t4.zw, t5.xy, t5.zw, smooth_n)[0];
     } else if (material.anisotropy != 0.0f) {
         material.tangent = transpose(instance_transform[hit.instance_index * 2u + 1u].rotation) * radialTangent(
@@ -547,7 +533,8 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
     // Rays leave a translucent or rough transmitting surface from the hit, not lifted by the geometry offset
     let passes: bool = passesLight(select(0.0f, material.transmission, material.roughness > 0.0f),
         material.translucent);
-    return Surface(smooth_n, geometry_n, select(geometry_offset, 0.0f, passes), material, skip_hit, random_state);
+    return Surface(smooth_n, geometry_n, select(geometry_offset, 0.0f, passes), material, skip_hit, random_state, 1.0f,
+        false, Medium(), UINT_MAX, vec3<f32>(0.0f), 0u, 0u, false);
 }
 
 fn env_map_sample(dir: vec3<f32>) -> vec3<f32> {
