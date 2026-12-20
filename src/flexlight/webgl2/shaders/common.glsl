@@ -28,7 +28,6 @@ const float POW32 = 4294967296.0;
 const uint UINT_MAX = 4294967295u;
 const uint UINT_MAX_M1 = 4294967294u;
 const float BIAS = 0.0000152587890625;
-const float INV_PI = 0.3183098861837907;
 const float INV_255 = 0.00392156862745098;
 
 struct Transform {
