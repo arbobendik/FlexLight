@@ -97,9 +97,10 @@ override TRANSLUCENT: bool = false;
 override SHEEN: bool = false;
 // Whether the scene has an anisotropic material: without, materials read as isotropic, and anisotropy compiles out
 override ANISOTROPY: bool = false;
-// FlexKernels' switches of the coat and of dispersion
-override COAT: bool = true;
-override DISPERSION: bool = true;
+// Whether the scene has a coated material: without, the coat compiles out
+override COAT: bool = false;
+// Whether the scene has a dispersive material: without, dispersion compiles out
+override DISPERSION: bool = false;
 // Whether the scene has rough glass: without, light's second meeting with it compiles out
 override ROUGH_GLASS: bool = false;
 // Whether the scene has closed coloured glass, which absorbs a path's whole way through it: without, that compiles out
