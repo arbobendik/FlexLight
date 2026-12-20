@@ -69,7 +69,7 @@ export class ReSTIR {
 
   constructor(device: GPUDevice, shader: string, sharedLayouts: Array<GPUBindGroupLayout>, constants: Record<string, number>) {
     this.device = device;
-    this.keepsLight = constants["DISPERSION"] !== 0;
+    this.keepsLight = constants["DISPERSION"] === 1;
     const texture = (sampleType: GPUTextureSampleType, viewDimension: GPUTextureViewDimension = "2d-array") => ({ texture: { sampleType, viewDimension } });
     const storage = (format: GPUTextureFormat) => ({ storageTexture: { access: "write-only" as const, format, viewDimension: "2d-array" as const } });
     const entries: Record<number, Omit<GPUBindGroupLayoutEntry, "binding" | "visibility">> = {
