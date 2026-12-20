@@ -33,8 +33,6 @@ import PathtracerShiftShader from './shaders/pathtracer-shift.wgsl';
 // @ts-ignore
 import FlexKernelsShader from './shaders/flexkernels-restir/pathtracer.wgsl';
 // @ts-ignore
-import MaterialSource from './shaders/material.wgsl';
-// @ts-ignore
 import SceneSource from './shaders/scene.wgsl';
 // @ts-ignore
 import PathtracerComputeSource from './shaders/pathtracer-compute.wgsl';
@@ -43,7 +41,7 @@ import PathtracerSelectiveAverageShader from './shaders/pathtracer-selective-ave
 // @ts-ignore
 import PathtracerCanvasShader from './shaders/canvas.wgsl';
 // WGSL has no includes, the shared kernels, the material and the scene precede the shader of the path tracer and of ReSTIR
-const PATHTRACER_COMPUTE_SHADER = FlexKernelsShader + MaterialSource + SceneSource + PathtracerComputeSource;
+const PATHTRACER_COMPUTE_SHADER = FlexKernelsShader + SceneSource + PathtracerComputeSource;
 
 
 interface PathTracerPipelines {
