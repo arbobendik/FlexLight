@@ -40,40 +40,6 @@ struct Ray {
     vec3 unit_direction;
 };
 
-struct Material {
-    vec3 albedo;
-    vec3 emissive;
-    float roughness;
-    float metallic;
-    float transmission;
-    float ior;
-    vec3 absorption;
-    // Blender's Specular Tint and twice its Specular IOR Level, and its sheen, its weight times its tint, and roughness
-    vec3 specular_tint;
-    float specular_level;
-    vec3 sheen;
-    float sheen_roughness;
-    // 1 for a sheen of Blender's Sheen BSDF's Ashikhmin distribution, 0 for its Microfiber
-    float velvet;
-    // Blender's Translucent BSDF's color, which the diffuse lobe transmits to the other side of the face
-    vec3 translucent;
-    // Blender's anisotropy and its rotation in turns about the normal, and the tangent the hit writes once they shade
-    float anisotropy;
-    float anisotropic_rotation;
-    // Whether the tangent is the UV map's over Blender's default
-    float tangent_source;
-    vec3 tangent;
-    // FlexKernels' dispersion of the index of refraction, the reciprocal of the Abbe number, none at 0
-    float dispersion;
-    // Blender's coat over the base, its weight, roughness, IOR and tint, and the normal it shades by, the shading
-    // normal's at zero
-    float coat;
-    float coat_roughness;
-    float coat_ior;
-    vec3 coat_tint;
-    vec3 coat_normal;
-};
-
 struct Light {
     vec3 position;
     float is_area_light;
