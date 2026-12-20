@@ -97,9 +97,10 @@ override TRANSLUCENT: bool = false;
 override SHEEN: bool = false;
 // Whether the scene has an anisotropic material: without, materials read as isotropic, and anisotropy compiles out
 override ANISOTROPY: bool = false;
-// FlexKernels' switches of the coat and of dispersion
-override COAT: bool = true;
-override DISPERSION: bool = true;
+// Whether the scene has a coated material: without, the coat compiles out
+override COAT: bool = false;
+// Whether the scene has a dispersive material: without, dispersion compiles out
+override DISPERSION: bool = false;
 // Whether the scene has a transmissive material of IOR 1: without, every occluder blocks shadow rays
 override STRAIGHT_THROUGH: bool = false;
 // Whether ReSTIR reuses the initial samples: without, restir_initial writes the image itself
