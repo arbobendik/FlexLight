@@ -79,6 +79,18 @@ export class Scene {
         return false;
     }
 
+    // Whether an instance's material has a coat, which the path tracer compiles the coat in for alone
+    get coat () {
+        for (const instance of this.instances) if (instance._material.coat > 0) return true;
+        return false;
+    }
+
+    // Whether an instance's material disperses, which the WebGPU path tracer compiles dispersion in for alone
+    get dispersion () {
+        for (const instance of this.instances) if (instance._material.dispersion > 0) return true;
+        return false;
+    }
+
     // Whether an instance's material transmits at IOR 1, which shadow rays pass straight through, compiled in for it alone
     get straightThrough () {
         for (const instance of this.instances) if (instance._material.ior === 1 && instance._material.transmission > 0) return true;
