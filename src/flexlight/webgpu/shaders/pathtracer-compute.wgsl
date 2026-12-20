@@ -743,6 +743,20 @@ fn previousDomain(q: vec2<i32>) -> Domain {
     return dom;
 }
 
+// A world point's pixel through the current camera or the previous frame's, its y down from the top
+fn pixelOf(position: vec3<f32>, previous: bool) -> vec2<f32> {
+    var view: mat3x3<f32> = uniforms_float.view_matrix;
+    var camera: vec3<f32> = uniforms_float.camera_position;
+    if (previous) {
+        view = uniforms_float.prev_view_matrix;
+        camera = uniforms_float.prev_camera_position;
+    }
+    let clip: vec3<f32> = view * (position - camera);
+    let half: vec2<f32> = vec2<f32>(0.5f);
+    let screen: vec2<f32> = clip.xy / vec2<f32>(clip.z) * half + half;
+    return vec2<f32>(screen.x, 1.0f - screen.y) * vec2<f32>(uniforms_uint.render_size);
+}
+
 @compute
 @workgroup_size(8, 8)
 fn restir_initial(@builtin(global_invocation_id) global_invocation_id: vec3<u32>) {
