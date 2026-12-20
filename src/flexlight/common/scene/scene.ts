@@ -79,6 +79,18 @@ export class Scene {
         return false;
     }
 
+    // Whether an instance's material has a coat, which the path tracer compiles the coat in for alone
+    get coat () {
+        for (const instance of this.instances) if (instance._material.coat > 0) return true;
+        return false;
+    }
+
+    // Whether an instance's material disperses, which the WebGPU path tracer compiles dispersion in for alone
+    get dispersion () {
+        for (const instance of this.instances) if (instance._material.dispersion > 0) return true;
+        return false;
+    }
+
     // Whether an instance's material is rough glass, any roughness texture taken for rough, which light's second meeting with
     // it is compiled in for alone
     get roughGlass () {
