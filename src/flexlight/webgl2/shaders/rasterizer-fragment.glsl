@@ -1,64 +1,9 @@
 
 uniform uint env_map_mip_level_count;
 
-vec2 trowbridgeReitz(float alpha, vec2 n_dot_h) {
-    float numerator = alpha * alpha;
-    vec2 denom = n_dot_h * n_dot_h * (numerator - 1.0) + 1.0;
-    return numerator / max(PI * denom * denom, vec2(BIAS));
-}
-
-float oneOverSchlickBeckmann(float alpha, float n_dot_x) {
-    float k = alpha * 0.5;
-    return max(n_dot_x * (1.0 - k) + k, BIAS);
-}
-
 vec3 fresnel(vec3 f0, float cos_theta) {
     // Use Schlick approximation
     return f0 + (1.0 - f0) * pow(1.0 - cos_theta, 5.0);
-}
-
-// BSDF takes in incoming and outgoing directions and surface properties returning throughput for direct lighting
-vec3 BSDF(vec3 in_dir, vec3 out_dir, vec3 n, Material material) {
-    // Minimum alpha for better looking smooth metals and caustics
-    float alpha = max(material.roughness * material.roughness, 0.04);
-    float n_dot_v = abs(dot(n, - in_dir));
-    float f0_sqrt = (1.0 - material.ior) / (1.0 + material.ior);
-    vec3 f0 = mix(vec3(f0_sqrt * f0_sqrt), material.albedo, material.metallic);
-    // Precaluclate reflected vector
-    vec3 rv = reflect(- in_dir, n);
-    // Precaluclate diffuse component
-    vec3 lambert = material.albedo * INV_PI;
-    float diffuse = (1.0 - material.metallic) * (1.0 - material.transmission);
-
-    float n_dot_l = abs(dot(n, out_dir));
-    vec3 h = normalize(out_dir - in_dir);
-    float v_dot_h = abs(dot(in_dir, h));
-    float n_dot_h = abs(dot(n, h));
-
-    vec3 rh = normalize(out_dir + rv);
-    float n_dot_rh = max(dot(n, rh), 0.0);
-
-    vec3 reflect_factor = fresnel(f0, v_dot_h);
-    vec3 diffuse_component = diffuse * lambert;
-
-    vec2 cook_torrance_numerator = trowbridgeReitz(alpha, vec2(n_dot_h, n_dot_rh));
-    float cook_torrance_denominator = max(4.0 * oneOverSchlickBeckmann(alpha, n_dot_v) * oneOverSchlickBeckmann(alpha, n_dot_l), BIAS);
-    vec2 cook_torrance = cook_torrance_numerator / cook_torrance_denominator;
-
-    // Check for total internal reflection
-    float sign_dir = sign(dot(- in_dir, n));
-    float eta = mix(1.0 / material.ior, material.ior, max(sign_dir, 0.0));
-    float cos_theta_i = abs(dot(- in_dir, n));
-    float sin_theta_i_sq = 1.0 - cos_theta_i * cos_theta_i;
-    float sin_theta_t_sq = (eta * eta) * sin_theta_i_sq;
-
-    // Total internal reflection occurs when sin²θt > 1
-    bool is_total_internal_reflection = sin_theta_t_sq > 1.0;
-    float transmission_factor = is_total_internal_reflection ? 0.0 : material.transmission;
-
-    vec3 radiance = diffuse_component + reflect_factor * cook_torrance.x + transmission_factor * cook_torrance.y;
-    // Outgoing light to camera
-    return radiance * n_dot_l;
 }
 
 struct SampledColor {
@@ -66,7 +11,8 @@ struct SampledColor {
     uint random_state;
 };
 
-SampledColor sampleLights(Material material, Ray camera_ray, uint init_random_state, vec3 smooth_n, float geometry_offset) {
+SampledColor sampleLights(Material material, Ray camera_ray, uint init_random_state, vec3 smooth_n, vec3 geometry_n,
+    float geometry_offset) {
     uint size = light_count + 1u;
 
     if (size <= 1u) {
@@ -75,6 +21,17 @@ SampledColor sampleLights(Material material, Ray camera_ray, uint init_random_st
 
     vec3 local_color = vec3(0.0);
     uint random_state = init_random_state;
+    // FlexKernels' BSDF toward the lights, its roughness at least 0.2 for better looking smooth metals, as point lights
+    // leave a smooth one's delta lobes dark, entering the surface from the side the camera ray arrives on
+    Material shaded = material;
+    shaded.roughness = max(material.roughness, 0.2);
+    bool front = dot(camera_ray.unit_direction, smooth_n) < 0.0;
+    float eta_i = front ? 1.0 : material.ior;
+    float eta_o = front ? material.ior : 1.0;
+    // Each lobe's throughput and PDF toward a light, by the vertex's facets drawn once
+    Facets facets = drawFacets(camera_ray.unit_direction, smooth_n, shaded, init_random_state);
+    vec3 throughputs[6];
+    float pdfs[6];
 
     for (uint i = 1u; i < size; i++) {
         // Read light from storage buffer
@@ -142,8 +99,10 @@ SampledColor sampleLights(Material material, Ray camera_ray, uint init_random_st
             float light_n_dot_ml = max(dot(light_smooth_n, - l), 0.0);
             // Calculate brightness
             vec3 brightness = light.color * light_area * triangle_count * light_n_dot_ml / (len * len);
-            // Calculate BSDF for light
-            color_for_light = BSDF(camera_ray.unit_direction, l, smooth_n, material) * brightness;
+            // The light across the face by the geometry normal reaches the lobes that refract or pass through
+            bool refracted = dot(geometry_n, - camera_ray.unit_direction) * dot(geometry_n, l) <= 0.0;
+            BSDF(camera_ray.unit_direction, l, smooth_n, shaded, eta_i, eta_o, refracted, facets, throughputs, pdfs);
+            color_for_light = lobeSum(throughputs, pdfs, 0.0, false) * brightness;
             light_dir = dir;
         } else if (light.is_area_light == 0.0) {
             // CASE 1: Point light
@@ -157,8 +116,10 @@ SampledColor sampleLights(Material material, Ray camera_ray, uint init_random_st
             // Apply inverse square law
             vec3 brightness = light.color * light.intensity / (len * len);
             vec3 l = dir / len;
-            // Calculate BSDF for light
-            color_for_light = BSDF(camera_ray.unit_direction, l, smooth_n, material) * brightness;
+            // The light across the face by the geometry normal reaches the lobes that refract or pass through
+            bool refracted = dot(geometry_n, - camera_ray.unit_direction) * dot(geometry_n, l) <= 0.0;
+            BSDF(camera_ray.unit_direction, l, smooth_n, shaded, eta_i, eta_o, refracted, facets, throughputs, pdfs);
+            color_for_light = lobeSum(throughputs, pdfs, 0.0, false) * brightness;
             light_dir = dir;
         }
 
@@ -288,7 +249,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
     vec3 final_color = vec3(0.0);
     // Determine local color considering PBR attributes and lighting
     for (uint i = 0u; i < samples; i++) {
-        SampledColor local_sampled = sampleLights(material, ray, random_state, smooth_n, geometry_offset);
+        SampledColor local_sampled = sampleLights(material, ray, random_state, smooth_n, geometry_n, geometry_offset);
         random_state = local_sampled.random_state;
         final_color += local_sampled.color;
     }
