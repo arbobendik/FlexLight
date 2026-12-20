@@ -31,15 +31,13 @@ import PathtracerRasterShader from './shaders/pathtracer-raster.wgsl';
 // @ts-ignore
 import FlexKernelsShader from './shaders/flexkernels/pathtracer.wgsl';
 // @ts-ignore
-import MaterialSource from './shaders/material.wgsl';
-// @ts-ignore
 import SceneSource from './shaders/scene.wgsl';
 // @ts-ignore
 import RasterizerComputeSource from './shaders/rasterizer-compute.wgsl';
 // @ts-ignore
 import PathtracerCanvasShader from './shaders/canvas.wgsl';
 // WGSL has no includes, the shared kernels, the material and the scene precede the rasterizer's shader
-const RASTERIZER_COMPUTE_SHADER = FlexKernelsShader + MaterialSource + SceneSource + RasterizerComputeSource;
+const RASTERIZER_COMPUTE_SHADER = FlexKernelsShader + SceneSource + RasterizerComputeSource;
 
 
 interface RasterizerPipelines {

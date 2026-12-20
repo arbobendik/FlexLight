@@ -524,11 +524,11 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
             vec2 barycentric = fract(mat3x2(t4.zw, t5.xy, t5.zw) * geometry_uvw);
             // Sample material
             Material material = access_instance_material(hit.instance_index);
-            // Told in the tangent, which the fetch above leaves out
-            bool closed = texelFetch(instance_material, buffer_position(hit.instance_index * 12u + 8u), 0).y > 0.0;
+            // Told in the tangent, which is written below
+            bool closed = material.tangent.y > 0.0;
             // Anisotropic materials' tangent, Blender's default in its object, transformed into the world as a normal, or
             // the UV map's, the triangle's made normal to the smooth normal
-            if (material.anisotropy != 0.0 && material.tangent_source != 0.0) {
+            if (material.anisotropy != 0.0 && material.tangent.x != 0.0) {
                 material.tangent = normalMapTBN(t[0], t[1], t[2], t4.zw, t5.xy, t5.zw, smooth_n)[0];
             } else if (material.anisotropy != 0.0) {
                 material.tangent = transpose(access_instance_transform(hit.instance_index * 2u + 1u).rotation)
