@@ -1,7 +1,7 @@
 "use strict";
 
 import { BVH, BVHArrays, BVHLeaf, BVHNode, Bounding } from "./bvh";
-import { BIAS_32, POW32M1, POW32M2, Vector, matrix_vector_mul, transpose, vector_add, vector_difference } from "../lib/math";
+import { BIAS_32, POW32M1, POW32M2, Vector, matrix_vector_mul, transpose, vector_add } from "../lib/math";
 import { Instance } from "./instance";
 import { Transform } from "./transform";
 import { PointLight } from "./point-light";
@@ -16,16 +16,10 @@ export class IndexedInstance {
     bounding: Bounding;
     id: number;
 
-    area: number;
-
     constructor(instance: Instance, bounding: Bounding, id: number) {
         this.instance = instance;
         this.bounding = bounding;
         this.id = id;
-
-        // Calculate area of instance
-        let boundingDiff = vector_difference(bounding.max, bounding.min);
-        this.area = (boundingDiff.x * boundingDiff.y + boundingDiff.y * boundingDiff.z + boundingDiff.z * boundingDiff.x) * 2;
     }
 
     *[Symbol.iterator]() {
@@ -39,15 +33,10 @@ export class IndexedPointLight {
     bounding: Bounding;
     id: number;
 
-    area: number;
-
     constructor(pointLight: PointLight, bounding: Bounding, id: number) {
         this.pointLight = pointLight;
         this.bounding = bounding;
         this.id = id;
-
-        // Calculate area of point light sphere, is allowed to be zero
-        this.area = 4 * Math.PI * pointLight.variance * pointLight.variance;
     }
 
     *[Symbol.iterator]() {
@@ -111,27 +100,6 @@ export class SceneBVH extends BVH<IndexedInstance | IndexedPointLight> {
         else this.dfsTraverse(nodeHook, leafHook, this.root);
 
         return { boundingVertices, bvh };
-    }
-
-    protected isObjectInBounding(object: IndexedInstance | IndexedPointLight, bound: Bounding): boolean {
-        return BVH.isVertexInBounding(object.bounding.min, bound) && BVH.isVertexInBounding(object.bounding.max, bound);
-    }
-
-    protected tightenBounding(objects: Array<IndexedInstance | IndexedPointLight>): Bounding {
-        let vertices: Array<Vector<3>> = [];
-        for (let object of objects) vertices.push(object.bounding.min, object.bounding.max);
-        // Construct bounding
-        let bounding: Bounding = { min: new Vector(Infinity, Infinity, Infinity), max: new Vector(-Infinity, -Infinity, -Infinity) };
-        // Iterate over vertices, tightening bounding
-        for (let vertex of vertices) {
-            bounding.min.x = Math.min(bounding.min.x, vertex.x);
-            bounding.min.y = Math.min(bounding.min.y, vertex.y);
-            bounding.min.z = Math.min(bounding.min.z, vertex.z);
-            bounding.max.x = Math.max(bounding.max.x, vertex.x);
-            bounding.max.y = Math.max(bounding.max.y, vertex.y);
-            bounding.max.z = Math.max(bounding.max.z, vertex.z);
-        }
-        return bounding;
     }
 
     static fromObjects(instances: Array<Instance> | Set<Instance>, pointLights: Array<PointLight> | Set<PointLight>): SceneBVH {
