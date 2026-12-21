@@ -1,7 +1,7 @@
 "use strict";
 
 import { BVH, BVHLeaf, BVHNode, Bounding, BVHArrays } from "./bvh";
-import { cross, POW32M1, Vector, vector_difference, vector_length } from "../lib/math";
+import { POW32M1, Vector } from "../lib/math";
 import { TRIANGLE_SIZE } from "./prototype";
 
 const USE_BFS = false;
@@ -15,7 +15,7 @@ export class Triangle {
     b: Vector<3>;
     c: Vector<3>;
     id: number;
-    readonly area: number;
+    readonly bounding: Bounding;
 
     constructor(a: Vector<3>, b: Vector<3>, c: Vector<3>, id: number) {
         this.a = a;
@@ -23,7 +23,13 @@ export class Triangle {
         this.c = c;
         this.id = id;
 
-        this.area = vector_length(cross(vector_difference(this.b, this.a), vector_difference(this.c, this.a))) * 0.5;
+        this.bounding = { min: new Vector(0, 0, 0), max: new Vector(0, 0, 0) };
+        // Of the corners as the half floats the shaders read, which are the boxes' own numbers too: exact, the room is the ray's
+        const stored = [a, b, c].map((corner) => Array.from(new Float16Array(corner), (x, k) => Number.isFinite(x) ? x : corner[k]!));
+        for (let axis = 0; axis < 3; axis++) {
+            this.bounding.min[axis] = Math.min(...stored.map((corner) => corner[axis]!));
+            this.bounding.max[axis] = Math.max(...stored.map((corner) => corner[axis]!));
+        }
     }
 
     *[Symbol.iterator]() {
@@ -66,26 +72,6 @@ export class TriangleBVH extends BVH<Triangle> {
         return { boundingVertices, bvh };
     }
 
-    protected isObjectInBounding(triangle: Triangle, bound: Bounding): boolean {
-        return BVH.isVertexInBounding(triangle.a, bound) && BVH.isVertexInBounding(triangle.b, bound) && BVH.isVertexInBounding(triangle.c, bound);
-    }
-
-    protected tightenBounding(triangles: Array<Triangle>): Bounding {
-        const BIASFP16 = 0.0009765625;
-
-        let bounding: Bounding = { min: new Vector(Infinity, Infinity, Infinity), max: new Vector(-Infinity, -Infinity, -Infinity) };
-        for (let triangle of triangles) {
-            for (let vertex of triangle) {
-                bounding.min.x = Math.min(bounding.min.x, vertex.x - BIASFP16);
-                bounding.min.y = Math.min(bounding.min.y, vertex.y - BIASFP16);
-                bounding.min.z = Math.min(bounding.min.z, vertex.z - BIASFP16);
-                bounding.max.x = Math.max(bounding.max.x, vertex.x + BIASFP16);
-                bounding.max.y = Math.max(bounding.max.y, vertex.y + BIASFP16);
-                bounding.max.z = Math.max(bounding.max.z, vertex.z + BIASFP16);
-            }
-        }
-        return bounding;
-    }
     /*
     private static subdivideTreeBFS(triangles: Array<Triangle>, startingId: number = 0, parentId: number = 0): BVHNode<Triangle> | BVHLeaf<Triangle> {
         // Initialize queue with root node data
