@@ -2,11 +2,12 @@
 
 import { Triangle } from "./triangle-bvh";
 import { IndexedInstance, IndexedPointLight } from "./scene-bvh";
-import { BIAS_32, Vector, vector_difference } from "../lib/math";
+import { Vector, vector_difference } from "../lib/math";
 
 
 const BVH_MAX_INSTANCES_PER_LEAF = 2;
 const BVH_MAX_CHILDREN_PER_NODE = 2;
+const BVH_BUCKETS = 12;
 
 
 export interface Bounding {
@@ -94,85 +95,58 @@ export abstract class BVH<T extends Triangle | IndexedInstance | IndexedPointLig
         this.root = useBFS ? this.subdivideTreeBFS(objects, maxDepth) : this.subdivideTreeDFS(objects, maxDepth);
     }
 
-    // protected abstract evaluateSplitCost(objects: Array<T>, bounding0: Bounding, bounding1: Bounding): number;
-    protected abstract tightenBounding(objects: Array<T>): Bounding;
-    protected abstract isObjectInBounding(object: T, bound: Bounding): boolean;
-
-
-    private evaluateSplitCost(objects: Array<T>, _bounding0: Bounding, bounding1: Bounding): number {
-        // Calculate the number of instances that are in both bounding volumes
-        let instancesIn0 = 0;
-        let instancesIn0Area = 0;
-        let instancesIn1 = 0;
-        let instancesIn1Area = 0;
-        for (let object of objects) {
-            // const in0 = IndexedInstanceBVH.isObjectInBounding(instance, bounding0);
-            const in1 = this.isObjectInBounding(object, bounding1);
-            if (in1) {
-                instancesIn1++;
-                instancesIn1Area += object.area;
-            } else {
-                instancesIn0++;
-                instancesIn0Area += object.area;
-            }
+    // Union of the objects' boxes
+    private tightenBounding(objects: Array<T>): Bounding {
+        const bounding: Bounding = { min: new Vector(Infinity, Infinity, Infinity), max: new Vector(-Infinity, -Infinity, -Infinity) };
+        for (const { bounding: { min, max } } of objects) for (let axis = 0; axis < 3; axis++) {
+            if (min[axis]! < bounding.min[axis]!) bounding.min[axis] = min[axis]!;
+            if (max[axis]! > bounding.max[axis]!) bounding.max[axis] = max[axis]!;
         }
-        // If one box contains all instances, the cost is Infinity as no subdivision is happening.
-        if (instancesIn0 === 0 || instancesIn1 === 0) return Infinity;
-        // Minimize for minimum triangles on cutoff and equal distribution of triangles across bounding0 and bounding1.
-        return Math.abs(instancesIn0Area - instancesIn1Area);
+        return bounding;
     }
 
-    private split(objects: Array<T>, bounding: Bounding): { objectsInBound0: Array<T>, objectsInBound1: Array<T>} | undefined {
-        // Split bounding into two sub bounding volumes along the axis minimizing the cost of instance split
-        const intervals: number = 2;
-        let splitAlongAxis: "x" | "y" | "z" = "x";
-        let splitAt: number = 0;
-        let minCost: number = Infinity;
-        for (let axis of ["x", "y", "z"] as Array<"x" | "y" | "z">) {
-            let splitDistIncrement = (bounding.max[axis] - bounding.min[axis]) / intervals;
-    
-            for (let i = 1; i < intervals; i++) {
-                const bounding0Max = new Vector(bounding.max);
-                const bounding1Min = new Vector(bounding.min);
-                bounding0Max[axis] = bounding.min[axis] + i * splitDistIncrement;
-                bounding1Min[axis] = bounding.min[axis] + i * splitDistIncrement;
-                // Define two bounding volumes
-                const bounding0 = { min: bounding.min, max: bounding0Max };
-                const bounding1 = { min: bounding1Min, max: bounding.max };
-    
-                const cost = this.evaluateSplitCost(objects, bounding0, bounding1);
-                if (cost < minCost) {
-                    minCost = cost;
-                    splitAlongAxis = axis;
-                    splitAt = bounding.min[axis] + i * splitDistIncrement;
+    // Objects parted between buckets of their boxes' centres where the surface area heuristic is least, each side's cost
+    // its box's area times the leaves it fills; undefined where all centres are one
+    private split(objects: Array<T>): { objectsInBound0: Array<T>, objectsInBound1: Array<T>} | undefined {
+        // Boxes as low and negated high, a union the least of each
+        const boxes = new Float64Array(BVH_BUCKETS * 6), counts = new Uint32Array(BVH_BUCKETS), side = new Float64Array(6), below = new Float64Array(BVH_BUCKETS);
+        let least = Infinity, at = 0, along: ((object: T) => number) | undefined;
+        for (let axis = 0; axis < 3; axis++) {
+            const centre = ({ bounding: { min, max } }: T): number => min[axis]! + max[axis]!;
+            let low = Infinity, high = -Infinity;
+            for (const object of objects) low = Math.min(low, centre(object)), high = Math.max(high, centre(object));
+            if (low === high) continue;
+            const bucket = (object: T): number => Math.min(Math.trunc(BVH_BUCKETS * (centre(object) - low) / (high - low)), BVH_BUCKETS - 1);
+            boxes.fill(Infinity);
+            counts.fill(0);
+            for (const object of objects) {
+                const b = bucket(object), { min, max } = object.bounding;
+                for (let k = 0; k < 3; k++) {
+                    if (min[k]! < boxes[b * 6 + k]!) boxes[b * 6 + k] = min[k]!;
+                    if (-max[k]! < boxes[b * 6 + k + 3]!) boxes[b * 6 + k + 3] = -max[k]!;
                 }
+                counts[b]!++;
+            }
+            let count = 0;
+            // Cost of the side that bucket b joins, never empty, as the outer buckets hold the outer centres
+            const join = (b: number): number => {
+                for (let k = 0; k < 6; k++) side[k] = Math.min(side[k]!, boxes[b * 6 + k]!);
+                count += counts[b]!;
+                const x = side[0]! + side[3]!, y = side[1]! + side[4]!, z = side[2]! + side[5]!;
+                return (x * y + y * z + z * x) * Math.ceil(count / BVH_MAX_INSTANCES_PER_LEAF);
+            };
+            side.fill(Infinity);
+            for (let b = 0; b < BVH_BUCKETS; b++) below[b] = join(b);
+            side.fill(Infinity);
+            count = 0;
+            for (let b = BVH_BUCKETS - 1; b > 0; b--) {
+                const total = join(b) + below[b - 1]!;
+                if (total < least) least = total, along = bucket, at = b;
             }
         }
-        // If no subdivision is happening, return flat tree to avoid infinite recursion
-        if (minCost === Infinity) {
-            return undefined;
-        }
-    
-        const bounding0Max = new Vector(bounding.max);
-        const bounding1Min = new Vector(bounding.min);
-        bounding0Max[splitAlongAxis] = splitAt;
-        bounding1Min[splitAlongAxis] = splitAt;
-    
-        const bounding0 = { min: bounding.min, max: bounding0Max };
-        const bounding1 = { min: bounding1Min, max: bounding.max };
-    
-        // Sort instances into bounding volumes
-        const objectsInBound0: Array<T> = [];
-        const objectsInBound1: Array<T> = [];
-    
-        for (let object of objects) {
-            const in0 = this.isObjectInBounding(object, bounding0);
-            const in1 = this.isObjectInBounding(object, bounding1);
-            if (in0 && !in1) objectsInBound0.push(object);
-            else if (!in0 && in1) objectsInBound1.push(object);
-            else objectsInBound0.push(object);
-        }
-
+        if (!along) return undefined;
+        const objectsInBound0: Array<T> = [], objectsInBound1: Array<T> = [];
+        for (const object of objects) (along(object) < at ? objectsInBound0 : objectsInBound1).push(object);
         return { objectsInBound0, objectsInBound1 };
     }
 
@@ -187,7 +161,7 @@ export abstract class BVH<T extends Triangle | IndexedInstance | IndexedPointLig
             // Base case: if there are less than BVH_MAX_INSTANCES_PER_LEAF instances, return a leaf
             if (objects.length <= BVH_MAX_INSTANCES_PER_LEAF) return { node: new BVHLeaf(objects, bounding, startingId), nextId: startingId + 1 };
             
-            const split = this.split(objects, bounding), half = Math.ceil(objects.length / 2);
+            const split = this.split(objects), half = Math.ceil(objects.length / 2);
             const most = Math.min(BVH_MAX_INSTANCES_PER_LEAF * 2 ** (maxDepth - depth - 1), objects.length - 1);
             const fits = split && Math.max(split.objectsInBound0.length, split.objectsInBound1.length) <= most;
             const axis = BVH.longestAxis(bounding), centre = ({ bounding: { min, max } }: T): number => min[axis] + max[axis];
@@ -257,7 +231,7 @@ export abstract class BVH<T extends Triangle | IndexedInstance | IndexedPointLig
             }
 
             // Try to split the node
-            const split = this.split(currentObjects, bounding);
+            const split = this.split(currentObjects);
             // Create temporary node with empty children array
             const node = setNode(bounding, parent);
             // If split not possible, create flat tree
@@ -310,11 +284,6 @@ export abstract class BVH<T extends Triangle | IndexedInstance | IndexedPointLig
                 queue.push(...current.children);
             }
         }
-    }
-
-    protected static isVertexInBounding(vertex: Vector<3>, bound: Bounding): boolean {
-        return bound.min.x - BIAS_32 <= vertex.x && bound.min.y - BIAS_32 <= vertex.y && bound.min.z - BIAS_32 <= vertex.z &&
-               bound.max.x + BIAS_32 >= vertex.x && bound.max.y + BIAS_32 >= vertex.y && bound.max.z + BIAS_32 >= vertex.z;
     }
 
     protected static longestAxis(bounding: Bounding): "x" | "y" | "z" {
