@@ -13,6 +13,12 @@ struct Light {
     variance: f32
 };
 
+// Debug counters (measurement only): lamp shadow rays, triangle-light shadow rays, lamp shadow rays' BVH nodes, length
+var<private> dbg: vec4<f32>;
+var<private> dbg_kind: u32;
+fn dbgCount(k: u32) { dbg_kind = k; if (k == 1u) { dbg.x += 1.0f; } else { dbg.y += 1.0f; } }
+fn dbgNode() { if (dbg_kind == 1u) { dbg.z += 1.0f; } }
+
 fn access_triangle(index: u32) -> vec4<f32> {
     // Divide triangle index by 2048 * 2048 to get layer
     let layer: u32 = index >> 22u;
@@ -165,6 +171,7 @@ fn shadowTraverseTriangleBVH(instance_index: u32, ray: Ray, l: f32, two_sided: b
     while (stack_index > 0u && stack_index < 24u) {
         stack_index -= 1u;
         let node_index: u32 = stack[stack_index];
+        dbgNode();
 
         let bvh_offset: u32 = instance_bvh_offset + node_index * BVH_TRIANGLE_SIZE;
         let vertex_offset: u32 = instance_vertex_offset + node_index * TRIANGLE_BOUNDING_VERTICES_SIZE;
@@ -221,6 +228,7 @@ fn shadowTraverseInstanceBVH(ray: Ray, l: f32, two_sided: bool) -> bool {
     while (stack_index > 0u && stack_index < 16u) {
         stack_index -= 1u;
         let node_index: u32 = stack[stack_index];
+        dbgNode();
 
         let bvh_offset: u32 = node_index * BVH_INSTANCE_SIZE;
         let vertex_offset: u32 = node_index * INSTANCE_BOUNDING_VERTICES_SIZE;

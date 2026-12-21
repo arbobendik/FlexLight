@@ -353,6 +353,7 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
 // nearest, by FlexKernels' occluderTransmittance, as flex-cuda-pt's light sampling; any other occluder blocks it. Each
 // layer lies beyond BIAS from the last, so the layers end with the length left
 fn shadowTransmittance(ray: Ray, l: f32) -> vec3<f32> {
+    if (dbg_kind == 1u) { dbg.w += l; }
     if (!shadowTraverseInstanceBVH(ray, l, true)) {
         return vec3<f32>(1.0f);
     }
@@ -581,7 +582,7 @@ fn addColor(p: vec2<i32>, color: vec4<f32>) {
     // Clamp color to 16 bit float
     // Maximal representable number in f16 is 65520
     final_color = clamp(final_color, vec3<f32>(-65519.0f), vec3<f32>(65519.0f));
-    textureStore(compute_out, p, 0, vec4<f32>(final_color, 1.0f));
+    textureStore(compute_out, p, 0, dbg);
     // Write to additional textures for temporal pass
     if (uniforms_uint.is_temporal == 1u) {
         let miss: bool = dom.hit.instance_index == UINT_MAX;
