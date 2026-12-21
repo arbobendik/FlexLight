@@ -17,7 +17,8 @@ struct Light {
 var<private> dbg: vec4<f32>;
 var<private> dbg_kind: u32;
 fn dbgCount(k: u32) { dbg_kind = k; if (k == 1u) { dbg.x += 1.0f; } else { dbg.y += 1.0f; } }
-fn dbgNode() { if (dbg_kind == 1u) { dbg.z += 1.0f; } }
+fn dbgNode() { }
+fn dbgCall(k: u32) { if (k == 1u) { dbg.z += 1.0f; } else { dbg.w += 1.0f; } }
 
 fn access_triangle(index: u32) -> vec4<f32> {
     // Divide triangle index by 2048 * 2048 to get layer
