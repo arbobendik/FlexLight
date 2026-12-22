@@ -167,14 +167,14 @@ if (${HIDDEN}) {
     new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0.7, 0, 1, 1.5), label: "frosted" }));
 } else if (${GLASS !== undefined}) {
   const [, , depth, within, bounces] = ${JSON.stringify(GLASS)}, frosted = ${CASE === "glassfrosted" || CASE === "glasspanel"}, white = new F.Vector(1, 1, 1);
-  // The box of 4 x 4 x depth behind the plane z = 0, wound and smooth outward, or of no depth its front alone
-  const face = (k, s) => { const at = (a, b) => { const q = [0, 0, -depth / 2], h = [2, 2, depth / 2]; q[k] += s * h[k];
+  // The box of 4 x 4 x depth behind the plane z = 0, its diagonals beside the picture's middle, wound and smooth outward, or of no depth its front alone
+  const face = (k, s) => { const at = (a, b) => { const q = [0.3, 0.1, -depth / 2], h = [2, 2, depth / 2]; q[k] += s * h[k];
     q[(k + 1) % 3] += a * s * h[(k + 1) % 3]; q[(k + 2) % 3] += b * h[(k + 2) % 3]; return q; }, n = [0, 1, 2].map((j) => j === k ? s : 0);
     return [[at(-1, -1), at(1, -1), at(1, 1)], [at(-1, -1), at(1, 1), at(-1, 1)]].flatMap((t) => [...t.flat(), ...n, ...n, ...n, 0, 0, 0, 0, 0, 0]); };
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: depth ? [0, 1, 2].flatMap((k) => [...face(k, -1), ...face(k, 1)]) : face(2, 1),
     material: new F.Material(white, new F.Vector(0, 0, 0), frosted ? 0.7 : 0, 0, 1, 1.5, new F.Vector(${TINT})), label: "glass" }));
   if (within) engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-1, -1], [1, -1], [1, 1]], [[-1, -1], [1, 1], [-1, 1]]].flatMap((t) =>
-    [...t.flatMap(([x, y]) => [x, y, within]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]), material: ${CASE === "glasslamp" ? "material(1, 0)" : "material(0, 0, 0.9)"}, label: "within" }));
+    [...t.flatMap(([x, y]) => [x + 0.3, y + 0.1, within]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]), material: ${CASE === "glasslamp" ? "material(1, 0)" : "material(0, 0, 0.9)"}, label: "within" }));
   if (frosted) engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 0, -4), white, 0.7, 0.05));
   if (${CASE === "glasslamp"}) engine.scene.addPointLight(new F.PointLight(new F.Vector(1, 0, -0.1), white, 10, 0.01));
   engine.config.maxBounces = bounces;
