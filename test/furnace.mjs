@@ -100,6 +100,9 @@
 // average of weights from 0 to 1 stays between the least and the greatest of what it averages, so each pixel of each
 // frame's picture lies between its own single frames until then, half floats' rounding beside it, and no picture
 // scatters more over its pixels than the single frames do.
+// Two samples per pixel in the edge's first third of the frames and one from then on (mode fewer): the frames draw random
+// numbers of their own, so the pixels of none of the later ones correlate with those of any earlier one, within five
+// standard errors, 1 / 64 each over the 4096 pixels, beside which the light's slope over the image is lost.
 // Every other row draws by the path tracer a page starts with; mode skyless counts only frames of the one without a sky,
 // which a scene without an environment map changes over to.
 import { spawnSync } from "node:child_process";
@@ -236,7 +239,7 @@ const material = MATERIAL === "mirror" ? new F.Material(new F.Vector(1, 1, 1), n
     ? Object.assign(new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0, 0, 1, 1.5), { abbeNumber: 20 })
   : new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0, 0, 1, 1.5);
 const engine = new F.FlexLight(canvas);
-Object.assign(engine.config, { temporal: true, restir: MODE === "restir" || MODE === "changed", antialiasing: undefined, samplesPerPixel: 1, maxBounces: MODE === "direct" ? 0 : 32, ...(MODE === "reprojections" && { maxReprojections: 4 }) });
+Object.assign(engine.config, { temporal: true, restir: MODE === "restir" || MODE === "changed", antialiasing: undefined, samplesPerPixel: 1, maxBounces: MODE === "direct" ? 0 : 32, ...(MODE === "reprojections" && { maxReprojections: 4 }), ...(MODE === "fewer" && { samplesPerPixel: 2 }) });
 if (MATERIAL === "cylinder") await instanceCylinders(F, engine.scene);
 else if (MATERIAL in LAMPLIT) await instanceLamplit(F, engine.scene, MATERIAL);
 else if (MATERIAL === "pane") {
@@ -392,6 +395,8 @@ const row = Math.ceil(SIZE * 16 / 256) * 256, first = new Set(), differences = [
 // Each pixel's least and greatest single frame so far, and of the averaged pictures the pixels outside them, the least and
 // greatest value, and the scatter over the pixels, the single frames' and the pictures', summed over the frames
 const low = new Float64Array(SIZE * SIZE).fill(Infinity), high = new Float64Array(SIZE * SIZE), scatter = [0, 0];
+// The frames' deviations from their means in units of their spreads
+const deviations = [];
 let outside = 0, least = Infinity, greatest = 0;
 let frame = 0, read = 0;
 const renderFrame = engine.renderer.renderFrame.bind(engine.renderer);
@@ -408,6 +413,7 @@ engine.renderer.renderFrame = async (...args) => {
   frame++;
   // Two samples per pixel in the middle third of the frames
   if (MODE === "samples") engine.config.samplesPerPixel = frame >= FRAMES / 3 && frame < 2 * FRAMES / 3 ? 2 : 1;
+  if (MODE === "fewer") engine.config.samplesPerPixel = frame < FRAMES / 3 ? 2 : 1;
   if (MODE === "changed") for (const { material } of engine.scene.instances) material.color = new F.Vector(...Array(3).fill(Number(frame === FRAMES - 1)));
   await buffer.mapAsync(GPUMapMode.READ);
   const data = new Float32Array(buffer.getMappedRange());
@@ -417,6 +423,11 @@ engine.renderer.renderFrame = async (...args) => {
   for (let p = 0, i, v, x; p < SIZE * SIZE; p++) i = (p / SIZE | 0) * row / 4 + p % SIZE * 4, v = (data[i] + data[i + 1] + data[i + 2]) / 3,
     sum[p] += v, channels.forEach((c, k) => c[p] += data[i + k]), x = p % SIZE + 0.5 - SIZE / 2,
     split += Math.abs(x) > 2 ? -Math.sign(x) * v / (SIZE * (SIZE / 2 - 2)) : 0;
+  if (MODE === "fewer") {
+    const x = Float64Array.from(low, (_, p) => data[(p / SIZE | 0) * row / 4 + p % SIZE * 4]), m = x.reduce((a, b) => a + b) / x.length;
+    const spread = Math.sqrt(x.reduce((a, v) => a + (v - m) ** 2, 0));
+    deviations.push(x.map((v) => (v - m) / spread));
+  }
   if (MODE === "reprojections") {
     const [single, shown] = [0, SIZE].map((from) => Float64Array.from(low, (_, p) => data[(from + (p / SIZE | 0)) * row / 4 + p % SIZE * 4]));
     single.forEach((v, p) => { low[p] = Math.min(low[p], v), high[p] = Math.max(high[p], v); });
@@ -441,6 +452,12 @@ engine.renderer.renderFrame = async (...args) => {
   if (MODE === "reprojections") console.log(`${outside} of ${FRAMES * SIZE * SIZE} averaged pixels outside their single frames, from ${least.toFixed(4)} to `
     + `${greatest.toFixed(4)} beside single frames to ${Math.max(...high).toFixed(4)}, scatter ${Math.sqrt(scatter[1]).toFixed(4)} of a single frame's ${Math.sqrt(scatter[0]).toFixed(4)}`),
     process.exit(outside === 0 && scatter[1] <= scatter[0] ? 0 : 1);
+  if (MODE === "fewer") {
+    const from = Math.ceil(FRAMES / 3), pairs = deviations.slice(from).flatMap((x, i) => deviations.slice(0, from + i).map((y, k) => [x.reduce((a, v, p) => a + v * y[p], 0), from + i, k]));
+    const [most, later, earlier] = pairs.reduce((a, b) => Math.abs(b[0]) > Math.abs(a[0]) ? b : a), bound = 5 / SIZE;
+    console.log(`${pairs.filter(([c]) => Math.abs(c) > bound).length} of ${pairs.length} pairs of frames correlate by more than ${bound.toFixed(4)}, most frame ${later} with ${earlier}, by ${most.toFixed(4)}`);
+    process.exit(Math.abs(most) < bound ? 0 : 1);
+  }
   if (MATERIAL in LAMPLIT) console.log(`lamplit ${mean.toFixed(4)} of ${LAMPLIT[MATERIAL]}`), process.exit(Math.abs(mean / LAMPLIT[MATERIAL] - 1) < 0.03 ? 0 : 1);
   if (MATERIAL === "cylinder") console.log(`columns within ${(100 * deviation((p) => pixels[p], SIZE)).toFixed(2)}% of their mirror images`),
     process.exit(deviation((p) => pixels[p], SIZE) < 0.02 ? 0 : 1);
