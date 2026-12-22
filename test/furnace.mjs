@@ -92,7 +92,9 @@
 // black from there, shines white in its third row on the left; on the right, in the middle of the last row, half as
 // bright, as the image repeats: a neighbour texel past the border is the first one of the same row or column.
 // The metal's square drawing two samples per pixel in the middle third of its frames (mode samples) holds its albedo still,
-// as a frame is the mean of its samples, however many.
+// as a frame is the mean of its samples, however many. Black until its last frame but one and white in the last (mode
+// changed), it has its albedo in that one frame through ReSTIR, within 2%, whose black samples weigh nothing there. That one
+// frame may have black pixels, where a sample of the rough metal leaves into the square.
 import { spawnSync } from "node:child_process";
 import { create, globals } from "webgpu";
 import { deviation, instanceCylinders } from "./cylinder.mjs";
@@ -227,7 +229,7 @@ const material = MATERIAL === "mirror" ? new F.Material(new F.Vector(1, 1, 1), n
     ? Object.assign(new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0, 0, 1, 1.5), { abbeNumber: 20 })
   : new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0, 0, 1, 1.5);
 const engine = new F.FlexLight(canvas);
-Object.assign(engine.config, { temporal: true, restir: MODE === "restir", antialiasing: undefined, samplesPerPixel: 1, maxBounces: MODE === "direct" ? 0 : 32 });
+Object.assign(engine.config, { temporal: true, restir: MODE === "restir" || MODE === "changed", antialiasing: undefined, samplesPerPixel: 1, maxBounces: MODE === "direct" ? 0 : 32 });
 if (MATERIAL === "cylinder") await instanceCylinders(F, engine.scene);
 else if (MATERIAL === "pane") {
   const n = [Math.sin(37 * Math.PI / 180), 0, Math.cos(37 * Math.PI / 180)], black = new F.Vector(0, 0, 0), white = new F.Vector(1, 1, 1);
@@ -403,8 +405,10 @@ engine.renderer.renderFrame = async (...args) => {
   frame++;
   // Two samples per pixel in the middle third of the frames
   if (MODE === "samples") engine.config.samplesPerPixel = frame >= FRAMES / 3 && frame < 2 * FRAMES / 3 ? 2 : 1;
+  if (MODE === "changed") for (const { material } of engine.scene.instances) material.color = new F.Vector(...Array(3).fill(Number(frame === FRAMES - 1)));
   await buffer.mapAsync(GPUMapMode.READ);
   const data = new Float32Array(buffer.getMappedRange());
+  if (MODE === "changed") sum.fill(0);
   // And the frame's left half's mean less its right half's, of the columns more than two away from the middle
   let split = 0;
   for (let p = 0, i, v, x; p < SIZE * SIZE; p++) i = (p / SIZE | 0) * row / 4 + p % SIZE * 4, v = (data[i] + data[i + 1] + data[i + 2]) / 3,
@@ -414,7 +418,7 @@ engine.renderer.renderFrame = async (...args) => {
   first.add(data[0]);
   buffer.destroy();
   if (++read < FRAMES) return result;
-  const pixels = Array.from(sum, (s) => s / FRAMES), mean = pixels.reduce((a, b) => a + b) / pixels.length;
+  const pixels = Array.from(sum, (s) => s / (MODE === "changed" ? 1 : FRAMES)), mean = pixels.reduce((a, b) => a + b) / pixels.length;
   const brightest = Math.max(...pixels), black = pixels.filter((v) => v < 0.5).length / pixels.length;
   const error = Math.sqrt(pixels.reduce((a, v) => a + (v - mean) ** 2, 0) / pixels.length / pixels.length);
   console.log(`mean ${mean.toFixed(4)}, standard error ${error.toFixed(4)}, brightest ${brightest.toFixed(4)}, ` +
@@ -455,7 +459,7 @@ engine.renderer.renderFrame = async (...args) => {
   if (backlit) console.log(`halves ${half(-1).toFixed(4)} and ${half(1).toFixed(4)} of ${BACKLIT.toFixed(4)} and half of it`),
     process.exit(Math.abs(half(-1) / BACKLIT - 1) < 0.02 && Math.abs(half(1) / BACKLIT - 0.5) < 0.01 ? 0 : 1);
   // A derived value met within four standard errors path traced, within 2% through ReSTIR
-  const meets = (m, e, x) => MODE === "restir" ? Math.abs(m / x - 1) < 0.02 : Math.abs(m - x) < 4 * e;
+  const meets = (m, e, x) => MODE === "restir" || MODE === "changed" ? Math.abs(m / x - 1) < 0.02 : Math.abs(m - x) < 4 * e;
   // The tint's channels, each with its own standard error
   const tinted = channels.map((c) => {
     const px = Array.from(c, (v) => v / FRAMES), m = px.reduce((a, b) => a + b) / px.length;
@@ -479,7 +483,7 @@ engine.renderer.renderFrame = async (...args) => {
     : (thin || MATERIAL === "shell") && MODE !== "restir" ? Math.abs(mean - 1) < 4 * error : Math.abs(mean - 1) < 0.02)
     && (MATERIAL === "lit" || MATERIAL === "lamp" || MATERIAL === "metal" || MATERIAL === "glossy" || aniso || thin || sheen || MATERIAL === "shell"
       || MATERIAL in COATED || MATERIAL === "dispersive" || brightest < 1.05)
-    && ((MATERIAL === "lit" || thin) && MODE === "restir" || MATERIAL === "sheen" || MATERIAL === "velvet" || aniso
+    && ((MATERIAL === "lit" || thin) && MODE === "restir" || MODE === "changed" || MATERIAL === "sheen" || MATERIAL === "velvet" || aniso
       || MATERIAL === "tint" || MATERIAL in COATED || MATERIAL === "dispersive" || MATERIAL === "shell" || black === 0)
       ? 0 : 1);
 };
