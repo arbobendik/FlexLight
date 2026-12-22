@@ -288,9 +288,7 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
             // Child 0 is a point light
             let light_dist: f32 = raySphere(bv0.xyz, bv0.w, ray, hit.distance);
             if (light_dist != POW32) {
-                hit.distance = light_dist;
-                hit.is_point_light = 1u;
-                hit.instance_index = u32(bv1.y);
+                hit = Hit(vec2<f32>(0.0f, 0.0f), u32(bv1.y), UINT_MAX, 1u, light_dist);
             }
         } else if (child0 != UINT_MAX_M1) {
             // Child 0 is an instance
@@ -301,9 +299,7 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
             // Child 1 is a point light
             let light_dist: f32 = raySphere(vec3<f32>(bv1.zw, bv2.x), bv2.y, ray, hit.distance);
             if (light_dist != POW32) {
-                hit.distance = light_dist;
-                hit.is_point_light = 1u;
-                hit.instance_index = u32(bv2.w);
+                hit = Hit(vec2<f32>(0.0f, 0.0f), u32(bv2.w), UINT_MAX, 1u, light_dist);
             }
         } else if (child0 != UINT_MAX && child1 != UINT_MAX_M1) {
             // Child 1 is an instance
