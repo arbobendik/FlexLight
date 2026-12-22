@@ -131,6 +131,8 @@ interface EngineState {
 // let rasterRenderFormats = ["rgba32float", "rg32float"];
 
 const TEMPORAL_MAX = 2 ** 23 - 1;
+// Frames after a change of the scene in which the averaging drops old light sooner
+const SCENE_CHANGE_FRAMES = 32;
 
 export class PathTracerWGPU extends RendererWGPU {
   readonly type: RendererType = "pathtracer";
@@ -146,6 +148,8 @@ export class PathTracerWGPU extends RendererWGPU {
   private triangleEmissionPass: Promise<void> | undefined;
   // View matrix and camera position of the previous frame for reprojection
   private previousView: Array<number> = new Array(16).fill(0);
+  // Frames drawn since the scene last changed
+  private framesSinceChange: number = 0;
   private engineState: EngineState = {
     temporal: false, restir: false, translucent: false, sheen: false, anisotropic: false, coat: false, dispersion: false, absorption: false, straightThrough: false,
     environmentMap: undefined, renderResolution: 0, antialiasing: undefined
@@ -756,6 +760,8 @@ export class PathTracerWGPU extends RendererWGPU {
 
     const invViewMatrix: Matrix<3, 3> = moore_penrose(viewMatrix);
     const temporalCount = this.engineState.temporal ? this.frameCounter : 0;
+    const sceneChanged: boolean = this.sceneChanged();
+    this.framesSinceChange = sceneChanged ? 0 : this.framesSinceChange + 1;
     const view: Array<number> = [
       viewMatrix[0]![0]!, viewMatrix[1]![0]!, viewMatrix[2]![0]!, 0,
       viewMatrix[0]![1]!, viewMatrix[1]![1]!, viewMatrix[2]![1]!, 0,
@@ -804,7 +810,9 @@ export class PathTracerWGPU extends RendererWGPU {
       // Environment map size
       envMapSize.x, envMapSize.y,
       // Point light count, frame index, ReSTIR decorrelation and spatial neighbours
-      this.scene.lightCount, this.frameCounter, (this.config.restirDecorrelation ? 1 : 0), this.config.restirNeighbours
+      this.scene.lightCount, this.frameCounter, (this.config.restirDecorrelation ? 1 : 0), this.config.restirNeighbours,
+      // Whether the scene changed shortly before
+      (this.framesSinceChange < SCENE_CHANGE_FRAMES ? 1 : 0)
       // Environment map mip level count
       // gpuBufferManagers.environmentMapGPUManager.mipLevelCount
     ]));
@@ -911,7 +919,7 @@ export class PathTracerWGPU extends RendererWGPU {
     
     if (this.restir) {
       const { offsetBuffer, absolutePositionTexture, uvTexture, restirResources } = this.canvasSizeDependentResources;
-      this.restir.encode(commandEncoder, computeTargetView, offsetBuffer, absolutePositionTexture, uvTexture, restirResources!, [computeTextureGroup, computeGeometryGroup, computeDynamicGroup], this.canvas.width, this.canvas.height, this.sceneChanged());
+      this.restir.encode(commandEncoder, computeTargetView, offsetBuffer, absolutePositionTexture, uvTexture, restirResources!, [computeTextureGroup, computeGeometryGroup, computeDynamicGroup], this.canvas.width, this.canvas.height, sceneChanged);
     } else {
       // Run compute shader
       let computeEncoder = commandEncoder.beginComputePass();

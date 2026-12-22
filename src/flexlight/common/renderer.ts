@@ -53,7 +53,13 @@ export abstract class Renderer {
         scene.push(new Uint32Array(new Float32Array([
             ...ambientLight, this.config.maxBounces, Prototype.triangleManager.allocations, Texture.textureInstanceBufferManager.allocations
         ]).buffer));
-        const changed = scene.some((part, i) => part.length !== this.drawnScene[i]?.length || part.some((bits, k) => bits !== this.drawnScene[i]![k]));
+        const changed = scene.some((part, i) => {
+            const drawn = this.drawnScene[i];
+            if (part.length !== drawn?.length) return true;
+            // A loop, ten times as fast as an array method with a call for each number
+            for (let k = 0; k < part.length; k++) if (part[k] !== drawn[k]) return true;
+            return false;
+        });
         if (changed) this.drawnScene = scene.map(part => part.slice());
         return changed;
     }

@@ -24,5 +24,11 @@ struct UniformUint {
     max_reflections: u32,
 
     tonemapping_operator: u32,
-    point_light_count: u32,
+
+    environment_map_size: vec2<u32>,
+    light_count: u32,
+    frame: u32,
+    restir_decorrelation: u32,
+    restir_neighbours: u32,
+    scene_changed: u32,
 };

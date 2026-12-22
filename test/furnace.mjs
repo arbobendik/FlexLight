@@ -103,6 +103,8 @@
 // as a frame is the mean of its samples, however many. Black until its last frame but one and white in the last (mode
 // changed), it has its albedo in that one frame through ReSTIR, within 2%, whose black samples weigh nothing there. That one
 // frame may have black pixels, where a sample of the rough metal leaves into the square.
+// Diffuse and white until its last 16 frames and then of albedo 0.6 (mode dimmed), it shows 0.6 on the canvas after them,
+// within 5%, as the averaging lets go of light that changed with the scene.
 import { spawnSync } from "node:child_process";
 import { create, globals } from "webgpu";
 import { deviation, instanceCylinders } from "./cylinder.mjs";
@@ -160,7 +162,7 @@ const hookDevice = (d) => {
     const size = ArrayBuffer.isView(desc.size) ? Array.from(desc.size) : desc.size;
     // The rasterizer's own estimate, the last of its 2D float textures
     if (desc.format !== "rgba32float" || !Array.isArray(size)
-      || (MATERIAL === "raster" || MODE === "raster" ? size.length !== 2 : size[2] !== 2)) return createTexture({ ...desc, size });
+      || (MATERIAL === "raster" || MODE === "raster" || MODE === "dimmed" ? size.length !== 2 : size[2] !== 2)) return createTexture({ ...desc, size });
     return estimate = createTexture({ ...desc, size, usage: desc.usage | GPUTextureUsage.COPY_SRC });
   };
   const queue = d.queue, writeBuffer = queue.writeBuffer.bind(queue), writeTexture = queue.writeTexture.bind(queue);
@@ -443,9 +445,10 @@ engine.renderer.renderFrame = async (...args) => {
   // Two samples per pixel in the middle third of the frames
   if (MODE === "samples") engine.config.samplesPerPixel = frame >= FRAMES / 3 && frame < 2 * FRAMES / 3 ? 2 : 1;
   if (MODE === "changed") for (const { material } of engine.scene.instances) material.color = new F.Vector(...Array(3).fill(Number(frame === FRAMES - 1)));
+  if (MODE === "dimmed") for (const { material } of engine.scene.instances) Object.assign(material, { metallic: 0, roughness: 1, ior: 1, color: new F.Vector(...Array(3).fill(frame < FRAMES - 16 ? 1 : 0.6)) });
   await buffer.mapAsync(GPUMapMode.READ);
   const data = new Float32Array(buffer.getMappedRange());
-  if (MODE === "changed") sum.fill(0);
+  if (MODE === "changed" || MODE === "dimmed") sum.fill(0);
   // And the frame's left half's mean less its right half's, of the columns more than two away from the middle
   let split = 0;
   for (let p = 0, i, v, x; p < SIZE * SIZE; p++) i = (p / SIZE | 0) * row / 4 + p % SIZE * 4, v = (data[i] + data[i + 1] + data[i + 2]) / 3,
@@ -455,7 +458,7 @@ engine.renderer.renderFrame = async (...args) => {
   first.add(data[0]);
   buffer.destroy();
   if (++read < FRAMES) return result;
-  const pixels = Array.from(sum, (s) => s / (MODE === "changed" ? 1 : FRAMES)), mean = pixels.reduce((a, b) => a + b) / pixels.length;
+  const pixels = Array.from(sum, (s) => s / (MODE === "changed" || MODE === "dimmed" ? 1 : FRAMES)), mean = pixels.reduce((a, b) => a + b) / pixels.length;
   const brightest = Math.max(...pixels), black = pixels.filter((v) => v < 0.5).length / pixels.length;
   const error = Math.sqrt(pixels.reduce((a, v) => a + (v - mean) ** 2, 0) / pixels.length / pixels.length);
   console.log(`mean ${mean.toFixed(4)}, standard error ${error.toFixed(4)}, brightest ${brightest.toFixed(4)}, ` +
@@ -486,6 +489,7 @@ engine.renderer.renderFrame = async (...args) => {
     console.log(`thirds ${thirds.map((m) => m.toFixed(4)).join(", ")} of ${BUMPS.map((m) => m.toFixed(4)).join(", ")}`);
     process.exit(thirds.every((m, k) => Math.abs(m / BUMPS[k] - 1) < 0.03) ? 0 : 1);
   }
+  if (MODE === "dimmed") console.log(`canvas ${mean.toFixed(4)} of 0.6`), process.exit(Math.abs(mean / 0.6 - 1) < 0.05 ? 0 : 1);
   const PLATE = 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2);
   if (MATERIAL === "mirrored" || MATERIAL === "leaning" && MODE === "raster") console.log(`${MATERIAL === "mirrored" ? "box" : "plate"} ${mean.toFixed(4)} of ${PLATE.toFixed(4)}`), process.exit(Math.abs(mean / PLATE - 1) < 0.005 ? 0 : 1);
   if (MATERIAL === "hidden" || MATERIAL === "leaning") process.exit(mean < 1e-4 && (MODE === "restir" || pixels.filter((v) => v > 0).length <= 0.01 * pixels.length) ? 0 : 1);
