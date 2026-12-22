@@ -42,8 +42,6 @@ import PathtracerCanvasShader from './shaders/canvas.wgsl';
 // WGSL has no includes, the shared kernels, the material and the scene precede the shader of the path tracer and of ReSTIR
 // SKY compiles the sampling of the sky out where FlexKernels reads the environment map's size
 const PATHTRACER_COMPUTE_SHADER = FlexKernelsShader.replaceAll("uniforms_uint.environment_map_size", "select(vec2<u32>(0u), uniforms_uint.environment_map_size, SKY)") + SceneSource + PathtracerComputeSource;
-// Milliseconds a scene without an environment map draws on before the path tracer without a sky compiles, which one loading late would make useless
-const SKY_WAIT = 10000;
 
 
 interface PathTracerPipelines {
@@ -160,8 +158,6 @@ export class PathTracerWGPU extends RendererWGPU {
   private references: Promise<WebGPUReferences | undefined> | undefined;
   // The two compute pipelines last asked for by entry point and constants, once they are ready too, and the device they are of
   private compiled: Map<string, { device: GPUDevice, pipeline: Promise<GPUComputePipeline>, ready?: GPUComputePipeline }> = new Map();
-  // When the frames last began after a preparation
-  private preparedAt: number = 0;
 
   // Create new PathTracer from canvas and setup movement
   constructor (canvas: HTMLCanvasElement, scene: Scene, camera: Camera, config: Config) {
@@ -175,7 +171,7 @@ export class PathTracerWGPU extends RendererWGPU {
     await undefined;
     if (!this.references) return;
     const references = await this.requestWebGPUReferences();
-    if (this.references !== undefined && !this.config.restir) this.compileCompute(references.device, this.createBindGroupLayouts(references.device));
+    if (this.references !== undefined && !this.config.restir) this.compileCompute(references.device, this.createBindGroupLayouts(references.device), this.scene.sky);
     return references;
   }
 
@@ -266,6 +262,7 @@ export class PathTracerWGPU extends RendererWGPU {
     const preferedCanvasFormat = "rgba8unorm"; // await navigator.gpu.getPreferredCanvasFormat();
     
     context.configure({ device: device, format: preferedCanvasFormat, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
+    this.engineState.sky = this.scene.sky;
     // Prepare engine
     this.prepareEngine(device, context);
   }
@@ -472,8 +469,6 @@ export class PathTracerWGPU extends RendererWGPU {
     this.engineState.roughGlass = this.scene.roughGlass;
     this.engineState.absorption = this.scene.absorption;
     this.engineState.straightThrough = this.scene.straightThrough;
-    // The path tracer with the sky draws every scene first, so an environment loaded later finds it compiled
-    this.engineState.sky = true;
     // An environment loaded after the start is uploaded by preparing the engine again
     this.engineState.environmentMap = this.scene.environmentMap;
     this.engineState.renderResolution = this.config.renderResolution;
@@ -515,7 +510,6 @@ export class PathTracerWGPU extends RendererWGPU {
     const compiledPipelines = await pipelines;
     // Halted or prepared anew while the pipelines compiled
     if (!this.isRunning || this.resizeHook !== resizeHook) return;
-    this.preparedAt = performance.now();
     // Begin frame cycle
     requestAnimationFrame(() => this.frameCycle(device, context, bindGroupLayouts, compiledPipelines, renderPassDescriptor, uniformFloatBuffer, uniformUintBuffer, gpuManagers));
   }
@@ -528,8 +522,19 @@ export class PathTracerWGPU extends RendererWGPU {
     gpuManagers: PathTracerGPUBufferManagers
   ) {
     if (!this.isRunning) return;
+    // Once the scene gains or loses its sky, it is drawn on by the path tracer it has until the other one has compiled, a new
+    // environment map then uploaded by preparing the engine again. ReSTIR's passes hold the sky in either case
+    const { sky } = this.scene;
+    if (this.engineState.sky !== sky) {
+      const ready = this.engineState.restir ? undefined : this.compileCompute(device, bindGroupLayouts, sky).ready;
+      if (ready || this.engineState.restir) {
+        pipelines.computePipeline = ready;
+        this.engineState.sky = sky;
+        if (sky) this.engineState.environmentMap = undefined;
+      }
+    }
     // Check if recompile is required
-    if (this.engineState.temporal !== this.config.temporal || this.engineState.restir !== this.config.restir || this.engineState.renderResolution !== this.config.renderResolution || this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.coat !== this.scene.coat || this.engineState.dispersion !== this.scene.dispersion || this.engineState.roughGlass !== this.scene.roughGlass || this.engineState.absorption !== this.scene.absorption || this.engineState.straightThrough !== this.scene.straightThrough || this.engineState.environmentMap !== this.scene.environmentMap) {
+    if (this.engineState.temporal !== this.config.temporal || this.engineState.restir !== this.config.restir || this.engineState.renderResolution !== this.config.renderResolution || this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.coat !== this.scene.coat || this.engineState.dispersion !== this.scene.dispersion || this.engineState.roughGlass !== this.scene.roughGlass || this.engineState.absorption !== this.scene.absorption || this.engineState.straightThrough !== this.scene.straightThrough || (this.engineState.environmentMap !== this.scene.environmentMap && (this.engineState.sky || !sky))) {
       // Unbind GPUBuffers
       Prototype.triangleManager.releaseGPUBuffer();
       Prototype.BVHManager.releaseGPUBuffer();
@@ -549,15 +554,6 @@ export class PathTracerWGPU extends RendererWGPU {
       // Update Textures
       requestAnimationFrame(() => this.prepareEngine(device, context));
       return;
-    }
-    // A scene without an environment map goes on by the path tracer without the sky, once the wait for a late map is over and it has compiled
-    const { x, y } = this.scene.environmentMap.imageSize;
-    if (this.engineState.sky && !this.engineState.restir && (x <= 1 || y <= 1) && performance.now() - this.preparedAt >= SKY_WAIT) {
-      const { ready } = this.compileCompute(device, bindGroupLayouts, false);
-      if (ready) {
-        pipelines.computePipeline = ready;
-        this.engineState.sky = false;
-      }
     }
     // Request browser to render frame with hardware acceleration
     requestAnimationFrame(() => {
@@ -807,7 +803,8 @@ export class PathTracerWGPU extends RendererWGPU {
     this.previousView = view;
 
     //let firstEnvMapSide: HTMLImageElement | undefined = this.scene.environmentMap.cubeSideImages[0];
-    let envMapSize: Vector<2> = this.scene.environmentMap.imageSize;
+    // A map whose light the path tracer without the sky doesn't sample isn't shown either
+    let envMapSize: Vector<2> = this.engineState.sky ? this.scene.environmentMap.imageSize : new Vector(1, 1);
 
     // A frame's n samples are numbered from the frame's number times n on, which goes on past those drawn already where n fell
     const sampleFrame: number = Math.max(this.frameCounter, Math.ceil(this.samplesDrawn / this.config.samplesPerPixel));
