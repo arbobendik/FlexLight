@@ -72,12 +72,7 @@ export class Transform {
   }
 
   move (x: number, y: number, z: number): void {
-    this._position = new Vector(x, y, z);
-    this.transformArray.set(this._position, 12);
-    this.transformArray.set(vector_scale(this._position, - 1), 28);
-    // Update gpu buffer if it exists for position and negative position
-    this._instanceFloatManager.gpuBufferManager?.update(this.transformArray.byteOffset + 12 * this.transformArray.BYTES_PER_ELEMENT, 4);
-    this._instanceFloatManager.gpuBufferManager?.update(this.transformArray.byteOffset + 28 * this.transformArray.BYTES_PER_ELEMENT, 4);
+    this.position = new Vector(x, y, z);
   }
 
   get position(): Vector<3> {
