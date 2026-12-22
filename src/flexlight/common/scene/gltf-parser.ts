@@ -240,75 +240,43 @@ export class GltfParser extends Parser {
                 const triangles: number[] = [];
                 console.log("Generating triangles...");
 
-                if (indices) {
-                    for (let i = 0; i < indices.length; i += 3) {
-                        const i0 = indices[i];
-                        const i1 = indices[i+1];
-                        const i2 = indices[i+2];
+                // Vertices in their own order where there are no indices
+                for (let i = 0; i < (indices ? indices.length : positionsAccessor.count); i += 3) {
+                    const i0 = indices ? indices[i] : i;
+                    const i1 = indices ? indices[i+1] : i + 1;
+                    const i2 = indices ? indices[i+2] : i + 2;
 
-                        if (i0 === undefined || i1 === undefined || i2 === undefined) {
-                            console.warn("Incomplete triangle in indices array");
-                            continue;
-                        }
-
-                        const p0 = positions.subarray(i0*3, i0*3+3);
-                        const p1 = positions.subarray(i1*3, i1*3+3);
-                        const p2 = positions.subarray(i2*3, i2*3+3);
-
-                        triangles.push(...p0, ...p1, ...p2);
-                        
-                        if (normals) {
-                            triangles.push(...normals.subarray(i0*3, i0*3+3));
-                            triangles.push(...normals.subarray(i1*3, i1*3+3));
-                            triangles.push(...normals.subarray(i2*3, i2*3+3));
-                        } else {
-                            const v0 = new Vector<3>(...Array.from(p0) as [number, number, number]);
-                            const v1 = new Vector<3>(...Array.from(p1) as [number, number, number]);
-                            const v2 = new Vector<3>(...Array.from(p2) as [number, number, number]);
-                            const normal = normalize(cross(vector_difference(v1, v0), vector_difference(v2, v0)));
-                            triangles.push(...normal, ...normal, ...normal);
-                        }
-                        if (uvs) {
-                            triangles.push(...uvs.subarray(i0*2, i0*2+2));
-                            triangles.push(...uvs.subarray(i1*2, i1*2+2));
-                            triangles.push(...uvs.subarray(i2*2, i2*2+2));
-                        } else {
-                            triangles.push(0,0, 0,0, 0,0);
-                        }
+                    if (i0 === undefined || i1 === undefined || i2 === undefined) {
+                        console.warn("Incomplete triangle in indices array");
+                        continue;
                     }
-                } else {
-                    for (let i = 0; i < positionsAccessor.count; i += 3) {
-                        const i0 = i;
-                        const i1 = i + 1;
-                        const i2 = i + 2;
 
-                        const p0 = positions.subarray(i0*3, i0*3+3);
-                        const p1 = positions.subarray(i1*3, i1*3+3);
-                        const p2 = positions.subarray(i2*3, i2*3+3);
+                    const p0 = positions.subarray(i0*3, i0*3+3);
+                    const p1 = positions.subarray(i1*3, i1*3+3);
+                    const p2 = positions.subarray(i2*3, i2*3+3);
 
-                        triangles.push(...p0, ...p1, ...p2);
-
-                        if(normals){
-                            triangles.push(...normals.subarray(i0*3, i0*3+3));
-                            triangles.push(...normals.subarray(i1*3, i1*3+3));
-                            triangles.push(...normals.subarray(i2*3, i2*3+3));
-                        } else {
-                            const v0 = new Vector<3>(...Array.from(p0) as [number, number, number]);
-                            const v1 = new Vector<3>(...Array.from(p1) as [number, number, number]);
-                            const v2 = new Vector<3>(...Array.from(p2) as [number, number, number]);
-                            const normal = normalize(cross(vector_difference(v1, v0), vector_difference(v2, v0)));
-                            triangles.push(...normal, ...normal, ...normal);
-                        }
-                        if(uvs){
-                            triangles.push(...uvs.subarray(i0*2, i0*2+2));
-                            triangles.push(...uvs.subarray(i1*2, i1*2+2));
-                            triangles.push(...uvs.subarray(i2*2, i2*2+2));
-                        } else {
-                            triangles.push(0,0, 0,0, 0,0);
-                        }
+                    triangles.push(...p0, ...p1, ...p2);
+                    
+                    if (normals) {
+                        triangles.push(...normals.subarray(i0*3, i0*3+3));
+                        triangles.push(...normals.subarray(i1*3, i1*3+3));
+                        triangles.push(...normals.subarray(i2*3, i2*3+3));
+                    } else {
+                        const v0 = new Vector<3>(...Array.from(p0) as [number, number, number]);
+                        const v1 = new Vector<3>(...Array.from(p1) as [number, number, number]);
+                        const v2 = new Vector<3>(...Array.from(p2) as [number, number, number]);
+                        const normal = normalize(cross(vector_difference(v1, v0), vector_difference(v2, v0)));
+                        triangles.push(...normal, ...normal, ...normal);
+                    }
+                    if (uvs) {
+                        triangles.push(...uvs.subarray(i0*2, i0*2+2));
+                        triangles.push(...uvs.subarray(i1*2, i1*2+2));
+                        triangles.push(...uvs.subarray(i2*2, i2*2+2));
+                    } else {
+                        triangles.push(0,0, 0,0, 0,0);
                     }
                 }
-                
+
                 let material: Material;
                 if (primitive.material !== undefined && materials[primitive.material]) {
                     material = materials[primitive.material]!;
