@@ -61,8 +61,9 @@
 // 0.0892 the coat's own return by midpoint quadrature, R_i = 0.5963 its internal reflection, c the base's albedo and t
 // the coat's tint: over white (argument coatwhite) all it receives, within four standard errors and never above one
 // plus them; over (0.8, 0.2, 0.05) (argument coatcolour) (0.6516, 0.1727, 0.1081); tinted (0.9, 0.6, 0.3) over white
-// (argument coattint) (0.8269, 0.4171, 0.1712), each within four standard errors path traced; through ReSTIR each
-// channel's mean over eight independent realisations within 2%. The prism's glass dispersing, of Abbe number 20
+// (argument coattint) (0.8269, 0.4171, 0.1712); over a white leaf, whose Translucent BSDF sends all it scatters out behind
+// (argument coatleaf), all it receives, as neither of the two absorbs; each within four standard errors path traced;
+// through ReSTIR each channel's mean over eight independent realisations within 2%. The prism's glass dispersing, of Abbe number 20
 // (argument dispersive), returns white at every wavelength its path draws, and the channels' weights each integrate
 // to one over the spectrum, integral w_c(λ) dλ = 1, so each channel meets one: within four standard errors path traced
 // and, through ReSTIR, its channels' means over eight independent realisations within 2%, its single pixels above one
@@ -112,7 +113,7 @@ const LOW = process.argv[2] === "slab" || process.argv[2] === "glasspane";
 const SIZE = LOW ? 16 : 64, FRAMES = process.argv[2] === "cylinder" ? 4096 : process.argv[3] === "direct" ? 1024 : process.argv[3] === "reprojections" ? 256 : LOW ? 16 : 64, SIDES = 6, METAL = 0.9722, DIELECTRIC = 1, [MATERIAL, MODE] = process.argv.slice(2);
 const S = 2 / Math.hypot(2, 0.25), BACKLIT = 4 / Math.PI * S * Math.atan(S), PANE = 5 * Math.SQRT1_2 / (Math.PI * 4.5), SHEEN = 0.2671, VELVET = 0.2800, GLOSSY = 0.9986, ANISO = [0.9778, 0.9176];
 const TINT = [0.0593, 0.0498, 0.0450];
-const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712] };
+const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712], coatleaf: [1, 1, 1] };
 // The channels' values a coat or the dispersive prism meets
 const CHANNELS = MATERIAL === "dispersive" ? [1, 1, 1] : COATED[MATERIAL];
 // Through ReSTIR, whose pixels share samples, a coat row or the dispersive row is eight independent realisations: this
@@ -222,8 +223,8 @@ const material = MATERIAL === "mirror" ? new F.Material(new F.Vector(1, 1, 1), n
     undefined, undefined, undefined, new F.Vector(1, 1, 1), 0.5, undefined, undefined, undefined, MATERIAL === "velvet")
   : aniso ? new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0.5, 1, 0, 1.5, undefined, undefined, undefined,
     undefined, undefined, undefined, 1, MATERIAL === "anisoturned" ? 0.25 : 0)
-  : MATERIAL in COATED ? new F.Material(new F.Vector(...(MATERIAL === "coatcolour" ? [0.8, 0.2, 0.05] : [1, 1, 1])),
-    new F.Vector(0, 0, 0), 1, 0, 0, 1.5, undefined, undefined, 0, undefined, undefined, undefined, undefined, undefined,
+  : MATERIAL in COATED ? new F.Material(new F.Vector(...(MATERIAL === "coatcolour" ? [0.8, 0.2, 0.05] : MATERIAL === "coatleaf" ? [0, 0, 0] : [1, 1, 1])),
+    new F.Vector(0, 0, 0), 1, 0, 0, 1.5, undefined, undefined, 0, MATERIAL === "coatleaf" ? new F.Vector(1, 1, 1) : undefined, undefined, undefined, undefined, undefined,
     undefined, undefined, 1, 0.03, 1.5,
     new F.Vector(...(MATERIAL === "coattint" ? [0.9, 0.6, 0.3] : [1, 1, 1])))
   : MATERIAL === "tint" ? new F.Material(new F.Vector(0, 0, 0), new F.Vector(0, 0, 0), 0.2, 0, 0, 1.5, undefined,
