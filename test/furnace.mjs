@@ -93,6 +93,8 @@
 // as a frame is the mean of its samples, however many. Black until its last frame but one and white in the last (mode
 // changed), it has its albedo in that one frame through ReSTIR, within 2%, whose black samples weigh nothing there. That one
 // frame may have black pixels, where a sample of the rough metal leaves into the square.
+// A scene without any object (argument empty), as a page draws until its first one is loaded, shows the ambient light in
+// every pixel, path traced, through ReSTIR and rasterized (mode raster), without an error of the device.
 // Every other row draws by the path tracer a page starts with; mode skyless counts only frames of the one without a sky,
 // which a scene without an environment map changes over to.
 import { spawnSync } from "node:child_process";
@@ -334,7 +336,7 @@ else if (MATERIAL === "shell") {
   // A white sky: the walk reads texels times 255, so 1 / 255, which half floats hold to 1.5e-5
   engine.scene.environmentMap = { imageArray: new Float16Array(4 * 2 * 3).fill(1 / 255), imageSize: new F.Vector(4, 2), gamma: 1, exposure: 1 };
 }
-else engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles, material, label: "prism" })).transform.scale(new F.Vector(...SCALE));
+else if (MATERIAL !== "empty") engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles, material, label: "prism" })).transform.scale(new F.Vector(...SCALE));
 // The raster's twin in world space, on the left
 if (twin) triangles.length = 0, [[0, 1, 2], [0, 2, 3]].forEach((t) => push(t.map((k) => metal[k].map((c, i) => c - twin * (i === 0))),
   t.map(() => [0, tilt, 0.5]))), engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles, material, label: "twin" }));
@@ -419,6 +421,7 @@ engine.renderer.renderFrame = async (...args) => {
   if (MATERIAL in LAMPLIT) console.log(`lamplit ${mean.toFixed(4)} of ${LAMPLIT[MATERIAL]}`), process.exit(Math.abs(mean / LAMPLIT[MATERIAL] - 1) < 0.03 ? 0 : 1);
   if (MATERIAL === "cylinder") console.log(`columns within ${(100 * deviation((p) => pixels[p], SIZE)).toFixed(2)}% of their mirror images`),
     process.exit(deviation((p) => pixels[p], SIZE) < 0.02 ? 0 : 1);
+  if (MATERIAL === "empty") process.exit(pixels.every((v) => Math.abs(v - 1) < 1e-6) ? 0 : 1);
   // Two orders above the trace shadow rays ending short of the light let past occluders that close to it, ninety times
   // below the lifted end's; ReSTIR's reuse spreads that trace over every pixel, so its count bounds the other modes alone
   // Light through a surface letting it through: the slab's half of what it receives, the floor's half under the glass
