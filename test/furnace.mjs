@@ -92,6 +92,12 @@
 // A square seen in the middle of an image's last column (argument border), whose rows are white to the fourth of eight and
 // black from there, shines white in its third row on the left; on the right, in the middle of the last row, half as
 // bright, as the image repeats: a neighbour texel past the border is the first one of the same row or column.
+// webgl2.mjs's coloured glass, closed and a pane (arguments glassemitter, glassthrough, glasslamp, glassfrosted and
+// glasspanel), returns the same values, and a white wall lit by a lamp of 20 in the middle of such a block of IOR 1 and edge 1,
+// 2.5 away and at a cosine of 0.6 (argument glasswall), 12 / (PI * 6.25) a^0.625, with a clear open pane within the block too
+// (argument glasslayer), and through the block's side alone, an open pane that absorbs nothing (argument glassopen),
+// 12 / (PI * 6.25), within 0.5%, the frosted and ReSTIR's 2%. A lamp's light starts on its surface, on average two thirds of
+// its radius nearer than its middle, and is absorbed over that much less.
 // The metal's square drawing two samples per pixel in the middle third of its frames (mode samples) holds its albedo still,
 // as a frame is the mean of its samples, however many. Black until its last frame but one and white in the last (mode
 // changed), it has its albedo in that one frame through ReSTIR, within 2%, whose black samples weigh nothing there. That one
@@ -119,6 +125,10 @@ const SIZE = LOW ? 16 : 64, FRAMES = process.argv[2] === "cylinder" ? 4096 : pro
 const S = 2 / Math.hypot(2, 0.25), BACKLIT = 4 / Math.PI * S * Math.atan(S), PANE = 5 * Math.SQRT1_2 / (Math.PI * 4.5), SHEEN = 0.2671, VELVET = 0.2800, GLOSSY = 0.9986, ANISO = [0.9778, 0.9176];
 const TINT = [0.0593, 0.0498, 0.0450];
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712], coatleaf: [1, 1, 1] };
+// The glass's value where it absorbs nothing, the way through it, a lamp's less 2 / 3 of its radius, its depth, 0 of a plane, what lies in or behind it, and the bounces
+const FROST = MATERIAL === "glassfrosted" || MATERIAL === "glasspanel", TINTS = FROST ? [0.97, 0.84, 0.67] : [0.9, 0.5, 0.2];
+const GLASS = { glassemitter: [0.864, 0.8, 2, -0.8, 7], glassthrough: [0.864 * 0.96, 0.8, 0.8, -1, 2], glasslamp: [3.84 / (Math.PI * 1.16 ** 1.5),
+  0.5 + 1.16 ** 0.5 - 0.02 / 3, 2, -0.5, 1], glassfrosted: [0.4984, 4 - 0.1 / 3, 5, 0, 0], glasspanel: [0.4984, 0, 0, 0, 7], glasswall: [12 / (Math.PI * 6.25), 0.625 - 0.02 / 3, 1, 0, 7], glasslayer: [12 / (Math.PI * 6.25), 0.625 - 0.02 / 3, 1, 0, 7], glassopen: [12 / (Math.PI * 6.25), 0, 0, 0, 7] }[MATERIAL];
 // The channels' values a coat or the dispersive prism meets
 const CHANNELS = MATERIAL === "dispersive" ? [1, 1, 1] : COATED[MATERIAL];
 // Through ReSTIR, whose pixels share samples, a coat row or the dispersive row is eight independent realisations: this
@@ -304,6 +314,25 @@ else if (MATERIAL === "border") {
       [...t.flatMap(([a, y]) => [x + a, y, 0]), 0, 0, 1, 0, 0, 1, 0, 0, 1, ...t.flatMap(() => [u / 8, v / 8])]),
       material: new F.Material(new F.Vector(0, 0, 0), new F.Vector(1, 1, 1), 1, 0, 0, 1), label: "tile" })).emissive = new F.EmissiveTexture({ width: 8, height: 8 });
 }
+else if (GLASS) {
+  const [, , depth, within, bounces] = GLASS, wall = MATERIAL === "glasswall" || MATERIAL === "glasslayer" || MATERIAL === "glassopen", black = new F.Vector(0, 0, 0), white = new F.Vector(1, 1, 1);
+  // The box of 4 x 4 x depth behind the plane z = 0, its diagonals beside the picture's middle, or of edge 1 about (2, 0, 1.5), wound and smooth outward, or of no depth its front alone, the edge's side to the wall
+  const middle = wall ? [2, 0, 1.5] : [0.3, 0.1, -depth / 2], h = wall ? [0.5, 0.5, 0.5] : [2, 2, depth / 2];
+  const face = (k, s) => { const at = (a, b) => { const q = [...middle]; q[k] += s * h[k]; q[(k + 1) % 3] += a * s * h[(k + 1) % 3];
+    q[(k + 2) % 3] += b * h[(k + 2) % 3]; return q; }, n = [0, 1, 2].map((j) => j === k ? s : 0);
+    return [[at(-1, -1), at(1, -1), at(1, 1)], [at(-1, -1), at(1, 1), at(-1, 1)]].flatMap((t) => [...t.flat(), ...n, ...n, ...n, 0, 0, 0, 0, 0, 0]); };
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: depth ? [0, 1, 2].flatMap((k) => [...face(k, -1), ...face(k, 1)]) : face(wall ? 0 : 2, wall ? -1 : 1), label: "glass",
+    material: new F.Material(white, black, FROST ? 0.7 : 0, 0, 1, wall ? 1 : 1.5, new F.Vector(...TINTS)) }));
+  if (MATERIAL === "glasslayer") h[0] /= 2, engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: face(0, -1), label: "pane",
+    material: new F.Material(white, black, 0, 0, 1, 1, white) }));
+  if (within || wall) engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-1, -1], [1, -1], [1, 1]], [[-1, -1], [1, 1], [-1, 1]]].flatMap((t) =>
+    [...t.flatMap(([x, y]) => [x + 0.3, y + 0.1, within]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]), label: "within",
+    material: wall || MATERIAL === "glasslamp" ? new F.Material(white, black, 1, 0, 0, 1) : new F.Material(black, new F.Vector(0.9, 0.9, 0.9), 1, 0, 0, 1) }));
+  if (FROST) engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 0, -4), white, 0.7, 0.05));
+  if (wall) engine.scene.addPointLight(new F.PointLight(new F.Vector(...middle), white, 20, 0.01));
+  if (MATERIAL === "glasslamp") engine.scene.addPointLight(new F.PointLight(new F.Vector(1, 0, -0.1), white, 10, 0.01));
+  engine.config.maxBounces = bounces;
+}
 else if (MATERIAL === "leaning" && MODE === "raster") {
   // The plate spans x and the slope [0, -s, c], its front wound along [0, c, s], its back 0.05 behind it
   const [c, s] = [Math.cos(11 * Math.PI / 180), Math.sin(11 * Math.PI / 180)], p = (u, v, d) => [u, -s * v - c * d, c * v - s * d];
@@ -381,7 +410,7 @@ if (MATERIAL === "lit" || MATERIAL === "translucent" || MATERIAL === "glossy" ||
     material: MATERIAL === "lamp" ? new F.Material(new F.Vector(0.25, 0.25, 0.25), new F.Vector(0.75, 0.75, 0.75), 0, 1, 0)
       : new F.Material(new F.Vector(0, 0, 0), new F.Vector(1, 1, 1), 1, 0, 0, 1), label: "box" }));
 }
-engine.scene.ambientLight = MATERIAL in LAMPLIT || MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "border" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
+engine.scene.ambientLight = GLASS || MATERIAL in LAMPLIT || MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "border" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
 engine.camera.position = new F.Vector(0, 0.5, 3);
 engine.camera.direction = new F.Vector(0, 0.15);
 if (MODE === "raster") engine.renderer = "rasterizer";
@@ -391,7 +420,7 @@ if (MATERIAL === "raster") engine.renderer = "rasterizer",
 if (MATERIAL in LAMPLIT || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" || MATERIAL === "upright" || MATERIAL === "border")
   engine.camera.position = new F.Vector(placed(MATERIAL), 0, away(MATERIAL)), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 1;
 else if (MATERIAL === "hidden") engine.camera.position = new F.Vector(5, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 60;
-else if (square || thin || MATERIAL === "lamp" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "cylinder" || MATERIAL === "shell") engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0),
+else if (square || thin || GLASS || MATERIAL === "lamp" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "cylinder" || MATERIAL === "shell") engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0),
   engine.camera.fov = twin || MATERIAL === "cylinder" || MATERIAL === "shell" ? 40 : 1;
 // Off the diagonal of the box's walls and the sheet, an edge its rays would slip through
 if (MATERIAL === "lamp" || MATERIAL === "leaning" || MATERIAL === "mirrored") engine.camera.position = new F.Vector(0.3, 0.1, 3);
@@ -499,6 +528,11 @@ engine.renderer.renderFrame = async (...args) => {
   const tinted = channels.map((c) => {
     const px = Array.from(c, (v) => v / FRAMES), m = px.reduce((a, b) => a + b) / px.length;
     return [m, Math.sqrt(px.reduce((a, v) => a + (v - m) ** 2, 0) / px.length / px.length)]; });
+  if (GLASS) {
+    const due = TINTS.map((a) => GLASS[0] * a ** GLASS[1]);
+    console.log(`channels ${tinted.map(([m]) => m.toFixed(4)).join(", ")} of ${due.map((x) => x.toFixed(4)).join(", ")}`);
+    process.exit(tinted.every(([m], k) => Math.abs(m / due[k] - 1) < (FROST || MODE === "restir" ? 0.02 : 0.005)) ? 0 : 1);
+  }
   if (CHANNELS || MATERIAL === "tint") console.log(
     `channels ${tinted.map(([m]) => m.toFixed(4)).join(", ")} of ${(CHANNELS ?? TINT).join(", ")}`);
   if (MATERIAL === "clearmetal") console.log(`halves ${half(-1).toFixed(4)} and ${half(1).toFixed(4)}`), process.exit(Math.abs(half(-1) - half(1)) < 0.004 ? 0 : 1);
