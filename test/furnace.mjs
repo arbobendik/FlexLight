@@ -111,6 +111,15 @@ const gpu = create([]);
 let device, estimate;
 // The renderer's own estimate of each frame, layer 0 of its temporal input, kept readable
 const hookDevice = (d) => {
+  // Firefox's compiler, naga, refuses a whole shader for a storage texture as a function's argument, and for a function
+  // returning a value that ends in a loop, without a return after it
+  const createShaderModule = d.createShaderModule.bind(d);
+  d.createShaderModule = (desc) => {
+    for (const [, name, head, body] of desc.code.matchAll(/^fn (\w+)\(([^{]*)\{([^]*?)^\}/gm))
+      if (/texture_storage_/.test(head) || /->/.test(head) && /^ {4}loop\b/.test(body.match(/^ {4}[^\s{}].*$/gm)?.at(-1)))
+        console.error(`Firefox refuses ${name}`), process.exit(1);
+    return createShaderModule(desc);
+  };
   const createTexture = d.createTexture.bind(d);
   d.createTexture = (desc) => {
     const size = ArrayBuffer.isView(desc.size) ? Array.from(desc.size) : desc.size;
