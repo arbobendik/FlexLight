@@ -46,7 +46,7 @@ class TypedArrayReimplementation<T extends TypedArray> {
     private readonly stringTag: StringTag<T>;
 
     readonly BYTES_PER_ELEMENT: number;
-    readonly buffer: ArrayBuffer;
+    buffer: ArrayBuffer;
     private arrayView: T;
     // Add offset as custom property
     offset: number;
@@ -157,6 +157,7 @@ class TypedArrayReimplementation<T extends TypedArray> {
     }
 
     swapBuffer(buffer: ArrayBuffer) {
+        this.buffer = buffer;
         this.setArrayView(new this.TypedArrayConstructor(buffer, this.byteOffset, this.length));
     }
 
