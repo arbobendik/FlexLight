@@ -112,29 +112,22 @@ struct Intersect{
 };
 
 
-fn moellerTrumbore(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, l: f32) -> Intersect {
-    let edge1: vec3<f32> = b - a;
-    let edge2: vec3<f32> = c - a;
-    let pvec: vec3<f32> = cross(ray.unit_direction, edge2);
-    let det: f32 = dot(edge1, pvec);
-    if(abs(det) < BIAS) {
+fn rayTriangle(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, l: f32) -> Intersect {
+    // Each edge's volume with the ray, of its corners' sum and difference: the triangle beyond the edge finds the same but
+    // for the sign, so that a ray along it meets one of both. No volume at all: no triangle, or one the ray only grazes
+    let v0: vec3<f32> = a - ray.origin;
+    let v1: vec3<f32> = b - ray.origin;
+    let v2: vec3<f32> = c - ray.origin;
+    let u: f32 = dot(cross(v2 + v0, v2 - v0), ray.unit_direction);
+    let v: f32 = dot(cross(v0 + v1, v0 - v1), ray.unit_direction);
+    let w: f32 = dot(cross(v1 + v2, v1 - v2), ray.unit_direction);
+    if(u + v + w == 0.0f || (min(min(u, v), w) < 0.0f && max(max(u, v), w) > 0.0f)) {
         return Intersect(vec2<f32>(0.0f, 0.0f), 0.0f);
     }
-    let inv_det: f32 = 1.0f / det;
-    let tvec: vec3<f32> = ray.origin - a;
-    let u: f32 = dot(tvec, pvec) * inv_det;
-    if(u < BIAS || u > 1.0f) {
-        return Intersect(vec2<f32>(0.0f, 0.0f), 0.0f);
-    }
-    let qvec: vec3<f32> = cross(tvec, edge1);
-    let v: f32 = dot(ray.unit_direction, qvec) * inv_det;
-    let uv_sum: f32 = u + v;
-    if(v < BIAS || uv_sum > 1.0f) {
-        return Intersect(vec2<f32>(0.0f, 0.0f), 0.0f);
-    }
-    let s: f32 = dot(edge2, qvec) * inv_det;
+    let n: vec3<f32> = cross(v2 - v0, v0 - v1);
+    let s: f32 = dot(v0, n) / dot(ray.unit_direction, n);
     if(s <= l && s > BIAS) {
-        return Intersect(vec2<f32>(u, v), s);
+        return Intersect(vec2<f32>(u, v) / (u + v + w), s);
     } else {
         return Intersect(vec2<f32>(0.0f, 0.0f), 0.0f);
     }
@@ -206,9 +199,8 @@ fn traverseTriangleBVH(instance_index: u32, ray: Ray, max_len: f32, skip: Hit) -
         let bv4 = access_triangle_bounding_vertices(vertex_offset + 4u);
 
         if (indicator_and_children.x == 0u) {
-            // Run Moeller-Trumbore algorithm for both triangles
             // Test if ray even intersects
-            let intersect0: Intersect = moellerTrumbore(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, hit.distance * len_factor);
+            let intersect0: Intersect = rayTriangle(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, hit.distance * len_factor);
             if (intersect0.distance != 0.0 && !(instance_index == skip.instance_index
                 && triangle_instance_offset / TRIANGLE_SIZE + indicator_and_children.y == skip.triangle_index)) {
                 // Calculate intersection point
@@ -220,7 +212,7 @@ fn traverseTriangleBVH(instance_index: u32, ray: Ray, max_len: f32, skip: Hit) -
 
             if (indicator_and_children.z != UINT_MAX) {
                 // Test if ray even intersects
-                let intersect1: Intersect = moellerTrumbore(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, hit.distance * len_factor);
+                let intersect1: Intersect = rayTriangle(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, hit.distance * len_factor);
                 if (intersect1.distance != 0.0 && !(instance_index == skip.instance_index
                     && triangle_instance_offset / TRIANGLE_SIZE + indicator_and_children.z == skip.triangle_index)) {
                     // Calculate intersection point
