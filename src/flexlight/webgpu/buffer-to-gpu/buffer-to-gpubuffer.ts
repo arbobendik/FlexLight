@@ -4,6 +4,11 @@ import { TypedArray } from "../../common/buffer/typed-array-view";
 import { BufferToGPU } from "../../common/buffer/buffer-to-gpu";
 import { BufferManager } from "../../common/buffer/buffer-manager";
 
+// Bytes of the largest struct the shaders bind an array of, FlexKernels' Material, by WGSL's layout; Transform has 64, Light 48.
+// An empty buffer gets this size, as WebGPU refuses one that holds no element of its array. A filled one keeps its own, by
+// which the shaders count the instances
+const LARGEST_STRUCT_BYTES = 192;
+
 export class BufferToGPUBuffer<T extends TypedArray> extends BufferToGPU {
     protected bufferManager: BufferManager<T>;
     readonly MIN_BUFFER_LENGTH: number;
@@ -19,7 +24,7 @@ export class BufferToGPUBuffer<T extends TypedArray> extends BufferToGPU {
     constructor(bufferManager: BufferManager<T>, device: GPUDevice, label: string = "") {
         super();
 
-        this.MIN_BUFFER_LENGTH = 1 * bufferManager.viewConstructor.prototype.BYTES_PER_ELEMENT;
+        this.MIN_BUFFER_LENGTH = LARGEST_STRUCT_BYTES / bufferManager.viewConstructor.prototype.BYTES_PER_ELEMENT;
         // Save device for future use
         this.device = device;
         // Save buffer manager for future use
@@ -29,7 +34,7 @@ export class BufferToGPUBuffer<T extends TypedArray> extends BufferToGPU {
         // Bind GPUBuffer to BufferManager
         bufferManager.bindGPUBuffer(this);
         // Create GPUBuffer
-        this.size = Math.max(bufferManager.length, this.MIN_BUFFER_LENGTH);
+        this.size = bufferManager.length || this.MIN_BUFFER_LENGTH;
         this._gpuBuffer = device.createBuffer({
             size: this.size * this.bufferManager.viewConstructor.prototype.BYTES_PER_ELEMENT, 
             usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
@@ -43,7 +48,7 @@ export class BufferToGPUBuffer<T extends TypedArray> extends BufferToGPU {
     // Reconstruct GPUBuffer from BufferManager, necessary if BufferManager is resized
     reconstruct = () => {
         // Get new byte length
-        const newSize = Math.max(this.bufferManager.length, this.MIN_BUFFER_LENGTH);
+        const newSize = this.bufferManager.length || this.MIN_BUFFER_LENGTH;
         const newByteLength = newSize * this.bufferManager.viewConstructor.prototype.BYTES_PER_ELEMENT;
         // Destroy old GPUBuffer if new byte length is greater than current byte length
         if (this.size !== newSize) {
