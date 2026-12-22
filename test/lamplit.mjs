@@ -5,16 +5,17 @@
 // give a quarter. A lamp only two of its radii away, all above the floor (argument near), lights it as its centre would,
 // I * cos / (PI * d^2) = 0.5. In the floor's place a small white leaf, half diffuse and half Translucent BSDF, whose plane
 // cuts a lamp of radius 0.5 beside it, 0.1 below its centre (argument cut): both sides take the light each gets of the
-// lamp's cone, 0.5 / PI * I / (PI 0.5^2) * integral |n . l| dl = 0.4758 by quadrature, 29 % of it from the part beyond.
+// lamp's cone, 0.5 / PI * I / (PI 0.5^2) * integral |n . l| dl = 0.2379 by quadrature, 29 % of it from the part beyond.
 // A sheet covering the floor from the lamp, facing it (argument under) or away (argument underback), leaves the floor black.
 // A white ball of 32 x 16 smooth faces under a lamp 84 degrees off its middle, which all of its faces there still see (argument
 // ball), shades nothing of itself: 2 cos(84 deg) = 0.2091.
 // Turned by 37 degrees about y and moved by 300 along x (arguments nearfar and cutfar), where floats lie 3e-5 apart, floor
-// and leaf return the same, as no light changes with a scene's place.
+// and leaf return the same, as no light changes with a scene's place. A second leaf 0.05 behind the first, now smooth over a curve, the lamp behind
+// both, leaves it black by direct light alone (arguments shut and shutfar), rasterized.
 // A lamp 1000 away and only 2 degrees above the floor, whose light meets again at once whatever part of the floor its rays start
 // below, lights it by 0.5 near the origin (argument low), seen from 30 above (argument lowaway) and turned and moved by 30
 // (argument lowmid), and the leaf there by half of that (argument lowleafmid).
-export const LAMPLIT = { edge: 0.1956, near: 0.5, cut: 0.4758, under: 0, underback: 0, ball: 0.2091, nearfar: 0.5, cutfar: 0.4758, low: 0.5, lowaway: 0.5, lowmid: 0.5, lowleafmid: 0.25 };
+export const LAMPLIT = { edge: 0.1956, near: 0.5, cut: 0.2379, under: 0, underback: 0, ball: 0.2091, nearfar: 0.5, cutfar: 0.2379, low: 0.5, lowaway: 0.5, lowmid: 0.5, lowleafmid: 0.25, shut: 0, shutfar: 0 };
 export const placed = (name) => name.endsWith("far") ? 300 : name.endsWith("mid") ? 30 : 0, away = (name) => name === "lowaway" ? 30 : 3;
 const square = ([x, y], [u, v], z, up) => [[[x, y, z], [u, y, z], [u, v, z]], [[x, y, z], [u, v, z], [x, v, z]]].flatMap(([a, b, c]) =>
   [...a, ...(up > 0 ? b : c), ...(up > 0 ? c : b), 0, 0, up, 0, 0, up, 0, 0, up, 0, 0, 0, 0, 0, 0]);
@@ -25,10 +26,15 @@ export const instanceLamplit = async (F, scene, name) => {
   const instance = async (triangles, material, label) => scene.instance(await F.Prototype.fromTriangleArray({ material, label,
     triangles: triangles.flatMap((_, i) => i % 24 < 18 && i % 3 === 0 ? place(triangles.slice(i, i + 3)) : i % 24 < 18 ? [] : [0]) })).transform.move(far, 0, 0);
   const lamp = (p, intensity, radius) => { const [x, y, z] = place(p); scene.addPointLight(new F.PointLight(new F.Vector(x + far, y, z), white, intensity, radius)); };
-  if (name.startsWith("cut")) {
+  if (name.startsWith("cut") || name.startsWith("shut")) {
     const half = new F.Vector(0.5, 0.5, 0.5);
-    await instance(square([-0.3, -0.3], [0.3, 0.3], 0, 1), new F.Material(half, black, 1, 0, 0, 1, undefined, undefined, undefined, half), "leaf");
-    return lamp([1, 0, 0.1], 4 * Math.PI, 0.5);
+    const shut = name.startsWith("shut"), leaf = square([-0.3, -0.3], [0.3, 0.3], 0, 1), material = new F.Material(half, black, 1, 0, 0, 1, undefined, undefined, undefined, half);
+    // Smooth over the curve of a sphere of radius 1/3 about [0, 0, -1/3], which lifts a floor's rays by up to 0.075
+    if (shut) for (let t = 0; t < 48; t += 24) for (let k = t; k < t + 9; k += 3) { const n = [3 * leaf[k], 3 * leaf[k + 1], 1], l = Math.hypot(...n); n.forEach((c, i) => leaf[k + 9 + i] = c / l); }
+    await instance(leaf, material, "leaf");
+    if (shut) await instance([-2, -1, -0.05, 0, 2, -0.05, 2, -1, -0.05, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, 0, 0, 0, 0], material, "shade"), lamp([0, 0, -3], 4 * Math.PI, 0.1);
+    else lamp([1, 0, 0.1], 2 * Math.PI, 0.5);
+    return;
   }
   if (name === "ball") {
     const at = (i, j) => { const u = (i + 0.3) * Math.PI / 16, v = j * Math.PI / 16; return [Math.sin(v) * Math.sin(u), Math.cos(v), Math.sin(v) * Math.cos(u)]; }, triangles = [];

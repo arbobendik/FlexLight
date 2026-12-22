@@ -33,7 +33,8 @@
 // light of intensity 0.7 four behind a sheet of frosted glass of roughness 0.7 and IOR 1.5 seen from the front (argument
 // frosted) shines through as path traced by WebGPU, 0.4947, within 2%, not dropped as behind the normal.
 // lamplit.mjs's lamps light a floor in an edge's soft shadow and near them (arguments edge, near, rasteredge and
-// rasternear), and a leaf whose plane cuts one path traced (argument cut), by their whole cones, 300 away from the origin too (arguments nearfar, rasternearfar and cutfar), a single frame's noise averaged over 256 x 256 pixels in the rasterizer.
+// rasternear), and a leaf whose plane cuts one (arguments cut and rastercut), by their whole cones, 300 away from the origin too
+// (arguments nearfar, rasternearfar, cutfar and rastercutfar), and rasterized a leaf shut off by another (arguments rastershut and rastershutfar), a single frame's noise averaged over 256 x 256 pixels in the rasterizer.
 // A row whose graphics context is lost at frame 64 and given back (second argument restored) holds the same value, drawn anew.
 // Under a sheet facing the lamp or away from it the floor stays black, and a ball shades nothing of itself, rasterized (arguments
 // rasterunder, rasterunderback and rasterball).
