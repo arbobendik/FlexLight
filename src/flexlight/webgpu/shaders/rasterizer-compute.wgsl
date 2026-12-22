@@ -200,15 +200,22 @@ fn sample(material: Material, camera_ray: Ray, init_random_state: u32, smooth_n:
             light_dir = dir;
         } else if (light.is_area_light == 0.0f) {
             // CASE 1: Point light
-            // Yeild random sphere and update state
-            let random_sphere: RandomSphere = random_sphere(random_state);
-            random_state = random_sphere.state;
-            let light_position = light.position + random_sphere.value * light.variance;
+            // Yeild random values and update state
+            let random_u: Random = pcg(random_state);
+            let random_v: Random = pcg(random_u.state);
+            random_state = random_v.state;
+            // Uniform over the cone the light's sphere fills, as FlexKernels' walk samples it, as far as the sphere's centre
+            let d: f32 = distance(light.position, camera_ray.origin);
+            let light_position: vec3<f32> = camera_ray.origin + d * sampleSphere(light.position, light.variance, camera_ray.origin, random_u.value, random_v.value);
+            // Radiance I / (PI R^2) times the cone's solid angle, 2 PI sin^2 / (1 + cos_theta_max), 4 PI inside, sin^2 = (R / d)^2
+            // => I / d^2 * 2 / (1 + cos_theta_max), I / d^2 * 4 / sin^2 inside
+            let sin2: f32 = light.variance * light.variance / (d * d);
+            let intensity: f32 = light.intensity * select(4.0f / sin2, 2.0f / (1.0f + sqrt(max(1.0f - sin2, 0.0f))), sin2 < 1.0f);
             // Alter light source position according to variation.
             let dir: vec3<f32> = light_position - camera_ray.origin;
             let len: f32 = length(dir);
             // Apply inverse square law
-            let brightness: vec3<f32> = light.color * light.intensity / (len * len);
+            let brightness: vec3<f32> = light.color * intensity / (len * len);
             let l: vec3<f32> = dir / len;
             // Calculate BSDF for light
             // The light across the face by the geometry normal reaches the lobes that refract or pass through
