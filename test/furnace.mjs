@@ -71,7 +71,9 @@
 // smooth, its corner normals the diagonals of the faces meeting there, lets light through from where rays enter it,
 // not from a start lifted past its far side: of white Translucent BSDF lit from behind by the black square emitting
 // white a quarter below it (argument slab), more than half of it; of rough clear glass of IOR 1.5 a quarter above the
-// pane's floor (argument glasspane), the floor more than half as bright as without it, path traced.
+// pane's floor (argument glasspane), the floor more than half as bright as without it, path traced. A closed box whose
+// walls emit 0.75 and mirror 0.25 (argument lamp) comes out white, 0.75 / (1 - 0.25), though each reflected ray passes a
+// black point light: the light's number, 1, is the box's, whose wall behind it the ray going on must still meet.
 import { spawnSync } from "node:child_process";
 import { create, globals } from "webgpu";
 import { deviation, instanceCylinders } from "./cylinder.mjs";
@@ -227,6 +229,13 @@ else if (MATERIAL === "slab" || MATERIAL === "glasspane") {
     material: MATERIAL === "slab" ? new F.Material(black, black, 1, 0, 0, 1, undefined, undefined, undefined, white)
       : new F.Material(white, black, 0.5, 0, 1, 1.5), label: MATERIAL }));
 }
+else if (MATERIAL === "lamp") {
+  // Instance 0, a black triangle aside. Light 0 is the scene's own, so this one's number is 1, as the box's below
+  const black = new F.Vector(0, 0, 0);
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [2, 0, -1, 2.5, 0, -1, 2, 0.5, -1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0],
+    material: new F.Material(black, black, 1, 0, 0, 1), label: "aside" }));
+  engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 0, -1), black, 0, 1));
+}
 else if (MATERIAL === "hidden") {
   const lit = [], dark = [];
   for (let k = 0; k < 3; k++) for (const s of [-1, 1]) {
@@ -267,7 +276,7 @@ if (MATERIAL === "veiled") engine.scene.instance(await F.Prototype.fromTriangleA
   [[-4, -4], [4, 4], [-4, 4]]].flatMap((t) => [...t.flatMap(([x, y]) => [x, y, -0.125]), ...t.flatMap(() => [0, 0, 1]), 0, 0, 0, 0, 0, 0]),
   material: new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0, 0, 1, 1), label: "veil" }));
 // Lit, the prism stands in a closed box whose faces, wound and smooth along the inward normal, emit white
-if (MATERIAL === "lit" || MATERIAL === "translucent" || MATERIAL === "glossy") {
+if (MATERIAL === "lit" || MATERIAL === "translucent" || MATERIAL === "glossy" || MATERIAL === "lamp") {
   const box = [];
   for (let k = 0; k < 3; k++) for (const s of [-1, 1]) {
     const at = (a, b) => [0, 1, 2].map((j) => j === k ? 4 * s : j === (k + 1) % 3 ? -4 * a * s : 4 * b);
@@ -275,9 +284,10 @@ if (MATERIAL === "lit" || MATERIAL === "translucent" || MATERIAL === "glossy") {
     for (const t of [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]) box.push(...t.flat(), ...n, ...n, ...n, 0, 0, 0, 0, 0, 0);
   }
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: box,
-    material: new F.Material(new F.Vector(0, 0, 0), new F.Vector(1, 1, 1), 1, 0, 0, 1), label: "box" }));
+    material: MATERIAL === "lamp" ? new F.Material(new F.Vector(0.25, 0.25, 0.25), new F.Vector(0.75, 0.75, 0.75), 0, 1, 0)
+      : new F.Material(new F.Vector(0, 0, 0), new F.Vector(1, 1, 1), 1, 0, 0, 1), label: "box" }));
 }
-engine.scene.ambientLight = MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "hidden" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
+engine.scene.ambientLight = MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
 engine.camera.position = new F.Vector(0, 0.5, 3);
 engine.camera.direction = new F.Vector(0, 0.15);
 if (MODE === "raster") engine.renderer = "rasterizer";
@@ -287,8 +297,10 @@ if (MATERIAL === "raster") engine.renderer = "rasterizer",
 if (MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane")
   engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 1;
 else if (MATERIAL === "hidden") engine.camera.position = new F.Vector(5, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 60;
-else if (square || thin || MATERIAL === "cylinder" || MATERIAL === "shell") engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0),
+else if (square || thin || MATERIAL === "lamp" || MATERIAL === "cylinder" || MATERIAL === "shell") engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0),
   engine.camera.fov = twin || MATERIAL === "cylinder" || MATERIAL === "shell" ? 40 : 1;
+// Off the diagonal of the box's walls, an edge its rays would slip through
+if (MATERIAL === "lamp") engine.camera.position = new F.Vector(0.3, 0.1, 3);
 
 // Each frame's estimate summed per pixel, then the bounds checked over their mean
 const channels = [0, 1, 2].map(() => new Float64Array(SIZE * SIZE)), sum = new Float64Array(SIZE * SIZE);
@@ -361,7 +373,7 @@ engine.renderer.renderFrame = async (...args) => {
     : MATERIAL === "sheen" ? meets(mean, error, SHEEN) : MATERIAL === "velvet" ? meets(mean, error, VELVET)
     : MATERIAL === "sheenwhite" ? (MODE === "restir" ? mean > 0.98 && mean <= 1 : mean > 0.99 && mean <= 1 + 4 * error)
     : (thin || MATERIAL === "shell") && MODE !== "restir" ? Math.abs(mean - 1) < 4 * error : Math.abs(mean - 1) < 0.02)
-    && (MATERIAL === "lit" || MATERIAL === "metal" || MATERIAL === "glossy" || aniso || thin || sheen || MATERIAL === "shell"
+    && (MATERIAL === "lit" || MATERIAL === "lamp" || MATERIAL === "metal" || MATERIAL === "glossy" || aniso || thin || sheen || MATERIAL === "shell"
       || MATERIAL in COATED || MATERIAL === "dispersive" || brightest < 1.05)
     && ((MATERIAL === "lit" || thin) && MODE === "restir" || MATERIAL === "sheen" || MATERIAL === "velvet" || aniso
       || MATERIAL === "tint" || MATERIAL in COATED || MATERIAL === "dispersive" || MATERIAL === "shell" || black === 0)
