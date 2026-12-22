@@ -42,6 +42,8 @@ const loadTexture = async (textureUrl: string, textureType: "normal" | "albedo" 
 
 let camera: Camera = engine.camera;
 let scene: Scene = engine.scene;
+// The sky loads later
+scene.expectsEnvironmentMap = true;
 
 // Set camera perspective and position.
 [camera.position.x, camera.position.y, camera.position.z] = [-12.4, 5.4, -17.3];
@@ -54,7 +56,7 @@ let scene: Scene = engine.scene;
 
 scene.ambientLight = new Vector(0.1, 0.1, 0.1);
 let environmentMapURL = staticPath + "textures/house_2k.hdr";
-fetch(environmentMapURL).then(response => response.arrayBuffer()).then(arrayBuffer => scene.environmentMap = new EnvironmentMap(new DataView(arrayBuffer), 0.075, 1, 1));
+fetch(environmentMapURL).then(response => response.arrayBuffer()).then(arrayBuffer => scene.environmentMap = new EnvironmentMap(new DataView(arrayBuffer), 0.0104)).catch(error => { scene.expectsEnvironmentMap = false; throw error; });
 
 const loadObj = async (model: string) => {	
 	console.log('loading ' + model);

@@ -20,6 +20,8 @@ controlPanel.appendChild(configUI);
 
 let camera: Camera = engine.camera;
 export let scene: Scene = engine.scene;
+// The sky loads later
+scene.expectsEnvironmentMap = true;
 
 const loadTexture = async (textureUrl: string, textureType: "normal" | "albedo" |  "emissive" | "roughness" | "metallic"): Promise<Texture> => {
 	let promise = new Promise<HTMLImageElement>((resolve) => {
@@ -110,7 +112,7 @@ for await (let prototype of sponzaGenerator) {
 scene.ambientLight = new Vector(0.1, 0.1, 0.1);
 
 let environmentMapURL = staticPath + "textures/house_2k.hdr";
-fetch(environmentMapURL).then(response => response.arrayBuffer()).then(arrayBuffer => scene.environmentMap = new EnvironmentMap(new DataView(arrayBuffer), 0.125, 1, 2));
+fetch(environmentMapURL).then(response => response.arrayBuffer()).then(arrayBuffer => scene.environmentMap = new EnvironmentMap(new DataView(arrayBuffer), 0.0195)).catch(error => { scene.expectsEnvironmentMap = false; throw error; });
 
 
 let light = new PointLight(new Vector(0, 100, - 10), new Vector(1, 1, 1), 80000, 5);
