@@ -107,6 +107,8 @@
 // frame may have black pixels, where a sample of the rough metal leaves into the square.
 // Diffuse and white until its last 16 frames and then of albedo 0.6 (mode dimmed), it shows 0.6 on the canvas after them,
 // within 5%, as the averaging lets go of light that changed with the scene.
+// Every other row draws by the path tracer a page starts with; mode skyless counts only frames of the one without a sky,
+// which a scene without an environment map changes over to.
 import { spawnSync } from "node:child_process";
 import { create, globals } from "webgpu";
 import { deviation, instanceCylinders } from "./cylinder.mjs";
@@ -438,8 +440,10 @@ const channels = [0, 1, 2].map(() => new Float64Array(SIZE * SIZE)), sum = new F
 const row = Math.ceil(SIZE * 16 / 256) * 256, first = new Set(), differences = [];
 let frame = 0, read = 0;
 const renderFrame = engine.renderer.renderFrame.bind(engine.renderer);
+// The path tracer without a sky compiles at once in its own mode, in no other
+Object.defineProperty(engine.renderer, "preparedAt", { get: () => MODE === "skyless" ? -Infinity : Infinity, set: () => {} });
 engine.renderer.renderFrame = async (...args) => {
-  if (frame === FRAMES) return;
+  if (frame === FRAMES || MODE === "skyless" && engine.renderer.engineState.sky) return;
   const result = renderFrame(...args);
   const buffer = device.createBuffer({ size: row * SIZE, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
   const encoder = device.createCommandEncoder();

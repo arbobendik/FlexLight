@@ -105,6 +105,8 @@ override DISPERSION: bool = false;
 override ABSORPTION: bool = false;
 // Whether the scene has a transmissive material of IOR 1: without, every occluder blocks shadow rays
 override STRAIGHT_THROUGH: bool = false;
+// Whether the scene has an environment map: without, FlexKernels reads its size as none, and the sampling of the sky compiles out
+override SKY: bool = true;
 // Whether ReSTIR reuses the initial samples: without, restir_initial writes the image itself
 override RESTIR_USED: bool = true;
 
