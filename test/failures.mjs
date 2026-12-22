@@ -32,7 +32,7 @@ check(`webgpu asked for, ${engine.api} drawing`, "This browser has no WebGPU, We
 if (engine.api !== "webgl2") process.exit(1);
 // WebGL2's constants are read as zero, everything else is a function returning something, or nothing while the context is lost
 let gone = false;
-const gl = new Proxy({}, { get: (_, name) => name === name.toUpperCase() ? 0 : () => gone ? null : {} });
+const gl = new Proxy({}, { get: (_, name) => name === "isContextLost" ? () => gone : name === name.toUpperCase() ? 0 : () => gone ? null : {} });
 document.createElement = () => Object.assign(new EventTarget(), { style: {}, getContext: () => gl });
 const canvas = document.createElement(), drawing = new FlexLight(canvas);
 said = undefined;
@@ -46,6 +46,16 @@ canvas.dispatchEvent(new Event("webglcontextrestored"));
 old();
 console.log(`context given back: asked for ${lost.defaultPrevented}, frames waiting ${frames.length}`);
 if (!lost.defaultPrevented || frames.length !== 1) process.exit(1);
+// So it does for a page that changes the renderer while the context is lost
+gone = true;
+canvas.dispatchEvent(new Event("webglcontextlost"));
+drawing.renderer = "rasterizer";
+gone = false;
+frames = [];
+canvas.dispatchEvent(new Event("webglcontextrestored"));
+console.log(`changed while lost: ${drawing.rendererType}, frames waiting ${frames.length}`);
+if (drawing.rendererType !== "rasterizer" || frames.length !== 1) process.exit(1);
+said = undefined;
 drawing.renderer.halt();
 canvas.dispatchEvent(new Event("webglcontextlost"));
 check("lost context after the stop", undefined);
