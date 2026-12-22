@@ -122,10 +122,11 @@ export class SceneBVH extends BVH<IndexedInstance | IndexedPointLight> {
 
             // Get transform
             const transform: Transform = instance.transform;
+            const rotation = transpose(transform.matrix);
             const transformedBounding: Bounding = { min: new Vector(Infinity, Infinity, Infinity), max: new Vector(-Infinity, -Infinity, -Infinity) };
             // Transform all corners
             for (let corner of corners) {
-                const transformedCorner = vector_add(matrix_vector_mul(transpose(transform.matrix), corner), transform.position);
+                const transformedCorner = vector_add(matrix_vector_mul(rotation, corner), transform.position);
                 transformedBounding.min.x = Math.min(transformedBounding.min.x, transformedCorner.x) - BIAS_32;
                 transformedBounding.min.y = Math.min(transformedBounding.min.y, transformedCorner.y) - BIAS_32;
                 transformedBounding.min.z = Math.min(transformedBounding.min.z, transformedCorner.z) - BIAS_32;
