@@ -67,7 +67,8 @@
 // (argument dispersive), returns white at every wavelength its path draws, and the channels' weights each integrate
 // to one over the spectrum, integral w_c(λ) dλ = 1, so each channel meets one: within four standard errors path traced
 // and, through ReSTIR, its channels' means over eight independent realisations within 2%, its single pixels above one
-// or black at one wavelength. Path traced, its wavelength stratified over each pixel's samples, the pixels' spread
+// or black at one wavelength. The metal's square set to transmit, of roughness 0.5 (argument clearmetal), is opaque all
+// the same: its left half returns what its right half does, which isn't set to transmit, within 0.004. Path traced, its wavelength stratified over each pixel's samples, the pixels' spread
 // about each channel's mean stays under 0.06 (0.03 measured; 0.18 drawn unstratified). A closed slab 4 x 4 x 0.05,
 // smooth, its corner normals the diagonals of the faces meeting there, lets light through from where rays enter it,
 // not from a start lifted past its far side: of white Translucent BSDF lit from behind by the black square emitting
@@ -211,13 +212,15 @@ for (let i = 0; i < SIDES; i++) {
 // The square of the metal, dielectric and raster cases, in the plane of normal (0, sqrt(3) / 2, 1 / 2) through the
 // origin
 const tilt = Math.sqrt(3) / 2, metal = [[-0.5, -0.5, tilt], [0.5, -0.5, tilt], [0.5, 0.5, -tilt], [-0.5, 0.5, -tilt]];
+// Its corner k, that of the half on one side of x = 0 where the case sets two metals side by side
+const part = (k, side) => MATERIAL === "clearmetal" ? [side * Math.max(0, side * metal[k][0]), metal[k][1], metal[k][2]] : metal[k];
 const sheen = MATERIAL === "sheen" || MATERIAL === "sheenwhite" || MATERIAL === "velvet";
 const aniso = MATERIAL === "aniso" || MATERIAL === "anisoturned";
 const square = MATERIAL === "metal" || MATERIAL === "glossy" || MATERIAL === "dielectric" || MATERIAL === "raster"
-  || sheen || aniso || MATERIAL === "tint" || MATERIAL in COATED;
+  || sheen || aniso || MATERIAL === "tint" || MATERIAL in COATED || MATERIAL === "clearmetal";
 const SCALE = MODE === "scaled" ? [1, 2, 1] : [1, 1, 1], twin = MATERIAL === "raster" && MODE === "scaled" ? 0.6 : 0;
 const scaled = [0, tilt, 0.5].map((c, i) => c * SCALE[i]), length = Math.hypot(...scaled);
-if (square) triangles.length = 0, [[0, 1, 2], [0, 2, 3]].forEach((t) => push(t.map((k) => metal[k].map((c, i) => (c + twin * (i === 0)) / SCALE[i])),
+if (square) triangles.length = 0, [[0, 1, 2], [0, 2, 3]].forEach((t) => push(t.map((k) => part(k, -1).map((c, i) => (c + twin * (i === 0)) / SCALE[i])),
   t.map(() => scaled.map((c) => c / length))));
 if (aniso) push([[10, 0, 0], [10, 0, 0], [10, 0, 0]], [[0, tilt, 0.5], [0, tilt, 0.5], [0, tilt, 0.5]]);
 // The sheet of the translucent and backlit cases in the plane z = 0, of its left half x < 0 and right half x > 0, wound
@@ -241,6 +244,7 @@ const material = MATERIAL === "mirror" ? new F.Material(new F.Vector(1, 1, 1), n
     new F.Vector(...(MATERIAL === "coattint" ? [0.9, 0.6, 0.3] : [1, 1, 1])))
   : MATERIAL === "tint" ? new F.Material(new F.Vector(0, 0, 0), new F.Vector(0, 0, 0), 0.2, 0, 0, 1.5, undefined,
     new F.Vector(1, 0.5, 0.25), 0.5)
+  : MATERIAL === "clearmetal" ? new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0.5, 1, 1)
   : MATERIAL === "raster" ? new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 1, 0, 0)
   : MATERIAL === "lit" ? new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 1, 0, 0, 1)
   : thin ? new F.Material(new F.Vector(0, 0, 0), new F.Vector(0, 0, 0), 1, 0, 0, 1, undefined, undefined, undefined, new F.Vector(1, 1, 1))
@@ -357,6 +361,8 @@ else if (MATERIAL === "shell") {
   engine.scene.environmentMap = { imageArray: new Float16Array(4 * 2 * 3).fill(1 / 255), imageSize: new F.Vector(4, 2), gamma: 1, exposure: 1 };
 }
 else if (MATERIAL !== "empty") engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles, material, label: "prism" })).transform.scale(new F.Vector(...SCALE));
+if (MATERIAL === "clearmetal") triangles.length = 0, [[0, 1, 2], [0, 2, 3]].forEach((t) => push(t.map((k) => part(k, 1)), t.map(() => [0, tilt, 0.5]))),
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles, material: new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0.5, 1, 0), label: "metal" }));
 // The raster's twin in world space, on the left
 if (twin) triangles.length = 0, [[0, 1, 2], [0, 2, 3]].forEach((t) => push(t.map((k) => metal[k].map((c, i) => c - twin * (i === 0))),
   t.map(() => [0, tilt, 0.5]))), engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles, material, label: "twin" }));
@@ -512,6 +518,7 @@ engine.renderer.renderFrame = async (...args) => {
     return [m, Math.sqrt(px.reduce((a, v) => a + (v - m) ** 2, 0) / px.length / px.length)]; });
   if (CHANNELS || MATERIAL === "tint") console.log(
     `channels ${tinted.map(([m]) => m.toFixed(4)).join(", ")} of ${(CHANNELS ?? TINT).join(", ")}`);
+  if (MATERIAL === "clearmetal") console.log(`halves ${half(-1).toFixed(4)} and ${half(1).toFixed(4)}`), process.exit(Math.abs(half(-1) - half(1)) < 0.004 ? 0 : 1);
   process.exit((MATERIAL === "metal" ? meets(mean, error, METAL) && first.size > 1
     : MATERIAL === "dielectric" ? meets(mean, error, DIELECTRIC)
     : MATERIAL === "glossy" ? (MODE === "restir" ? Math.abs(mean / GLOSSY - 1) < 0.002 : Math.abs(mean - GLOSSY) < 4 * error)
