@@ -115,6 +115,8 @@
 // numbers of their own, so the pixels of none of the later ones correlate with those of any earlier one, within five
 // standard errors, 1 / 64 each over the 4096 pixels, beside which the light's slope over the image is lost.
 // moved.mjs's square shines white in every pixel (argument moved).
+// A white floor under a black .hdr sky of 64 x 32 whose one texel of 1000 stands over it (argument sun) returns that
+// texel's light whole, integrated over its filtered pixel's solid angle and cosine, within 2%: no sky is cut unasked.
 // Mode lost counts the frames after the device was lost at the eighth, which a new renderer on a new device draws.
 // A scene without an environment map draws by the path tracer without a sky; in mode sky it expects one that never comes, and
 // draws by the one with it.
@@ -139,6 +141,12 @@ const GLASS = { glassemitter: [0.864, 0.8, 2, -0.8, 7], glassthrough: [0.864 * 0
   0.5 + 1.16 ** 0.5 - 0.02 / 3, 2, -0.5, 1], glassfrosted: [0.4984, 4 - 0.1 / 3, 5, 0, 0], glasspanel: [0.4984, 0, 0, 0, 7], glasswall: [12 / (Math.PI * 6.25), 0.625 - 0.02 / 3, 1, 0, 7], glasslayer: [12 / (Math.PI * 6.25), 0.625 - 0.02 / 3, 1, 0, 7], glassopen: [12 / (Math.PI * 6.25), 0, 0, 0, 7] }[MATERIAL];
 // The channels' values a coat or the dispersive prism meets
 const CHANNELS = MATERIAL === "dispersive" ? [1, 1, 1] : COATED[MATERIAL];
+// The texel of the sky's sun, its left upper corner straight above the floor, and what the floor returns of it: radiance
+// 255 * 1000 / PI times the integral of the texel's linear filter, a tent a texel wide each way, by midpoint quadrature
+// over longitude 2 PI u and polar angle PI v, the solid angle 2 PI^2 sin(PI v) du dv, the cosine sin(PI v) sin(2 PI u)
+const SUN = [16, 16], TENT = Array.from({ length: 400 }, (_, i) => (i + 0.5) / 200 - 1);
+const SUNLIT = 255e3 / Math.PI * TENT.reduce((a, x) => a + TENT.reduce((b, y) => b + (1 - Math.abs(x)) * (1 - Math.abs(y))
+  * Math.sin(Math.PI * (SUN[1] + 0.5 + y) / 32) ** 2 * Math.sin(2 * Math.PI * (SUN[0] + 0.5 + x) / 64), 0), 0) / 200 ** 2 * 2 * Math.PI ** 2 / 64 / 32;
 // Through ReSTIR, whose pixels share samples, a coat row or the dispersive row is eight independent realisations: this
 // file run again with each index as a third argument, which seeds the pairings and starts the frame counter apart, each
 // channel the mean of the eight within 2% of its value
@@ -286,6 +294,14 @@ else if (MATERIAL === "moved") await instanceMoved(F, engine.scene);
 else if (MATERIAL in LAMPLIT) await instanceLamplit(F, engine.scene, MATERIAL);
 else if (MATERIAL in FACES) await instanceFace(F, engine.scene, MATERIAL);
 else if (MATERIAL in BRIGHT) await instanceBright(F, engine.scene, MATERIAL);
+else if (MATERIAL === "sun") {
+  // Radiance RGBE: 250 * 2^(138 - 136) = 1000, each scanline four runs, a byte's, of red, green, blue and the exponent
+  const run = (n, v) => [128 + n, v], scanline = (y) => [2, 2, 0, 64, ...[250, 250, 250, 138].flatMap((v) => y === SUN[1] ? [...run(SUN[0], 0), ...run(1, v), ...run(63 - SUN[0], 0)] : run(64, 0))];
+  const file = [...Buffer.from("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 32 +X 64\n"), ...Array.from({ length: 32 }, (_, y) => scanline(y)).flat()];
+  engine.scene.environmentMap = new F.EnvironmentMap(new DataView(Uint8Array.from(file).buffer));
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-1, -1], [1, -1], [1, 1]], [[-1, -1], [1, 1], [-1, 1]]].flatMap((t) =>
+    [...t.flatMap(([x, y]) => [x, y, 0]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]), material: new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 1, 0, 0, 1), label: "floor" }));
+}
 else if (MATERIAL === "pane") {
   const n = [Math.sin(37 * Math.PI / 180), 0, Math.cos(37 * Math.PI / 180)], black = new F.Vector(0, 0, 0), white = new F.Vector(1, 1, 1);
   const square = (h, z, normal) => [[[-h, -h], [h, -h], [h, h]], [[-h, -h], [h, h], [-h, h]]].flatMap((t) =>
@@ -446,7 +462,7 @@ if (MODE === "raster") engine.renderer = "rasterizer";
 if (MATERIAL === "raster") engine.renderer = "rasterizer",
   engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 1, 2), new F.Vector(1, 1, 1), 10, 0.5));
 // The wall beside the slab, which the hidden face's smooth normals tilt toward
-if (MATERIAL in LAMPLIT || MATERIAL === "moved" || MATERIAL in FACES || MATERIAL in BRIGHT || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" || MATERIAL === "upright" || MATERIAL === "border")
+if (MATERIAL in LAMPLIT || MATERIAL === "sun" || MATERIAL === "moved" || MATERIAL in FACES || MATERIAL in BRIGHT || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" || MATERIAL === "upright" || MATERIAL === "border")
   engine.camera.position = new F.Vector(placed(MATERIAL), 0, away(MATERIAL)), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 1;
 else if (MATERIAL === "hidden") engine.camera.position = new F.Vector(5, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 60;
 else if (square || thin || GLASS || MATERIAL === "lamp" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "cylinder" || MATERIAL === "shell") engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0),
@@ -542,6 +558,7 @@ engine.renderer.renderFrame = async (...args) => {
   }
   if (MATERIAL in LAMPLIT) console.log(`lamplit ${mean.toFixed(4)} of ${LAMPLIT[MATERIAL]}`), process.exit(Math.abs(mean - LAMPLIT[MATERIAL]) <= 0.03 * LAMPLIT[MATERIAL] ? 0 : 1);
   if (MATERIAL in FACES) console.log(`face ${mean.toFixed(4)} of ${FACES[MATERIAL].toFixed(4)}`), process.exit(Math.abs(mean / FACES[MATERIAL] - 1) < 0.03 ? 0 : 1);
+  if (MATERIAL === "sun") console.log(`sun ${(mean / SUNLIT).toFixed(4)} of ${SUNLIT.toFixed(2)}`), process.exit(Math.abs(mean / SUNLIT - 1) < 0.02 ? 0 : 1);
   if (MATERIAL in BRIGHT) console.log(`single frames ${mean.toFixed(1)} and pictures ${still[1][1].toFixed(1)} of ${BRIGHT[MATERIAL].toFixed(1)}`),
     process.exit([mean, still[1][1]].every((v) => Math.abs(v / BRIGHT[MATERIAL] - 1) < 0.03) ? 0 : 1);
   if (MATERIAL === "cylinder") console.log(`columns within ${(100 * deviation((p) => pixels[p], SIZE)).toFixed(2)}% of their mirror images`),

@@ -14,7 +14,7 @@ export interface EnvironmentMap {
 }
 
 export class EnvironmentMap implements EnvironmentMap {
-    constructor(dataView: DataView, exposure: number = 1, gamma: number = 1, whitePoint: number = 16) {
+    constructor(dataView: DataView, exposure: number = 1, gamma: number = 1, whitePoint: number = Infinity) {
 
         // console.log(DataView.prototype.buffer);
         
