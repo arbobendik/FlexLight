@@ -104,6 +104,7 @@
 // numbers of their own, so the pixels of none of the later ones correlate with those of any earlier one, within five
 // standard errors, 1 / 64 each over the 4096 pixels, beside which the light's slope over the image is lost.
 // moved.mjs's square shines white in every pixel (argument moved).
+// Mode lost counts the frames after the device was lost at the eighth, which a new renderer on a new device draws.
 // Every other row draws by the path tracer a page starts with; mode skyless counts only frames of the one without a sky,
 // which a scene without an environment map changes over to.
 import { spawnSync } from "node:child_process";
@@ -173,7 +174,12 @@ Object.defineProperty(globalThis, "navigator", { value: { gpu: {
   requestAdapter: async () => {
     const adapter = await gpu.requestAdapter();
     const requestDevice = adapter.requestDevice.bind(adapter);
-    adapter.requestDevice = async (desc) => { hookDevice(device = await requestDevice(desc)); return device; };
+    adapter.requestDevice = async (desc) => {
+      hookDevice(device = await requestDevice(desc));
+      // A device destroyed in earnest, but for the reason of one its driver lost, which Dawn gives none in the middle of the work
+      if (MODE === "lost") Object.defineProperty(device, "lost", { value: device.lost.then(({ message }) => ({ reason: "unknown", message })) });
+      return device;
+    };
     return adapter;
   },
   getPreferredCanvasFormat: () => "rgba8unorm"
@@ -184,7 +190,7 @@ globalThis.window = globalThis;
 globalThis.addEventListener = globalThis.removeEventListener = () => {};
 globalThis.document = { addEventListener: () => {} };
 globalThis.WebGL2RenderingContext = globalThis.WebGLRenderingContext = new Proxy({}, { get: () => 0 });
-const context = { configure(config) { this.config = config; }, unconfigure() {},
+const context = { configure(config) { this.config = config, this.texture = undefined; }, unconfigure() {},
   getCurrentTexture() { return this.texture ??= device.createTexture({ size: [canvas.width, canvas.height], format: this.config.format, usage: this.config.usage }); } };
 const canvas = { clientWidth: SIZE, clientHeight: SIZE, width: SIZE, height: SIZE, style: {}, getContext: () => context,
   addEventListener: () => {}, removeEventListener: () => {}, requestPointerLock: () => {}, focus: () => {}, blur: () => {} };
@@ -402,6 +408,14 @@ const low = new Float64Array(SIZE * SIZE).fill(Infinity), high = new Float64Arra
 const deviations = [];
 let outside = 0, least = Infinity, greatest = 0;
 let frame = 0, read = 0;
+if (MODE === "lost") {
+  const { renderer } = engine, until = async (done) => { for (let i = 0; i < 1000 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 50)); return done(); };
+  renderer.render();
+  if (!await until(() => renderer.frameCounter >= 8)) console.log("no picture before the loss"), process.exit(1);
+  device.destroy();
+  if (!await until(() => engine.renderer !== renderer || renderer.frameCounter >= 1000)) console.log("no frame"), process.exit(1);
+  if (engine.renderer === renderer) console.log("the lost device isn't replaced, the page stays black"), process.exit(1);
+}
 const renderFrame = engine.renderer.renderFrame.bind(engine.renderer);
 // The path tracer without a sky compiles at once in its own mode, in no other
 Object.defineProperty(engine.renderer, "preparedAt", { get: () => MODE === "skyless" ? -Infinity : Infinity, set: () => {} });
@@ -519,4 +533,4 @@ engine.renderer.renderFrame = async (...args) => {
       ? 0 : 1);
 };
 engine.renderer._frameCounter = REALISATION * 1000003;
-engine.renderer.render();
+if (MODE !== "lost") engine.renderer.render();
