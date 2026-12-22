@@ -28,7 +28,6 @@ const float POW32 = 4294967296.0;
 const uint UINT_MAX = 4294967295u;
 const uint UINT_MAX_M1 = 4294967294u;
 const float BIAS = 0.0000152587890625;
-const float INV_PI = 0.3183098861837907;
 const float INV_255 = 0.00392156862745098;
 
 struct Transform {
@@ -47,14 +46,6 @@ struct Light {
     vec3 color;
     float intensity;
     float variance;
-};
-
-struct Hit {
-    vec2 uv;
-    uint instance_index;
-    uint triangle_index;
-    uint is_point_light;
-    float dist;
 };
 
 // Geometry buffer of raster pass
@@ -76,16 +67,20 @@ uniform sampler2DArray instance_material;
 uniform usampler2DArray instance_bvh;
 uniform sampler2DArray instance_bounding_vertices;
 
-uniform mat3 inv_view_matrix;
-uniform vec3 camera_position;
-uniform vec3 ambient;
+// The uniforms by the names and fields of the WebGPU path tracer's, which FlexKernels reads
+uniform struct UniformFloat {
+    mat3 inv_view_matrix;
+    vec3 camera_position;
+    vec3 ambient;
+} uniforms_float;
 
-uniform uvec2 render_size;
-uniform uint frame;
-uniform uint samples;
-uniform uint max_bounces;
-uniform uvec2 environment_map_size;
-uniform uint light_count;
+uniform struct UniformUint {
+    uvec2 render_size;
+    uint frame;
+    uint samples;
+    uint max_bounces;
+    uvec2 environment_map_size;
+} uniforms_uint;
 
 layout(location = 0) out vec4 render_out;
 
@@ -136,7 +131,7 @@ Transform access_instance_transform(uint index) {
 }
 
 // Position, is area light | color, intensity | variance, pad
-Light access_light(uint index) {
+Light light(uint index) {
     uint offset = index * 3u;
     vec4 l0 = texelFetch(lights, buffer_position(offset), 0);
     vec4 l1 = texelFetch(lights, buffer_position(offset + 1u), 0);

@@ -1,5 +1,6 @@
 
 uniform uint env_map_mip_level_count;
+uniform uint light_count;
 
 vec3 fresnel(vec3 f0, float cos_theta) {
     // Use Schlick approximation
@@ -35,17 +36,17 @@ SampledColor sampleLights(Material material, Ray camera_ray, uint init_random_st
 
     for (uint i = 1u; i < size; i++) {
         // Read light from storage buffer
-        Light light = access_light(i);
+        Light lamp = light(i);
 
         vec3 light_dir = vec3(0.0);
         vec3 color_for_light = vec3(0.0);
         uvec2 target = uvec2(UINT_MAX);
 
         // Handle if light is an area light
-        if (light.is_area_light == 1.0) {
+        if (lamp.is_area_light == 1.0) {
             // CASE 0: Area ligh
-            uint instance_id = uint(light.position.x);
-            float triangle_count = light.position.y;
+            uint instance_id = uint(lamp.position.x);
+            float triangle_count = lamp.position.y;
 
             Random random_triangle = pcg(random_state);
             random_state = random_triangle.state;
@@ -98,23 +99,23 @@ SampledColor sampleLights(Material material, Ray camera_ray, uint init_random_st
             // Outgoing angle at light source
             float light_n_dot_ml = max(dot(light_smooth_n, - l), 0.0);
             // Calculate brightness
-            vec3 brightness = light.color * light_area * triangle_count * light_n_dot_ml / (len * len);
+            vec3 brightness = lamp.color * light_area * triangle_count * light_n_dot_ml / (len * len);
             // The light across the face by the geometry normal reaches the lobes that refract or pass through
             bool refracted = dot(geometry_n, - camera_ray.unit_direction) * dot(geometry_n, l) <= 0.0;
             BSDF(camera_ray.unit_direction, l, smooth_n, shaded, eta_i, eta_o, refracted, facets, throughputs, pdfs);
             color_for_light = lobeSum(throughputs, pdfs, 0.0) * brightness;
             light_dir = dir;
-        } else if (light.is_area_light == 0.0) {
+        } else if (lamp.is_area_light == 0.0) {
             // CASE 1: Point light
             // Yeild random sphere and update state
             RandomSphere light_sphere = random_sphere(random_state);
             random_state = light_sphere.state;
-            vec3 light_position = light.position + light_sphere.value * light.variance;
+            vec3 light_position = lamp.position + light_sphere.value * lamp.variance;
             // Alter light source position according to variation.
             vec3 dir = light_position - camera_ray.origin;
             float len = length(dir);
             // Apply inverse square law
-            vec3 brightness = light.color * light.intensity / (len * len);
+            vec3 brightness = lamp.color * lamp.intensity / (len * len);
             vec3 l = dir / len;
             // The light across the face by the geometry normal reaches the lobes that refract or pass through
             bool refracted = dot(geometry_n, - camera_ray.unit_direction) * dot(geometry_n, l) <= 0.0;
@@ -160,12 +161,11 @@ vec3 env_map_sample(vec3 dir, float roughness) {
     return textureLod(environment_map, tex_coord, mip_level).xyz * 255.0;
 }
 
-SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random_state) {
+SampledColor lightTrace(uint instance_index, uint triangle_index, vec2 hit_uv, vec3 origin, vec3 camera, uint init_random_state) {
     // Use additive color mixing technique, so start with black
-    Hit hit = init_hit;
     Ray ray = Ray(origin, normalize(origin - camera));
     uint random_state = init_random_state;
-    uint triangle_offset = hit.triangle_index * TRIANGLE_SIZE;
+    uint triangle_offset = triangle_index * TRIANGLE_SIZE;
     // Fetch triangle coordinates from scene graph texture
     vec4 t0 = access_triangle(triangle_offset);
     vec4 t1 = access_triangle(triangle_offset + 1u);
@@ -174,12 +174,12 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
     vec4 t4 = access_triangle(triangle_offset + 4u);
     vec4 t5 = access_triangle(triangle_offset + 5u);
     // Fetch triangle coordinates from scene graph texture
-    Transform transform = access_instance_transform(hit.instance_index * 2u);
+    Transform transform = access_instance_transform(instance_index * 2u);
     // Assemble and transform triangle
     mat3 t = transform.rotation * mat3(t0.xyz, vec3(t0.w, t1.xy), vec3(t1.zw, t2.x));
     // Assemble and transform normals
     // Normals by the inverse transpose of the instance's matrix, which keeps them normal under a scale that is not uniform
-    mat3 normals = transpose(access_instance_transform(hit.instance_index * 2u + 1u).rotation) * mat3(t2.yzw, t3.xyz, vec3(t3.w, t4.xy));
+    mat3 normals = transpose(access_instance_transform(instance_index * 2u + 1u).rotation) * mat3(t2.yzw, t3.xyz, vec3(t3.w, t4.xy));
     vec3 offset_ray_target = ray.origin - transform.shift;
 
     vec3 geometry_n = normalize(cross(t[2] - t[0], t[1] - t[0]));
@@ -190,7 +190,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
     );
 
     // Calculate barycentric coordinates
-    vec3 geometry_uvw = vec3(1.0 - hit.uv.x - hit.uv.y, hit.uv.x, hit.uv.y);
+    vec3 geometry_uvw = vec3(1.0 - hit_uv.x - hit_uv.y, hit_uv.x, hit_uv.y);
     // Interpolate smooth normal
     vec3 smooth_n = normalize(normals * geometry_uvw);
     // to prevent unnatural hard shadow / reflection borders due to the difference between the smooth normal and geometry
@@ -208,16 +208,16 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
     // Interpolate final barycentric texture coordinates between UV's of the respective vertices
     vec2 barycentric = fract(mat3x2(t4.zw, t5.xy, t5.zw) * geometry_uvw);
     // Sample material
-    Material material = access_instance_material(hit.instance_index);
+    Material material = access_instance_material(instance_index);
     // The tangent as uploaded, whether it is the UV map's, which the rasterizer leaves to FlexKernels' default
     material.tangent = vec3(0.0);
     // Read material textures
-    uint albedo_texture_id = access_instance_uint(hit.instance_index * INSTANCE_UINT_SIZE + 3u);
+    uint albedo_texture_id = access_instance_uint(instance_index * INSTANCE_UINT_SIZE + 3u);
     if (albedo_texture_id != UINT_MAX) {
         material.albedo = textureSample(albedo_texture_id, barycentric).xyz * INV_255;
     }
 
-    uint normal_texture_id = access_instance_uint(hit.instance_index * INSTANCE_UINT_SIZE + 4u);
+    uint normal_texture_id = access_instance_uint(instance_index * INSTANCE_UINT_SIZE + 4u);
     if (normal_texture_id != UINT_MAX) {
         vec2 uv0 = t4.zw;
         vec2 uv1 = t5.xy;
@@ -228,17 +228,17 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
         smooth_n = normalize(tangentToWorldNormalMap(normal_data, tbn));
     }
 
-    uint emissive_texture_id = access_instance_uint(hit.instance_index * INSTANCE_UINT_SIZE + 5u);
+    uint emissive_texture_id = access_instance_uint(instance_index * INSTANCE_UINT_SIZE + 5u);
     if (emissive_texture_id != UINT_MAX) {
         material.emissive = textureSample(emissive_texture_id, barycentric).xyz * INV_255;
     }
 
-    uint roughness_texture_id = access_instance_uint(hit.instance_index * INSTANCE_UINT_SIZE + 6u);
+    uint roughness_texture_id = access_instance_uint(instance_index * INSTANCE_UINT_SIZE + 6u);
     if (roughness_texture_id != UINT_MAX) {
         material.roughness = textureSample(roughness_texture_id, barycentric).x * INV_255;
     }
 
-    uint metallic_texture_id = access_instance_uint(hit.instance_index * INSTANCE_UINT_SIZE + 7u);
+    uint metallic_texture_id = access_instance_uint(instance_index * INSTANCE_UINT_SIZE + 7u);
     if (metallic_texture_id != UINT_MAX) {
         material.metallic = textureSample(metallic_texture_id, barycentric).x * INV_255;
     }
@@ -250,13 +250,13 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
 
     vec3 final_color = vec3(0.0);
     // Determine local color considering PBR attributes and lighting
-    for (uint i = 0u; i < samples; i++) {
+    for (uint i = 0u; i < uniforms_uint.samples; i++) {
         SampledColor local_sampled = sampleLights(material, ray, random_state, smooth_n, geometry_n, geometry_offset);
         random_state = local_sampled.random_state;
         final_color += local_sampled.color;
     }
     // Average the color over samples
-    final_color /= float(samples);
+    final_color /= float(uniforms_uint.samples);
 
     // If ray reflects from inside or onto an transparent object,
     // the surface faces in the opposite direction as usual
@@ -264,7 +264,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
     smooth_n *= - sign_dir;
 
     // Sample environment map if present
-    if (environment_map_size.x > 1u && environment_map_size.y > 1u) {
+    if (uniforms_uint.environment_map_size.x > 1u && uniforms_uint.environment_map_size.y > 1u) {
         float reflect_component = rgb_to_greyscale(fresnel(f0, n_dot_v));
         float diffuse_component = (1.0 - material.metallic) * (1.0 - material.transmission);
         float refract_component = material.transmission;
@@ -294,7 +294,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
         }
     } else {
         // If no environment map is present, use ambient color
-        final_color += material.albedo * ambient;
+        final_color += material.albedo * uniforms_float.ambient;
     }
     // Return final pixel color
     return SampledColor(final_color, random_state);
@@ -304,22 +304,22 @@ void main() {
     // Get texel position of screen
     ivec2 screen_pos = ivec2(gl_FragCoord.xy);
     // Row counted from the top, like the screen position of the WebGPU compute shader
-    uint row = render_size.y - 1u - uint(screen_pos.y);
+    uint row = uniforms_uint.render_size.y - 1u - uint(screen_pos.y);
     // Subtract 1 to have 0 as invalid index
     uvec4 offset = texelFetch(texture_offset, screen_pos, 0);
     uint instance_index = offset.x - 1u;
     uint triangle_index = offset.y - 1u;
 
-    vec2 screen_space = vec2(float(screen_pos.x), float(row)) / vec2(render_size) * vec2(2.0, -2.0) + vec2(-1.0, 1.0);
-    vec3 view_direction = normalize(inv_view_matrix * vec3(screen_space, 1.0) * vec3(1.0, 1.0, -1.0));
+    vec2 screen_space = vec2(float(screen_pos.x), float(row)) / vec2(uniforms_uint.render_size) * vec2(2.0, -2.0) + vec2(-1.0, 1.0);
+    vec3 view_direction = normalize(uniforms_float.inv_view_matrix * vec3(screen_space, 1.0) * vec3(1.0, 1.0, -1.0));
 
     if (instance_index == UINT_MAX && triangle_index == UINT_MAX) {
         vec3 env_color = vec3(0.0);
-        if (environment_map_size.x > 1u && environment_map_size.y > 1u) {
+        if (uniforms_uint.environment_map_size.x > 1u && uniforms_uint.environment_map_size.y > 1u) {
             env_color = env_map_sample(view_direction, 0.0);
         } else {
             // If no environment map is present, use ambient color
-            env_color = ambient;
+            env_color = uniforms_float.ambient;
         }
         // If there is no triangle render ambient color
         render_out = vec4(env_color, 1.0);
@@ -329,12 +329,10 @@ void main() {
     vec3 absolute_position = texelFetch(texture_absolute_position, screen_pos, 0).xyz;
     vec2 uv = uintBitsToFloat(offset.zw);
     vec3 uvw = vec3(uv, 1.0 - uv.x - uv.y);
-    // Generate hit struct for rasterizer
-    Hit init_hit = Hit(uvw.yz, instance_index, triangle_index, 0u, distance(absolute_position, camera_position));
 
-    uint random_state = stream(hash(frame), uint(screen_pos.x) + render_size.x * row);
+    uint random_state = stream(hash(uniforms_uint.frame), uint(screen_pos.x) + uniforms_uint.render_size.x * row);
     // Generate sample
-    SampledColor sampled_color = lightTrace(init_hit, absolute_position, camera_position, random_state);
+    SampledColor sampled_color = lightTrace(instance_index, triangle_index, uvw.yz, absolute_position, uniforms_float.camera_position, random_state);
     // Render to compute target
     render_out = vec4(sampled_color.color, 1.0);
 }

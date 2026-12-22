@@ -10,6 +10,7 @@ import { EnvironmentMapWebGL2 } from "./environment-map-webgl2";
 import { AntialiasingModule } from "./antialiasing/antialiasing-module";
 import { FXAA } from "./antialiasing/fxaa";
 import { TAA } from "./antialiasing/taa";
+import { computeTriangleEmission } from "./triangle-emission";
 import { bindTextures, createFullscreenProgram, createProgram } from "./program";
 // Ignore all shader imports, the bundler will handle them as intended.
 // @ts-ignore
@@ -49,6 +50,7 @@ interface RendererWGL2GPUBufferManagers {
   boundingVertexGPUManager: BufferToTexture<Float16Array<ArrayBuffer>>;
   // Light GPU Managers
   lightGPUManager: BufferToTexture<Float32Array<ArrayBuffer>>;
+  lightTreeGPUManager: BufferToTexture<Uint32Array<ArrayBuffer>>;
   // Texture GPU Managers
   textureInstanceGPUManager: BufferToTexture<Uint32Array<ArrayBuffer>>;
   textureDataGPUManager: BufferToTexture<Uint8Array<ArrayBuffer>>;
@@ -68,6 +70,7 @@ interface EngineState {
   sheen: boolean;
   velvet: boolean;
   anisotropic: boolean;
+  straightThrough: boolean;
 }
 
 const INSTANCE_UINT_SIZE: number = 9;
@@ -86,7 +89,7 @@ export abstract class RendererWGL2 extends Renderer {
   private resizeHook: (() => void) | undefined;
 
   private antialiasingModule: AntialiasingModule | undefined;
-  private engineState: EngineState = { renderResolution: 0, antialiasing: undefined, translucent: false, sheen: false, velvet: false, anisotropic: false };
+  private engineState: EngineState = { renderResolution: 0, antialiasing: undefined, translucent: false, sheen: false, velvet: false, anisotropic: false, straightThrough: false };
   // Count of previous frames the last frame has accumulated and camera state they were rendered with
   private accumulationCount: number = 0;
   private accumulationCameraState: Array<number> = [];
@@ -104,6 +107,7 @@ export abstract class RendererWGL2 extends Renderer {
     this.scene.instanceBVHManager.releaseGPUBuffer();
     this.scene.instanceBoundingVertexManager.releaseGPUBuffer();
     this.scene.lightManager.releaseGPUBuffer();
+    this.scene.lightTreeManager.releaseGPUBuffer();
     // Also release environment map
     this.scene.environmentMapManager.releaseGPUBuffer();
 
@@ -211,6 +215,7 @@ export abstract class RendererWGL2 extends Renderer {
       instanceBVHGPUManager: new BufferToTexture<Uint32Array<ArrayBuffer>>(this.scene.instanceBVHManager, gl, R32UI),
       instanceBoundingVertexGPUManager: new BufferToTexture<Float32Array<ArrayBuffer>>(this.scene.instanceBoundingVertexManager, gl, RGBA32F),
       lightGPUManager: new BufferToTexture<Float32Array<ArrayBuffer>>(this.scene.lightManager, gl, RGBA32F),
+      lightTreeGPUManager: new BufferToTexture<Uint32Array<ArrayBuffer>>(this.scene.lightTreeManager, gl, RGBA32UI),
     }
     // Storage is allocated by resize on first frame
     const resources = this.createCanvasSizeDependentResources(gl);
@@ -228,13 +233,14 @@ export abstract class RendererWGL2 extends Renderer {
     this.engineState.sheen = this.scene.sheen;
     this.engineState.velvet = this.scene.velvet;
     this.engineState.anisotropic = this.scene.anisotropic;
-    return createFullscreenProgram(gl, this.shadingShader.replace("#version 300 es", `#version 300 es\nconst bool TRANSLUCENT = ${this.engineState.translucent};\nconst bool SHEEN = ${this.engineState.sheen};\nconst bool VELVET = ${this.engineState.velvet};\nconst bool ANISOTROPY = ${this.engineState.anisotropic};`));
+    this.engineState.straightThrough = this.scene.straightThrough;
+    return createFullscreenProgram(gl, this.shadingShader.replace("#version 300 es", `#version 300 es\nconst bool TRANSLUCENT = ${this.engineState.translucent};\nconst bool SHEEN = ${this.engineState.sheen};\nconst bool VELVET = ${this.engineState.velvet};\nconst bool ANISOTROPY = ${this.engineState.anisotropic};\nconst bool STRAIGHT_THROUGH = ${this.engineState.straightThrough};`));
   }
 
   // Internal render engine Functions
   private frameCycle (gl: WebGL2RenderingContext, programs: RendererWGL2Programs, resources: CanvasSizeDependentResources, gpuManagers: RendererWGL2GPUBufferManagers) {
     if (!this.isRunning) return;
-    if (this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.velvet !== this.scene.velvet || this.engineState.anisotropic !== this.scene.anisotropic) {
+    if (this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.velvet !== this.scene.velvet || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.straightThrough !== this.scene.straightThrough) {
       gl.deleteProgram(programs.shadingProgram);
       programs.shadingProgram = this.createShadingProgram(gl);
     }
@@ -267,24 +273,32 @@ export abstract class RendererWGL2 extends Renderer {
     }
     // Rebuild environment map texture if the scene got a new environment map, e.g. after loading asynchronously
     if (gpuManagers.environmentMapGPUManager.source !== this.scene.environmentMap) {
-      gl.deleteTexture(gpuManagers.environmentMapGPUManager.gpuResource);
+      gpuManagers.environmentMapGPUManager.destroy(gl);
       gpuManagers.environmentMapGPUManager = new EnvironmentMapWebGL2(gl, this.scene);
       this.accumulationCameraState = [];
     }
+    // Update scene buffers on CPU and sync to GPU
+    const totalTriangleCount: number = this.scene.updateBuffers();
+    // The path tracer's light BVH waits for the mean emission of emissive textures, the frame held back until it is
+    // computed anew
+    if (this.type === "pathtracer" && this.scene.triangleEmissionStale) {
+      return computeTriangleEmission(gl, programs.shadingProgram, this.scene, totalTriangleCount,
+        ["triangles", gl.TEXTURE_2D_ARRAY, gpuManagers.triangleGPUManager.gpuResource],
+        ["texture_data", gl.TEXTURE_2D_ARRAY, gpuManagers.textureDataGPUManager.gpuResource],
+        ["texture_instance", gl.TEXTURE_2D_ARRAY, gpuManagers.textureInstanceGPUManager.gpuResource],
+        ["instance_uint", gl.TEXTURE_2D_ARRAY, gpuManagers.instanceUintGPUManager.gpuResource]);
+    }
     // Render new Image
-    this.renderFrame(gl, programs, resources, gpuManagers);
+    this.renderFrame(gl, programs, resources, gpuManagers, totalTriangleCount);
     // Update frame counter
     this.updatePerformanceMetrics();
   }
 
-  private renderFrame (gl: WebGL2RenderingContext, programs: RendererWGL2Programs, resources: CanvasSizeDependentResources, gpuManagers: RendererWGL2GPUBufferManagers) {
+  private renderFrame (gl: WebGL2RenderingContext, programs: RendererWGL2Programs, resources: CanvasSizeDependentResources, gpuManagers: RendererWGL2GPUBufferManagers, totalTriangleCount: number) {
     // Calculate jitter for temporal antialiasing
     let jitter = { x: 0, y: 0 };
     if (this.antialiasingModule instanceof TAA) jitter = this.antialiasingModule.jitter();
     let dirJitter = { x: this.camera.direction.x + jitter.x, y: this.camera.direction.y + jitter.y };
-
-    // Update scene buffers on CPU and sync to GPU
-    const totalTriangleCount: number = this.scene.updateBuffers();
 
     // Calculate camera offset and projection matrix
     const aspect: number = this.canvas.width / this.canvas.height;
@@ -365,10 +379,12 @@ export abstract class RendererWGL2 extends Renderer {
       ["texture_data", gl.TEXTURE_2D_ARRAY, gpuManagers.textureDataGPUManager.gpuResource],
       ["texture_instance", gl.TEXTURE_2D_ARRAY, gpuManagers.textureInstanceGPUManager.gpuResource],
       ["environment_map", gl.TEXTURE_2D, gpuManagers.environmentMapGPUManager.gpuResource],
+      ["environment_cdf", gl.TEXTURE_2D, gpuManagers.environmentMapGPUManager.cdf],
       ["triangles", gl.TEXTURE_2D_ARRAY, gpuManagers.triangleGPUManager.gpuResource],
       ["triangle_bvh", gl.TEXTURE_2D_ARRAY, gpuManagers.BVHGPUManager.gpuResource],
       ["triangle_bounding_vertices", gl.TEXTURE_2D_ARRAY, gpuManagers.boundingVertexGPUManager.gpuResource],
       ["lights", gl.TEXTURE_2D_ARRAY, gpuManagers.lightGPUManager.gpuResource],
+      ["light_tree", gl.TEXTURE_2D_ARRAY, gpuManagers.lightTreeGPUManager.gpuResource],
       ["instance_uint", gl.TEXTURE_2D_ARRAY, gpuManagers.instanceUintGPUManager.gpuResource],
       ["instance_transform", gl.TEXTURE_2D_ARRAY, gpuManagers.instanceTransformGPUManager.gpuResource],
       ["instance_material", gl.TEXTURE_2D_ARRAY, gpuManagers.instanceMaterialGPUManager.gpuResource],
@@ -376,18 +392,18 @@ export abstract class RendererWGL2 extends Renderer {
       ["instance_bounding_vertices", gl.TEXTURE_2D_ARRAY, gpuManagers.instanceBoundingVertexGPUManager.gpuResource]
     );
     const location = (name: string) => gl.getUniformLocation(programs.shadingProgram, name);
-    gl.uniformMatrix3fv(location("inv_view_matrix"), false, [
+    gl.uniformMatrix3fv(location("uniforms_float.inv_view_matrix"), false, [
       invViewMatrix[0]![0]!, invViewMatrix[1]![0]!, invViewMatrix[2]![0]!,
       invViewMatrix[0]![1]!, invViewMatrix[1]![1]!, invViewMatrix[2]![1]!,
       invViewMatrix[0]![2]!, invViewMatrix[1]![2]!, invViewMatrix[2]![2]!
     ]);
-    gl.uniform3f(location("camera_position"), this.camera.position.x, this.camera.position.y, this.camera.position.z);
-    gl.uniform3f(location("ambient"), this.scene.ambientLight.x, this.scene.ambientLight.y, this.scene.ambientLight.z);
-    gl.uniform2ui(location("render_size"), this.canvas.width, this.canvas.height);
-    gl.uniform1ui(location("frame"), this.frameCounter);
-    gl.uniform1ui(location("samples"), this.config.samplesPerPixel);
-    gl.uniform1ui(location("max_bounces"), this.config.maxBounces);
-    gl.uniform2ui(location("environment_map_size"), envMapSize.x, envMapSize.y);
+    gl.uniform3f(location("uniforms_float.camera_position"), this.camera.position.x, this.camera.position.y, this.camera.position.z);
+    gl.uniform3f(location("uniforms_float.ambient"), this.scene.ambientLight.x, this.scene.ambientLight.y, this.scene.ambientLight.z);
+    gl.uniform2ui(location("uniforms_uint.render_size"), this.canvas.width, this.canvas.height);
+    gl.uniform1ui(location("uniforms_uint.frame"), this.frameCounter);
+    gl.uniform1ui(location("uniforms_uint.samples"), this.config.samplesPerPixel);
+    gl.uniform1ui(location("uniforms_uint.max_bounces"), this.config.maxBounces);
+    gl.uniform2ui(location("uniforms_uint.environment_map_size"), envMapSize.x, envMapSize.y);
     gl.uniform1ui(location("light_count"), this.scene.lightCount);
     gl.uniform1ui(location("env_map_mip_level_count"), gpuManagers.environmentMapGPUManager.mipLevelCount);
     gl.uniform1f(location("accumulation_count"), this.accumulationCount);

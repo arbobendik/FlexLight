@@ -1,7 +1,7 @@
 #!/bin/bash
 # FlexKernels' generated files: built by the pinned submodule flexkernels, copied where the vendored files were
-make -C flexkernels build/glsl/pathtracer.glsl build/wgsl/pathtracer.wgsl build/wgsl-restir/pathtracer.wgsl || exit 1
-for f in glsl/pathtracer.glsl:src/flexlight/webgl2/shaders/flexkernels wgsl/pathtracer.wgsl:src/flexlight/webgpu/shaders/flexkernels wgsl-restir/pathtracer.wgsl:src/flexlight/webgpu/shaders/flexkernels-restir; do mkdir -p ${f#*:} && cp flexkernels/build/${f%%:*} ${f#*:}/ || exit 1; done
+make -C flexkernels build/glsl/pathtracer.glsl build/glsl-restir/pathtracer.glsl build/wgsl/pathtracer.wgsl build/wgsl-restir/pathtracer.wgsl || exit 1
+for f in glsl/pathtracer.glsl:src/flexlight/webgl2/shaders/flexkernels glsl-restir/pathtracer.glsl:src/flexlight/webgl2/shaders/flexkernels-restir glsl-restir/types.glsl:src/flexlight/webgl2/shaders/flexkernels-restir wgsl/pathtracer.wgsl:src/flexlight/webgpu/shaders/flexkernels wgsl-restir/pathtracer.wgsl:src/flexlight/webgpu/shaders/flexkernels-restir; do mkdir -p ${f#*:} && cp flexkernels/build/${f%%:*} ${f#*:}/ || exit 1; done
 # function minify (
 #    set -e
 #    cd -- "$1"

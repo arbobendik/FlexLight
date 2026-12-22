@@ -1,7 +1,7 @@
 "use strict";
 
 import { Scene } from "../common/scene/scene";
-import { EnvironmentMap } from "../common/scene/environment-map";
+import { EnvironmentMap, luminanceCDF } from "../common/scene/environment-map";
 
 export class EnvironmentMapWebGL2 {
     private _texture: WebGLTexture;
@@ -11,6 +11,8 @@ export class EnvironmentMapWebGL2 {
     get mipLevelCount() { return this._mipLevelCount; }
     // Environment map the texture was created from
     readonly source: EnvironmentMap;
+    // Luminance distribution for next event estimation toward the environment map
+    readonly cdf: WebGLTexture;
 
     constructor(gl: WebGL2RenderingContext, scene: Scene) {
         const source = scene.environmentMap;
@@ -37,5 +39,18 @@ export class EnvironmentMapWebGL2 {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+        const cdf = luminanceCDF(source);
+        this.cdf = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, this.cdf);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, cdf.width, cdf.height, 0, gl.RG, gl.FLOAT, cdf.data);
+        // Read texel by texel, a float texture of a single level, complete unfiltered
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    }
+
+    destroy(gl: WebGL2RenderingContext) {
+        gl.deleteTexture(this._texture);
+        gl.deleteTexture(this.cdf);
     }
 }
