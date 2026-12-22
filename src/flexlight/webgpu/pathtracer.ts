@@ -7,7 +7,6 @@ import { Prototype } from "../common/scene/prototype.js";
 import { EnvironmentMap } from "../common/scene/environment-map.js";
 // import { Float16Array } from "../common/buffer/float-16-array.js";
 import { BufferToGPUBuffer } from "./buffer-to-gpu/buffer-to-gpubuffer.js";
-import { BufferToRGBA16 } from "./buffer-to-gpu/buffer-to-rgba16.js";
 import { BufferToRGBA } from "./buffer-to-gpu/buffer-to-rgba.js";
 import { BufferToRGBA8 } from "./buffer-to-gpu/buffer-to-rgba8.js";
 import { EnvironmentMapWebGPU } from "./environment-map-webgpu.js";
@@ -98,9 +97,9 @@ interface PathTracerBindGroupLayouts {
 
 interface PathTracerGPUBufferManagers {
   // Pototype GPU Buffer Managers
-  triangleGPUManager: BufferToRGBA16<Float16Array>;
+  triangleGPUManager: BufferToRGBA<Float16Array>;
   BVHGPUManager: BufferToRGBA<Uint32Array<ArrayBuffer>>;
-  boundingVertexGPUManager: BufferToRGBA16<Float16Array>;
+  boundingVertexGPUManager: BufferToRGBA<Float16Array>;
   // Light GPU Managers
   lightGPUManager: BufferToGPUBuffer<Float32Array<ArrayBuffer>>;
   lightTreeGPUManager: BufferToRGBA<Uint32Array<ArrayBuffer>>;
@@ -492,9 +491,9 @@ export class PathTracerWGPU extends RendererWGPU {
     // Link GPUBufferManagers to BufferManagers
     const gpuManagers: PathTracerGPUBufferManagers = {
       // Prototype GPU Managers
-      triangleGPUManager: new BufferToRGBA16<Float16Array>(Prototype.triangleManager, device, "float", "triangle buffer"),
+      triangleGPUManager: new BufferToRGBA<Float16Array>(Prototype.triangleManager, device, "float", "triangle buffer"),
       BVHGPUManager: new BufferToRGBA<Uint32Array<ArrayBuffer>>(Prototype.BVHManager, device, "uint", "bvh buffer"),
-      boundingVertexGPUManager: new BufferToRGBA16<Float16Array>(Prototype.boundingVertexManager, device, "float", "bounding vertex buffer"),
+      boundingVertexGPUManager: new BufferToRGBA<Float16Array>(Prototype.boundingVertexManager, device, "float", "bounding vertex buffer"),
       // Texture GPU Managers
       textureInstanceGPUManager: new BufferToGPUBuffer<Uint32Array<ArrayBuffer>>(Texture.textureInstanceBufferManager, device, "texture instance buffer"),
       textureDataGPUManager: new BufferToRGBA8<Uint8Array<ArrayBuffer>>(Texture.textureDataBufferManager, device, "uint", "texture data buffer"),
