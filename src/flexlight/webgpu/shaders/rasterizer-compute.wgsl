@@ -124,6 +124,10 @@ fn sample(material: Material, camera_ray: Ray, init_random_state: u32, smooth_n:
     let facets: Facets = drawFacets(camera_ray.unit_direction, smooth_n, shaded, init_random_state);
     var throughputs: array<vec3<f32>, 6>;
     var pdfs: array<f32, 6>;
+    // A translucent or rough transmitting face takes light from behind too, by shadow rays from the hit itself, as in the
+    // path tracer
+    let passes: bool = passesLight(select(0.0f, material.transmission, material.roughness > 0.0f), material.translucent);
+    let lift: f32 = select(geometry_offset, 0.0f, passes);
 
     //let size: u32 = u32(arrayLength(&lights));
     for (var i: u32 = 1u; i < size; i++) {
@@ -229,16 +233,16 @@ fn sample(material: Material, camera_ray: Ray, init_random_state: u32, smooth_n:
 
         let color_intensity: f32 = rgb_to_greyscale(color_for_light);
 
-        let unit_light_dir: vec3<f32> = normalize(light_dir - geometry_offset * smooth_n);
+        let unit_light_dir: vec3<f32> = normalize(light_dir - lift * smooth_n);
         // Compute quick exit criterion to potentially skip expensive shadow test
         let show_color: bool = color_intensity == 0.0f;
-        let show_shadow: bool = dot(smooth_n, unit_light_dir) < 0.0f;
+        let show_shadow: bool = !passes && dot(smooth_n, unit_light_dir) < 0.0f;
         // Test if in shadow
         if (show_color) {
             local_color += color_for_light;
         } else if (!show_shadow) {
             // Apply geometry offset
-            let offset_target: vec3<f32> = camera_ray.origin + geometry_offset * smooth_n;
+            let offset_target: vec3<f32> = camera_ray.origin + lift * smooth_n;
             let shadow: vec3<f32> = camera_ray.origin + light_dir - offset_target;
             let light_ray: Ray = Ray(offset_target, normalize(shadow));
             if (!shadowTraverseInstanceBVH(light_ray, shadowLength(shadow), true)) {

@@ -32,6 +32,10 @@ SampledColor sampleLights(Material material, Ray camera_ray, uint init_random_st
     Facets facets = drawFacets(camera_ray.unit_direction, smooth_n, shaded, init_random_state);
     vec3 throughputs[6];
     float pdfs[6];
+    // A translucent or rough transmitting face takes light from behind too, by shadow rays from the hit itself, as in the
+    // path tracer
+    bool passes = passesLight(material.roughness > 0.0 ? material.transmission : 0.0, material.translucent);
+    float lift = passes ? 0.0 : geometry_offset;
 
     for (uint i = 1u; i < size; i++) {
         // Read light from storage buffer
@@ -132,16 +136,16 @@ SampledColor sampleLights(Material material, Ray camera_ray, uint init_random_st
 
         float color_intensity = rgb_to_greyscale(color_for_light);
 
-        vec3 unit_light_dir = normalize(light_dir - geometry_offset * smooth_n);
+        vec3 unit_light_dir = normalize(light_dir - lift * smooth_n);
         // Compute quick exit criterion to potentially skip expensive shadow test
         bool show_color = color_intensity == 0.0;
-        bool show_shadow = dot(smooth_n, unit_light_dir) < 0.0;
+        bool show_shadow = !passes && dot(smooth_n, unit_light_dir) < 0.0;
         // Test if in shadow
         if (show_color) {
             local_color += color_for_light;
         } else if (!show_shadow) {
             // Apply geometry offset
-            vec3 offset_target = camera_ray.origin + geometry_offset * smooth_n;
+            vec3 offset_target = camera_ray.origin + lift * smooth_n;
             vec3 shadow = camera_ray.origin + light_dir - offset_target;
             Ray light_ray = Ray(offset_target, normalize(shadow));
             if (!shadowTraverseInstanceBVH(light_ray, length(shadow), false, target)) {
