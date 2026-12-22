@@ -72,7 +72,7 @@ export class ConfigElement<IT extends InputType, O extends Object, K extends key
                 // Add event listener
                 input.addEventListener("change", (event: Event) => {
                     if (!(event.target instanceof HTMLInputElement)) return;
-                    this.value = input.value as ValidInputType<IT, O, K>;
+                    this.value = input.valueAsNumber as ValidInputType<IT, O, K>;
                 });
                 break;
         }
