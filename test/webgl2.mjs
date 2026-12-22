@@ -30,7 +30,7 @@
 // degrees above its face, its corners' normals, no map's, leaning 10 degrees away from the view as a bump's (argument
 // leaning), returns under a point light of intensity 2.5e7, 4000 above it, so far that the shadow rays' lifted start
 // makes no difference, 2.5e7 cos(10 deg) / (PI * 4000^2), as by its normal's mirror image at the view's horizon, within
-// 0.5%; by the normal's back light samples bring nothing. The page posts what it read back to the server that serves
+// 0.5%; by the normal's back light samples bring nothing; rasterized (argument rasterleaning), the same. The page posts what it read back to the server that serves
 // it; CHROMIUM names the browser, chromium by default.
 import { createServer } from "node:http";
 import { readFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -48,7 +48,7 @@ const ANISO = { aniso: 0.9778, anisoturned: 0.9176, anisolimit: 0.9722, sheen: 0
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712] }[CASE];
 const HIDDEN = CASE === "hidden", SQUARE = CASE === "scaled" || CASE === "rasterscaled" || ANISO !== undefined
   || COATED !== undefined, RASTER = CASE === "rasterscaled";
-const GLOSSY = CASE === "glossy", DISPERSIVE = CASE === "dispersive", LEANING = CASE === "leaning";
+const GLOSSY = CASE === "glossy", DISPERSIVE = CASE === "dispersive", LEANING = CASE === "leaning" || CASE === "rasterleaning";
 const PANE = CASE === "glasspane" || CASE === "texturedpane";
 const FURNACE = CASE !== "backlit" && !SQUARE && !HIDDEN && !PANE && !LEANING, [LEFT, RIGHT] = LEANING ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 18) / (Math.PI * 4000 ** 2)) : SQUARE ? [0.9 * (ANISO ?? 0.9722), 0.9 * (ANISO ?? 0.9722)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? 0.9986 * k : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S));
 const PAGE = `<!doctype html><style>canvas { width: ${SIZE}px; height: ${SIZE}px }</style><canvas></canvas><script type="module">
@@ -143,6 +143,7 @@ if (${HIDDEN}) {
     [...t.flat(), ...lean, ...lean, ...lean, 0, 0, 0, 0, 0, 0]);
   engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 4000, 0), new F.Vector(1, 1, 1), 2.5e7, 20));
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: sheet, material: material(1, 0), label: "sheet" }));
+  if (${CASE === "rasterleaning"}) engine.renderer = "rasterizer";
 } else if (${CASE === "cylinder"}) {
   await (await import("/test/cylinder.mjs")).instanceCylinders(F, engine.scene);
 } else if (${COATED !== undefined}) {

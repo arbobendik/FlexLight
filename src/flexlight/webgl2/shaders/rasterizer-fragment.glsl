@@ -243,6 +243,12 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
         material.metallic = textureSample(metallic_texture_id, barycentric).x * INV_255;
     }
 
+    // A smooth normal leaning away from the view v, as a bump's at a flat view, by its mirror image at v's horizon,
+    // n - 2 (n.v) v, as the path tracers take it: the face itself, its back culled, always looks at the view
+    if (material.transmission <= 0.0 && dot(smooth_n, ray.unit_direction) > 0.0) {
+        smooth_n -= 2.0 * dot(smooth_n, ray.unit_direction) * ray.unit_direction;
+    }
+
     float n_dot_v = abs(dot(smooth_n, - ray.unit_direction));
 
     float f0_sqrt = (1.0 - material.ior) / (1.0 + material.ior);

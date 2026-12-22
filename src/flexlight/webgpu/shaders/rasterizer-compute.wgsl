@@ -348,6 +348,12 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, clip_space: v
         material.metallic = textureSample(metallic_texture_id, barycentric).x * INV_255;
     }
 
+    // A smooth normal leaning away from the view v, as a bump's at a flat view, by its mirror image at v's horizon,
+    // n - 2 (n.v) v, as the path tracers take it: the face itself, its back culled, always looks at the view
+    if (material.transmission <= 0.0f && dot(smooth_n, ray.unit_direction) > 0.0f) {
+        smooth_n -= 2.0f * dot(smooth_n, ray.unit_direction) * ray.unit_direction;
+    }
+
     let n_dot_v: f32 = abs(dot(smooth_n, - ray.unit_direction));
 
     let f0_sqrt: f32 = (1.0f - material.ior) / (1.0f + material.ior);

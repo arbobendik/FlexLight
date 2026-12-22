@@ -76,6 +76,8 @@
 // black point light: the light's number, 1, is the box's, whose wall behind it the ray going on must still meet.
 // The metal's square drawing two samples per pixel in the middle third of its frames (mode samples) holds its albedo still,
 // the frames still drawn by one while the other entry point compiles left out.
+// webgl2.mjs's white sheet of normals leaning away from the view rasterized (argument leaning, mode raster) returns its far
+// point light's 2.5e7 cos(10 deg) / (PI * 4000^2) = 0.4898, as by their mirror image at the view's horizon, within 0.5%.
 import { spawnSync } from "node:child_process";
 import { create, globals } from "webgpu";
 import { deviation, instanceCylinders } from "./cylinder.mjs";
@@ -84,7 +86,7 @@ import { deviation, instanceCylinders } from "./cylinder.mjs";
 // noise; glass keeps 64 x 64, its few black pixels the loss it guards against
 const LOW = process.argv[2] === "slab" || process.argv[2] === "glasspane";
 const SIZE = LOW ? 16 : 64, FRAMES = process.argv[2] === "cylinder" ? 4096 : process.argv[3] === "direct" ? 1024 : LOW ? 16 : 64, SIDES = 6, METAL = 0.9722, DIELECTRIC = 1, [MATERIAL, MODE] = process.argv.slice(2);
-const S = 2 / Math.hypot(2, 0.25), BACKLIT = 4 / Math.PI * S * Math.atan(S), PANE = 5 * Math.SQRT1_2 / (Math.PI * 4.5), SHEEN = 0.2671, VELVET = 0.2800, GLOSSY = 0.9986, ANISO = [0.9778, 0.9176];
+const S = 2 / Math.hypot(2, 0.25), BACKLIT = 4 / Math.PI * S * Math.atan(S), PANE = 5 * Math.SQRT1_2 / (Math.PI * 4.5), SHEEN = 0.2671, VELVET = 0.2800, GLOSSY = 0.9986, LEANING = 2.5e7 * Math.cos(Math.PI / 18) / (Math.PI * 4000 ** 2), ANISO = [0.9778, 0.9176];
 const TINT = [0.0593, 0.0498, 0.0450];
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712] };
 // The channels' values a coat or the dispersive prism meets
@@ -270,7 +272,7 @@ else if (MATERIAL === "shell") {
   // A white sky: the walk reads texels times 255, so 1 / 255, which half floats hold to 1.5e-5
   engine.scene.environmentMap = { imageArray: new Float16Array(4 * 2 * 3).fill(1 / 255), imageSize: new F.Vector(4, 2), gamma: 1, exposure: 1 };
 }
-else engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles, material, label: "prism" })).transform.scale(new F.Vector(...SCALE));
+else if (MATERIAL !== "leaning") engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles, material, label: "prism" })).transform.scale(new F.Vector(...SCALE));
 // The raster's twin in world space, on the left
 if (twin) triangles.length = 0, [[0, 1, 2], [0, 2, 3]].forEach((t) => push(t.map((k) => metal[k].map((c, i) => c - twin * (i === 0))),
   t.map(() => [0, tilt, 0.5]))), engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles, material, label: "twin" }));
@@ -312,6 +314,18 @@ else if (square || thin || MATERIAL === "lamp" || MATERIAL === "cylinder" || MAT
   engine.camera.fov = twin || MATERIAL === "cylinder" || MATERIAL === "shell" ? 40 : 1;
 // Off the diagonal of the box's walls, an edge its rays would slip through
 if (MATERIAL === "lamp") engine.camera.position = new F.Vector(0.3, 0.1, 3);
+
+// webgl2.mjs's sheet of normals leaning away from the view, under its far point light
+if (MATERIAL === "leaning") {
+  const [c, s] = [Math.cos(11 * Math.PI / 180), Math.sin(11 * Math.PI / 180)], p = (u, v) => [u, -s * v, c * v];
+  const lean = [0, Math.cos(Math.PI / 18), -Math.sin(Math.PI / 18)];
+  triangles.length = 0, push([p(-2, 2), p(2, 2), p(2, -2)], [lean, lean, lean]), push([p(-2, 2), p(2, -2), p(-2, -2)], [lean, lean, lean]);
+  engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 4000, 0), new F.Vector(1, 1, 1), 2.5e7, 20));
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles, material: new F.Material(new F.Vector(1, 1, 1),
+    new F.Vector(0, 0, 0), 1, 0, 0, 1), label: "sheet" }));
+  engine.scene.ambientLight = new F.Vector(0, 0, 0), engine.camera.position = new F.Vector(0, 0, 3);
+  engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 1;
+}
 
 // Each frame's estimate summed per pixel, then the bounds checked over their mean
 const channels = [0, 1, 2].map(() => new Float64Array(SIZE * SIZE)), sum = new Float64Array(SIZE * SIZE);
@@ -357,6 +371,7 @@ engine.renderer.renderFrame = async (...args) => {
   if (MATERIAL === "slab" || MATERIAL === "glasspane") console.log(`${MATERIAL} ${mean.toFixed(4)}`),
     process.exit(mean > 0.5 * (MATERIAL === "slab" ? 1 : PANE) ? 0 : 1);
   if (MATERIAL === "pane") console.log(`floor ${(mean / PANE).toFixed(4)} of ${PANE.toFixed(4)}`), process.exit(Math.abs(mean / PANE - 1) < 0.03 ? 0 : 1);
+  if (MATERIAL === "leaning") console.log(`sheet ${mean.toFixed(4)} of ${LEANING.toFixed(4)}`), process.exit(Math.abs(mean / LEANING - 1) < 0.005 ? 0 : 1);
   if (MATERIAL === "hidden") process.exit(mean < 1e-4 && (MODE === "restir" || pixels.filter((v) => v > 0).length <= 0.01 * pixels.length) ? 0 : 1);
   // The twins' image leaves pixel 0 in the background, which no random number reaches
   if (MATERIAL === "raster") process.exit((twin ? Math.abs(difference) < 4 * differenceError : first.size > 1) ? 0 : 1);
