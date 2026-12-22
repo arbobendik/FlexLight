@@ -74,6 +74,11 @@
 // pane's floor (argument glasspane), the floor more than half as bright as without it, path traced. A closed box whose
 // walls emit 0.75 and mirror 0.25 (argument lamp) comes out white, 0.75 / (1 - 0.25), though each reflected ray passes a
 // black point light: the light's number, 1, is the box's, whose wall behind it the ray going on must still meet.
+// A white opaque sheet whose shading normals lie 108 degrees off its face (argument leaning), over a square behind it
+// that emits white up at its back, stays black, as its front sees nothing but black: its rays start on the face's side
+// of it, not lifted along the normal to its back. Rasterized (mode raster), a thin plate whose normals lie 109 degrees
+// off its front and 30 off the view returns its far point light's 2.5e7 cos(30 deg) / (PI * 4000^2), within 0.5%, which
+// shadow rays started behind the plate lose.
 // The metal's square drawing two samples per pixel in the middle third of its frames (mode samples) holds its albedo still,
 // the frames still drawn by one while the other entry point compiles left out.
 import { spawnSync } from "node:child_process";
@@ -247,6 +252,21 @@ else if (MATERIAL === "lamp") {
     material: new F.Material(black, black, 1, 0, 0, 1), label: "aside" }));
   engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 0, -1), black, 0, 1));
 }
+else if (MATERIAL === "leaning" && MODE === "raster") {
+  // The plate spans x and the slope [0, -s, c], its front wound along [0, c, s], its back 0.05 behind it
+  const [c, s] = [Math.cos(11 * Math.PI / 180), Math.sin(11 * Math.PI / 180)], p = (u, v, d) => [u, -s * v - c * d, c * v - s * d];
+  const front = [[-2, 2], [2, 2], [2, -2], [-2, 2], [2, -2], [-2, -2]], plate = [[0, 1, 2], [3, 4, 5]].flatMap((t) =>
+    [...t.flatMap((i) => p(...front[i], 0)), ...t.flatMap(() => [0, -0.5, Math.sqrt(3) / 2]), 0, 0, 0, 0, 0, 0,
+      ...t.reverse().flatMap((i) => p(...front[i], 0.05)), ...t.flatMap(() => [0, -c, -s]), 0, 0, 0, 0, 0, 0]);
+  engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 0, 4000), new F.Vector(1, 1, 1), 2.5e7, 20));
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: plate, material: new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 1, 0, 0, 1), label: "plate" }));
+}
+else if (MATERIAL === "leaning") {
+  const black = new F.Vector(0, 0, 0), white = new F.Vector(1, 1, 1);
+  for (const [z, normal, albedo, emissive] of [[0, [0.95, 0, -0.3122499], white, black], [-2, [0, 0, 1], black, white]])
+    engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-4, -4], [4, -4], [4, 4]], [[-4, -4], [4, 4], [-4, 4]]].flatMap((t) =>
+      [...t.flatMap(([x, y]) => [x, y, z]), ...normal, ...normal, ...normal, 0, 0, 0, 0, 0, 0]), material: new F.Material(albedo, emissive, 1, 0, 0, 1), label: "sheet" }));
+}
 else if (MATERIAL === "hidden") {
   const lit = [], dark = [];
   for (let k = 0; k < 3; k++) for (const s of [-1, 1]) {
@@ -298,7 +318,7 @@ if (MATERIAL === "lit" || MATERIAL === "translucent" || MATERIAL === "glossy" ||
     material: MATERIAL === "lamp" ? new F.Material(new F.Vector(0.25, 0.25, 0.25), new F.Vector(0.75, 0.75, 0.75), 0, 1, 0)
       : new F.Material(new F.Vector(0, 0, 0), new F.Vector(1, 1, 1), 1, 0, 0, 1), label: "box" }));
 }
-engine.scene.ambientLight = MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
+engine.scene.ambientLight = MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "leaning" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
 engine.camera.position = new F.Vector(0, 0.5, 3);
 engine.camera.direction = new F.Vector(0, 0.15);
 if (MODE === "raster") engine.renderer = "rasterizer";
@@ -308,10 +328,10 @@ if (MATERIAL === "raster") engine.renderer = "rasterizer",
 if (MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane")
   engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 1;
 else if (MATERIAL === "hidden") engine.camera.position = new F.Vector(5, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 60;
-else if (square || thin || MATERIAL === "lamp" || MATERIAL === "cylinder" || MATERIAL === "shell") engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0),
+else if (square || thin || MATERIAL === "lamp" || MATERIAL === "leaning" || MATERIAL === "cylinder" || MATERIAL === "shell") engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0),
   engine.camera.fov = twin || MATERIAL === "cylinder" || MATERIAL === "shell" ? 40 : 1;
-// Off the diagonal of the box's walls, an edge its rays would slip through
-if (MATERIAL === "lamp") engine.camera.position = new F.Vector(0.3, 0.1, 3);
+// Off the diagonal of the box's walls and the sheet, an edge its rays would slip through
+if (MATERIAL === "lamp" || MATERIAL === "leaning") engine.camera.position = new F.Vector(0.3, 0.1, 3);
 
 // Each frame's estimate summed per pixel, then the bounds checked over their mean
 const channels = [0, 1, 2].map(() => new Float64Array(SIZE * SIZE)), sum = new Float64Array(SIZE * SIZE);
@@ -357,7 +377,9 @@ engine.renderer.renderFrame = async (...args) => {
   if (MATERIAL === "slab" || MATERIAL === "glasspane") console.log(`${MATERIAL} ${mean.toFixed(4)}`),
     process.exit(mean > 0.5 * (MATERIAL === "slab" ? 1 : PANE) ? 0 : 1);
   if (MATERIAL === "pane") console.log(`floor ${(mean / PANE).toFixed(4)} of ${PANE.toFixed(4)}`), process.exit(Math.abs(mean / PANE - 1) < 0.03 ? 0 : 1);
-  if (MATERIAL === "hidden") process.exit(mean < 1e-4 && (MODE === "restir" || pixels.filter((v) => v > 0).length <= 0.01 * pixels.length) ? 0 : 1);
+  const PLATE = 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2);
+  if (MATERIAL === "leaning" && MODE === "raster") console.log(`plate ${mean.toFixed(4)} of ${PLATE.toFixed(4)}`), process.exit(Math.abs(mean / PLATE - 1) < 0.005 ? 0 : 1);
+  if (MATERIAL === "hidden" || MATERIAL === "leaning") process.exit(mean < 1e-4 && (MODE === "restir" || pixels.filter((v) => v > 0).length <= 0.01 * pixels.length) ? 0 : 1);
   // The twins' image leaves pixel 0 in the background, which no random number reaches
   if (MATERIAL === "raster") process.exit((twin ? Math.abs(difference) < 4 * differenceError : first.size > 1) ? 0 : 1);
   // The halves' means, of the columns left and right of the middle but the two next to it on either side

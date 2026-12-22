@@ -309,7 +309,7 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, clip_space: v
     let angle_tan: vec3<f32> = clamp(tan(angles), vec3<f32>(0.0f), vec3<f32>(PI * 0.25f));
     // Keep geometry offset within reasonable range, an eighth of the shortest edge at most
     let min_edge_length: f32 = min(length(t[1] - t[0]), min(length(t[2] - t[0]), length(t[2] - t[1])));
-    let geometry_offset: f32 = clamp(dot(diffs * angle_tan, geometry_uvw), 0.0f, min_edge_length * 0.125f);
+    var geometry_offset: f32 = clamp(dot(diffs * angle_tan, geometry_uvw), 0.0f, min_edge_length * 0.125f);
     // Interpolate final barycentric texture coordinates between UV's of the respective vertices
     let barycentric: vec2<f32> = fract(mat3x2<f32>(t4.zw, t5.xy, t5.zw) * geometry_uvw);
     // Sample material
@@ -332,6 +332,10 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, clip_space: v
         normal_data.y = -normal_data.y;
         smooth_n = normalize(tangentToWorldNormalMap(normal_data, tbn));
     }
+
+    // Rays leave on the face's side, geometry_n pointing to its back: against the smooth normal where it, by the mesh or a
+    // normal map, points there too
+    geometry_offset *= - sign(dot(smooth_n, geometry_n));
 
     let emissive_texture_id: u32 = instance_uint[hit.instance_index * INSTANCE_UINT_SIZE + 5u];
     if (emissive_texture_id != UINT_MAX) {
