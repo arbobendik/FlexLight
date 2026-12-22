@@ -33,8 +33,11 @@ export abstract class RendererWGPU extends Renderer {
             console.log(feature);
         }
         */
-        if (!adapter) throw new Error("Failed to request adapter");
+        if (!adapter) throw new Error("WebGPU found no graphics device to draw with");
         let device = await adapter.requestDevice(/*{requiredFeatures: ["float16"]}*//*{ requiredLimits: { maxBufferSize: 1024 * 1024 * 1024 * 4 }}*/);
+        // Shaders that don't compile and every other error of the device
+        device.addEventListener("uncapturederror", ({ error }) => console.error("WebGPU failed, the picture may stay black:", error.message));
+        device.lost.then(({ message, reason }) => reason !== "destroyed" && console.error("The graphics device was lost, reload the page:", message));
         return { context, device };
     }
 
