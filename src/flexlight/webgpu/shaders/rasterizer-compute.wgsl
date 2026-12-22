@@ -343,7 +343,7 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, clip_space: v
 
     // Rays leave on the face's side, geometry_n pointing to its back: against the smooth normal where it, by the mesh or a
     // normal map, points there too
-    geometry_offset *= - sign(dot(smooth_n, geometry_n));
+    geometry_offset = - max(geometry_offset, roundingLift(ray.origin, hit.distance)) * sign(dot(smooth_n, geometry_n));
 
     let emissive_texture_id: u32 = instance_uint[hit.instance_index * INSTANCE_UINT_SIZE + 5u];
     if (emissive_texture_id != UINT_MAX) {
