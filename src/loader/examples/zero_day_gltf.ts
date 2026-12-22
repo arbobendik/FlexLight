@@ -11,51 +11,11 @@
 }
 */
 
-import { createConfigUI } from "../../config-ui/config-ui.js";
-import { FlexLight, PointLight, Instance, Prototype, Vector, Camera, Scene, AlbedoTexture, EmissiveTexture, MetallicTexture, NormalTexture, RoughnessTexture, Texture, EnvironmentMap } from "../../flexlight/flexlight.js";
 
-export const staticPath = './static/';
-// Create new canvas
-const canvas = document.createElement("canvas");
-// Append it to body
-document.body.appendChild(canvas);
-// Create new engine object for canvas
+import { Instance, Prototype, Vector, Camera, Scene } from "../../flexlight/flexlight.js";
+import { createEngine, showFps, staticPath } from '../example.js';
 
-
-
-const engine = new FlexLight (canvas);
-engine.io = 'web';
-
-
-
-const controlPanel = document.getElementById("controlPanel");
-if (!controlPanel) throw new Error("Control panel not found");
-
-const configUI = createConfigUI(engine);
-controlPanel.appendChild(configUI);
-
-
-const loadTexture = async (textureUrl: string, textureType: "normal" | "albedo" |  "emissive" | "roughness" | "metallic"): Promise<Texture> => {
-	let promise = new Promise<HTMLImageElement>((resolve) => {
-		let img = new Image();
-		img.onload = () => resolve(img);
-		img.src = textureUrl;
-	});
-
-	let img = await promise;
-	switch (textureType) {
-		case "normal":
-			return new NormalTexture(img);
-		case "albedo":
-			return new AlbedoTexture(img);
-		case "emissive":
-			return new EmissiveTexture(img);
-		case "roughness":
-			return new RoughnessTexture(img);
-		case "metallic":
-			return new MetallicTexture(img);
-	}
-}
+const engine = createEngine();
 
 
 let camera: Camera = engine.camera;
@@ -94,11 +54,4 @@ engine.renderer.render();
 
 console.log("Kitchen instances:", meshInstances);
 
-// Add FPS counter to top-right corner
-const fpsCounter = document.createElement("div");
-// Append it to body.
-document.body.appendChild(fpsCounter);
-// Update Counter periodically.
-setInterval(() => {
-	fpsCounter.textContent = String(Math.round(engine.renderer.fps)) + "\n" + String(scene.triangleCount);
-}, 1000);
+showFps(engine);

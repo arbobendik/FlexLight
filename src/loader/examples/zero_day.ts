@@ -11,51 +11,11 @@
 }
 */
 
-import { createConfigUI } from "../../config-ui/config-ui.js";
-import { FlexLight, PointLight, Instance, Prototype, Vector, Camera, Scene, AlbedoTexture, EmissiveTexture, MetallicTexture, NormalTexture, RoughnessTexture, Texture, EnvironmentMap } from "../../flexlight/flexlight.js";
 
-export const staticPath = './static/';
-// Create new canvas
-const canvas = document.createElement("canvas");
-// Append it to body
-document.body.appendChild(canvas);
-// Create new engine object for canvas
+import { Instance, Vector, Camera, Scene } from "../../flexlight/flexlight.js";
+import { createEngine, loadParts, showFps } from '../example.js';
 
-
-
-const engine = new FlexLight (canvas);
-engine.io = 'web';
-
-
-
-const controlPanel = document.getElementById("controlPanel");
-if (!controlPanel) throw new Error("Control panel not found");
-
-const configUI = createConfigUI(engine);
-controlPanel.appendChild(configUI);
-
-
-const loadTexture = async (textureUrl: string, textureType: "normal" | "albedo" |  "emissive" | "roughness" | "metallic"): Promise<Texture> => {
-	let promise = new Promise<HTMLImageElement>((resolve) => {
-		let img = new Image();
-		img.onload = () => resolve(img);
-		img.src = textureUrl;
-	});
-
-	let img = await promise;
-	switch (textureType) {
-		case "normal":
-			return new NormalTexture(img);
-		case "albedo":
-			return new AlbedoTexture(img);
-		case "emissive":
-			return new EmissiveTexture(img);
-		case "roughness":
-			return new RoughnessTexture(img);
-		case "metallic":
-			return new MetallicTexture(img);
-	}
-}
+const engine = createEngine();
 
 
 let camera: Camera = engine.camera;
@@ -65,16 +25,8 @@ let scene: Scene = engine.scene;
 [camera.position.x, camera.position.y, camera.position.z] = [-10, 10, 10];
 [camera.direction.x, camera.direction.y] = [5 * Math.PI / 4, 0.4];
 
-const loadObj = async function* (model: string): AsyncGenerator<Prototype> {
-    console.log('Loading ' + model);
-    const objPath = staticPath + 'objects/local/' + model + '.obj';
-    const mtlPath = staticPath + 'objects/local/' + model + '.mtl';
-    let prototypeGenerator = Prototype.fromObj(objPath, mtlPath);
-    // yield prototypeGenerator;
-    for await (let prototype of prototypeGenerator) yield prototype;
-}
 
-let mesh = loadObj('zero_day');
+let mesh = loadParts('local/zero_day');
 
 let meshInstances: Array<Instance> = [];
 for await (let prototype of mesh) {
@@ -94,11 +46,4 @@ engine.renderer.render();
 
 console.log("Kitchen instances:", meshInstances);
 
-// Add FPS counter to top-right corner
-const fpsCounter = document.createElement("div");
-// Append it to body.
-document.body.appendChild(fpsCounter);
-// Update Counter periodically.
-setInterval(() => {
-	fpsCounter.textContent = String(Math.round(engine.renderer.fps)) + "\n" + String(scene.triangleCount);
-}, 1000);
+showFps(engine);
