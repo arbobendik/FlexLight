@@ -109,6 +109,7 @@ import { spawnSync } from "node:child_process";
 import { create, globals } from "webgpu";
 import { deviation, instanceCylinders } from "./cylinder.mjs";
 import { instanceLamplit, LAMPLIT } from "./lamplit.mjs";
+import { instanceBorder, instanceGlasspane, instanceHidden, instanceLeaning, instanceMirrored, instancePlate, room, slab, square as flat } from "./shapes.mjs";
 
 // The slab's and the pane's means, against half their light, hold at 16 x 16 pixels after 16 frames, far above their
 // noise; glass keeps 64 x 64, its few black pixels the loss it guards against
@@ -244,34 +245,16 @@ if (MATERIAL === "cylinder") await instanceCylinders(F, engine.scene);
 else if (MATERIAL in LAMPLIT) await instanceLamplit(F, engine.scene, MATERIAL);
 else if (MATERIAL === "pane") {
   const n = [Math.sin(37 * Math.PI / 180), 0, Math.cos(37 * Math.PI / 180)], black = new F.Vector(0, 0, 0), white = new F.Vector(1, 1, 1);
-  const square = (h, z, normal) => [[[-h, -h], [h, -h], [h, h]], [[-h, -h], [h, h], [-h, h]]].flatMap((t) =>
-    [...t.flatMap(([x, y]) => [x, y, z]), ...normal, ...normal, ...normal, 0, 0, 0, 0, 0, 0]);
-  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: square(10, 0, [0, 0, 1]), material: new F.Material(white, black, 1, 0, 0, 1), label: "floor" }));
-  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: square(2, 0.25, n), material: new F.Material(white, black, 0.5, 0, 1, 1), label: "pane" }));
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: flat(10, 0), material: new F.Material(white, black, 1, 0, 0, 1), label: "floor" }));
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: flat(2, 0.25, n), material: new F.Material(white, black, 0.5, 0, 1, 1), label: "pane" }));
   engine.scene.addPointLight(new F.PointLight(new F.Vector(1.5, 0, 1.5), white, 5, 0.1));
 }
-else if (MATERIAL === "slab" || MATERIAL === "glasspane") {
-  // A closed slab 4 x 4 x 0.05 about z = c, smooth, its corner normals the diagonals of the faces meeting there
-  const slab = (c) => { const out = [];
-    for (let k = 0; k < 3; k++) for (const s of [-1, 1]) {
-      const h = [2, 2, 0.025], p = (u, v) => { const q = [0, 0, c]; q[k] += s * h[k];
-        q[(k + 1) % 3] += u * h[(k + 1) % 3]; q[(k + 2) % 3] += v * h[(k + 2) % 3]; return q; };
-      const q = [p(-1, -1), p(1, -1), p(1, 1), p(-1, 1)];
-      const n = (x) => [Math.sign(x[0]), Math.sign(x[1]), Math.sign(x[2] - c)].map((y) => y / Math.sqrt(3));
-      for (const t of s > 0 ? [[0, 1, 2], [0, 2, 3]] : [[0, 2, 1], [0, 3, 2]])
-        out.push(...t.flatMap((i) => q[i]), ...t.flatMap((i) => n(q[i])), 0, 0, 0, 0, 0, 0);
-    } return out; };
+else if (MATERIAL === "glasspane") await instanceGlasspane(F, engine.scene, 0.5);
+else if (MATERIAL === "slab") {
   const black = new F.Vector(0, 0, 0), white = new F.Vector(1, 1, 1);
-  const square = (h, z) => [[[-h, -h], [h, -h], [h, h]], [[-h, -h], [h, h], [-h, h]]].flatMap((t) =>
-    [...t.flatMap(([x, y]) => [x, y, z]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
-  if (MATERIAL === "slab") engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: square(2, -0.25),
-    material: new F.Material(black, white, 1, 0, 0, 1), label: "lamp" }));
-  else engine.scene.addPointLight(new F.PointLight(new F.Vector(1.5, 0, 1.5), white, 5, 0.1)),
-    engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: square(10, 0),
-      material: new F.Material(white, black, 1, 0, 0, 1), label: "floor" }));
-  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: slab(MATERIAL === "slab" ? 0 : 0.25),
-    material: MATERIAL === "slab" ? new F.Material(black, black, 1, 0, 0, 1, undefined, undefined, undefined, white)
-      : new F.Material(white, black, 0.5, 0, 1, 1.5), label: MATERIAL }));
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: flat(2, -0.25), material: new F.Material(black, white, 1, 0, 0, 1), label: "lamp" }));
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: slab(0),
+    material: new F.Material(black, black, 1, 0, 0, 1, undefined, undefined, undefined, white), label: "slab" }));
 }
 else if (MATERIAL === "lamp") {
   // Instance 0, a black triangle aside. Light 0 is the scene's own, so this one's number is 1, as the box's below
@@ -294,48 +277,12 @@ else if (MATERIAL === "upright") {
 else if (MATERIAL === "border") {
   const data = Uint8ClampedArray.from({ length: 256 }, (_, i) => i < 128 || i % 4 === 3 ? 255 : 0);
   document.createElement = () => ({ getContext: () => ({ drawImage: () => {}, getImageData: () => ({ data }) }) });
-  for (const [x, u, v] of [[-1, 7.5, 2.5], [0, 4.5, 7.5]])
-    engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[0, -1], [1, -1], [1, 1]], [[0, -1], [1, 1], [0, 1]]].flatMap((t) =>
-      [...t.flatMap(([a, y]) => [x + a, y, 0]), 0, 0, 1, 0, 0, 1, 0, 0, 1, ...t.flatMap(() => [u / 8, v / 8])]),
-      material: new F.Material(new F.Vector(0, 0, 0), new F.Vector(1, 1, 1), 1, 0, 0, 1), label: "tile" })).emissive = new F.EmissiveTexture({ width: 8, height: 8 });
+  await instanceBorder(F, engine.scene, { width: 8, height: 8 });
 }
-else if (MATERIAL === "leaning" && MODE === "raster") {
-  // The plate spans x and the slope [0, -s, c], its front wound along [0, c, s], its back 0.05 behind it
-  const [c, s] = [Math.cos(11 * Math.PI / 180), Math.sin(11 * Math.PI / 180)], p = (u, v, d) => [u, -s * v - c * d, c * v - s * d];
-  const front = [[-2, 2], [2, 2], [2, -2], [-2, 2], [2, -2], [-2, -2]], plate = [[0, 1, 2], [3, 4, 5]].flatMap((t) =>
-    [...t.flatMap((i) => p(...front[i], 0)), ...t.flatMap(() => [0, -0.5, Math.sqrt(3) / 2]), 0, 0, 0, 0, 0, 0,
-      ...t.reverse().flatMap((i) => p(...front[i], 0.05)), ...t.flatMap(() => [0, -c, -s]), 0, 0, 0, 0, 0, 0]);
-  engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 0, 4000), new F.Vector(1, 1, 1), 2.5e7, 20));
-  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: plate, material: new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 1, 0, 0, 1), label: "plate" }));
-}
-else if (MATERIAL === "mirrored") {
-  const box = [];
-  for (let k = 0; k < 3; k++) for (const s of [-1, 1]) {
-    const p = (u, v) => { const q = []; q[k] = 0.5 * s; q[(k + 1) % 3] = 0.5 * u * s; q[(k + 2) % 3] = 0.5 * v; return q; }, n = [0, 1, 2].map((j) => j === k ? s : 0);
-    for (const t of [[p(-1, -1), p(1, -1), p(1, 1)], [p(-1, -1), p(1, 1), p(-1, 1)]]) box.push(...t.flat(), ...n, ...n, ...n, 0, 0, 0, 0, 0, 0);
-  }
-  engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 2000, 2000 * Math.sqrt(3)), new F.Vector(1, 1, 1), 2.5e7, 20));
-  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: box, material: new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 1, 0, 0, 1), label: "box" })).transform.scale(new F.Vector(-1, 1, 1));
-}
-else if (MATERIAL === "leaning") {
-  const black = new F.Vector(0, 0, 0), white = new F.Vector(1, 1, 1);
-  for (const [z, normal, albedo, emissive] of [[0, [0.95, 0, -0.3122499], white, black], [-2, [0, 0, 1], black, white]])
-    engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-4, -4], [4, -4], [4, 4]], [[-4, -4], [4, 4], [-4, 4]]].flatMap((t) =>
-      [...t.flatMap(([x, y]) => [x, y, z]), ...normal, ...normal, ...normal, 0, 0, 0, 0, 0, 0]), material: new F.Material(albedo, emissive, 1, 0, 0, 1), label: "sheet" }));
-}
-else if (MATERIAL === "hidden") {
-  const lit = [], dark = [];
-  for (let k = 0; k < 3; k++) for (const s of [-1, 1]) {
-    const h = [2, 2, 0.025], p = (u, v) => { const q = [0, 0, 1]; q[k] += s * h[k]; q[(k + 1) % 3] += u * h[(k + 1) % 3]; q[(k + 2) % 3] += v * h[(k + 2) % 3]; return q; };
-    const q = [p(-1, -1), p(1, -1), p(1, 1), p(-1, 1)], n = (c) => [Math.sign(c[0]), Math.sign(c[1]), Math.sign(c[2] - 1)].map((x) => x / Math.sqrt(3));
-    for (const t of s > 0 ? [[0, 1, 2], [0, 2, 3]] : [[0, 2, 1], [0, 3, 2]]) (k === 2 && s > 0 ? lit : dark).push(...t.flatMap((i) => q[i]), ...t.flatMap((i) => n(q[i])), 0, 0, 0, 0, 0, 0);
-  }
-  const black = new F.Vector(0, 0, 0);
-  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: lit, material: new F.Material(black, new F.Vector(1, 1, 1), 1, 0, 0, 1), label: "hidden" }));
-  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: dark, material: new F.Material(black, black, 1, 0, 0, 1), label: "slab" }));
-  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-10, -10], [10, -10], [10, 10]], [[-10, -10], [10, 10], [-10, 10]]].flatMap((t) =>
-    [...t.flatMap(([x, y]) => [x, y, 0]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]), material: new F.Material(new F.Vector(1, 1, 1), black, 1, 0, 0, 1), label: "wall" }));
-}
+else if (MATERIAL === "leaning" && MODE === "raster") await instancePlate(F, engine.scene);
+else if (MATERIAL === "mirrored") await instanceMirrored(F, engine.scene);
+else if (MATERIAL === "leaning") await instanceLeaning(F, engine.scene);
+else if (MATERIAL === "hidden") await instanceHidden(F, engine.scene);
 else if (MATERIAL === "shell") {
   // A sphere of 32 by 16 quads, smooth, wound outward, of radius r about c, the poles' triangles of no area left out
   const at = (i, j) => [Math.sin(Math.PI * i / 16) * Math.cos(Math.PI * j / 16), Math.cos(Math.PI * i / 16), Math.sin(Math.PI * i / 16) * Math.sin(Math.PI * j / 16)];
@@ -355,25 +302,16 @@ if (thin) triangles.length = 0, sheet(3, -tilted || 1, normal.map((c) => tilted 
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles, material: new F.Material(new F.Vector(0.5, 0.5, 0.5),
     new F.Vector(0, 0, 0), 1, 0, 0, 1, undefined, undefined, undefined, new F.Vector(0.5, 0.5, 0.5)), label: "mix" }));
 // Backlit, the square of side 4 a quarter below the sheet emits white up at it
-if (backlit) engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-2, -2], [2, -2], [2, 2]],
-  [[-2, -2], [2, 2], [-2, 2]]].flatMap((t) => [...t.flatMap(([x, y]) => [x, y, -0.25]), ...t.flatMap(() => [0, 0, 1]), 0, 0, 0, 0, 0, 0]),
+if (backlit) engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: flat(2, -0.25),
   material: new F.Material(new F.Vector(0, 0, 0), new F.Vector(1, 1, 1), 1, 0, 0, 1), label: "lamp" }));
 // Veiled, a clear sheet of side 8 between, smooth, white, transmissive and of IOR 1, which lets all light through
-if (MATERIAL === "veiled") engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-4, -4], [4, -4], [4, 4]],
-  [[-4, -4], [4, 4], [-4, 4]]].flatMap((t) => [...t.flatMap(([x, y]) => [x, y, -0.125]), ...t.flatMap(() => [0, 0, 1]), 0, 0, 0, 0, 0, 0]),
+if (MATERIAL === "veiled") engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: flat(4, -0.125),
   material: new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0, 0, 1, 1), label: "veil" }));
 // Lit, the prism stands in a closed box whose faces, wound and smooth along the inward normal, emit white
-if (MATERIAL === "lit" || MATERIAL === "translucent" || MATERIAL === "glossy" || MATERIAL === "lamp") {
-  const box = [];
-  for (let k = 0; k < 3; k++) for (const s of [-1, 1]) {
-    const at = (a, b) => [0, 1, 2].map((j) => j === k ? 4 * s : j === (k + 1) % 3 ? -4 * a * s : 4 * b);
-    const n = [0, 1, 2].map((j) => j === k ? -s : 0), q = [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)];
-    for (const t of [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]) box.push(...t.flat(), ...n, ...n, ...n, 0, 0, 0, 0, 0, 0);
-  }
-  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: box,
+if (MATERIAL === "lit" || MATERIAL === "translucent" || MATERIAL === "glossy" || MATERIAL === "lamp")
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: room(),
     material: MATERIAL === "lamp" ? new F.Material(new F.Vector(0.25, 0.25, 0.25), new F.Vector(0.75, 0.75, 0.75), 0, 1, 0)
       : new F.Material(new F.Vector(0, 0, 0), new F.Vector(1, 1, 1), 1, 0, 0, 1), label: "box" }));
-}
 engine.scene.ambientLight = MATERIAL in LAMPLIT || MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "border" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
 engine.camera.position = new F.Vector(0, 0.5, 3);
 engine.camera.direction = new F.Vector(0, 0.15);
