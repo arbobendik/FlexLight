@@ -93,6 +93,8 @@
 // as a frame is the mean of its samples, however many. Black until its last frame but one and white in the last (mode
 // changed), it has its albedo in that one frame through ReSTIR, within 2%, whose black samples weigh nothing there. That one
 // frame may have black pixels, where a sample of the rough metal leaves into the square.
+// Every other row draws by the path tracer a page starts with; mode skyless counts only frames of the one without a sky,
+// which a scene without an environment map changes over to.
 import { spawnSync } from "node:child_process";
 import { create, globals } from "webgpu";
 import { deviation, instanceCylinders } from "./cylinder.mjs";
@@ -380,8 +382,10 @@ const channels = [0, 1, 2].map(() => new Float64Array(SIZE * SIZE)), sum = new F
 const row = Math.ceil(SIZE * 16 / 256) * 256, first = new Set(), differences = [];
 let frame = 0, read = 0;
 const renderFrame = engine.renderer.renderFrame.bind(engine.renderer);
+// The path tracer without a sky compiles at once in its own mode, in no other
+Object.defineProperty(engine.renderer, "preparedAt", { get: () => MODE === "skyless" ? -Infinity : Infinity, set: () => {} });
 engine.renderer.renderFrame = async (...args) => {
-  if (frame === FRAMES) return;
+  if (frame === FRAMES || MODE === "skyless" && engine.renderer.engineState.sky) return;
   const result = renderFrame(...args);
   const buffer = device.createBuffer({ size: row * SIZE, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
   const encoder = device.createCommandEncoder();
