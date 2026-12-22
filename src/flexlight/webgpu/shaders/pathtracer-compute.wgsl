@@ -557,16 +557,18 @@ fn missed(p: vec2<i32>, dom: Domain, scale: f32) -> vec3<f32> {
 }
 
 // FlexKernels' colour of a pass (w 1 initial, 0 ReSTIR's spatial, which adds the primary emission), the temporal layer
-// too; under ReSTIR the initial pass writes only primary misses (their sky), the spatial pass only hits
+// too; under ReSTIR the initial pass writes only primary misses (their sky), the spatial pass only hits, with the light
+// the initial pass kept for them
 fn addColor(p: vec2<i32>, color: vec4<f32>) {
     var dom: Domain;
     _ = currentDomain(p, &dom);
     if (RESTIR_USED && (color.w == 1.0f) != (dom.hit.instance_index == UINT_MAX)) {
+        kept_light = color.xyz;
         return;
     }
     let buffer_index: u32 = u32(p.x) + uniforms_uint.render_size.x * u32(p.y);
     let primary: Surface = surfaceAt(dom.hit, dom.x1, stream(stream(hash(uniforms_uint.frame), buffer_index), 193u));
-    var final_color: vec3<f32> = color.xyz + select(primary.material.emissive * max(sign(dot(normalize(dom.x0 - dom.x1),
+    var final_color: vec3<f32> = color.xyz + kept_light + select(primary.material.emissive * max(sign(dot(normalize(dom.x0 - dom.x1),
         primary.smooth_n)), 0.0f), vec3<f32>(0.0f), primary.skip || color.w == 1.0f);
     // A colour that is infinite or no number would stay in the pixel's average for good: black in its place, for this frame
     // alone. Asked by its size, as compilers take neither to occur and drop a question for them, even one on the bits
@@ -599,6 +601,10 @@ fn addColor(p: vec2<i32>, color: vec4<f32>) {
 // Layers 17 - 18 shifts of temporal reuse
 @group(0) @binding(17) var temporal_shifts_out: texture_storage_2d_array<rgba32uint, write>;
 @group(0) @binding(20) var temporal_shifts: texture_2d_array<u32>;
+// Layer 19, with dispersion alone: the light of a hit's initial samples that no reservoir holds, which may be negative
+@group(0) @binding(22) var kept_light_out: texture_storage_2d_array<rgba32uint, write>;
+@group(0) @binding(23) var kept_light_in: texture_2d_array<u32>;
+var<private> kept_light: vec3<f32>;
 
 // Stream compaction of the temporal and paired spatial shifts (Sec. 6.2.2), sorted into bins of equal reconnection type and replay depth
 const SHIFT_BINS: u32 = 40u;
@@ -750,6 +756,9 @@ fn pixelOf(position: vec3<f32>, previous: bool) -> vec2<f32> {
 @workgroup_size(8, 8)
 fn restir_initial(@builtin(global_invocation_id) global_invocation_id: vec3<u32>) {
     restir_initial_hook(global_invocation_id);
+    if (DISPERSION) {
+        textureStore(kept_light_out, global_invocation_id.xy, 0, vec4<u32>(bitcast<vec3<u32>>(kept_light), 0u));
+    }
 }
 
 // Temporal reuse with the shifts of the temporal round
@@ -801,6 +810,9 @@ fn restir_shift(@builtin(workgroup_id) workgroup_id: vec3<u32>, @builtin(local_i
 @compute
 @workgroup_size(8, 8)
 fn restir_spatial(@builtin(global_invocation_id) global_invocation_id: vec3<u32>) {
+    if (DISPERSION) {
+        kept_light = bitcast<vec3<f32>>(textureLoad(kept_light_in, global_invocation_id.xy, 0, 0).xyz);
+    }
     restir_spatial_hook(global_invocation_id);
 }
 
