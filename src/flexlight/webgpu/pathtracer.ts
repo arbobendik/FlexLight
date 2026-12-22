@@ -42,6 +42,8 @@ import PathtracerSelectiveAverageShader from './shaders/pathtracer-selective-ave
 import PathtracerCanvasShader from './shaders/canvas.wgsl';
 // WGSL has no includes, the shared kernels, the material and the scene precede the shader of the path tracer and of ReSTIR
 const PATHTRACER_COMPUTE_SHADER = FlexKernelsShader + SceneSource + PathtracerComputeSource;
+// Side of a tile of compute_tiles in pixels, whose 64 threads take its pixels one by one
+const TILE = 32;
 
 
 interface PathTracerPipelines {
@@ -121,6 +123,7 @@ interface EngineState {
   coat: boolean;
   dispersion: boolean;
   straightThrough: boolean;
+  regenerates: boolean;
   renderResolution: number;
   antialiasing: WebGPUAntialiasingType;
 }
@@ -142,7 +145,7 @@ export class PathTracerWGPU extends RendererWGPU {
   // View matrix and camera position of the previous frame for reprojection
   private previousView: Array<number> = new Array(16).fill(0);
   private engineState: EngineState = {
-    temporal: false, restir: false, translucent: false, sheen: false, anisotropic: false, coat: false, dispersion: false, straightThrough: false,
+    temporal: false, restir: false, translucent: false, sheen: false, anisotropic: false, coat: false, dispersion: false, straightThrough: false, regenerates: true,
     renderResolution: 0, antialiasing: undefined
   };
 
@@ -389,7 +392,7 @@ export class PathTracerWGPU extends RendererWGPU {
     const rasterPipeline = this.createRenderPipeline(device, UniformsSource + PathtracerRasterShader, "raster pipeline", bindGroupLayouts.rasterRenderGroupLayout, bindGroupLayouts.rasterGeometryGroupLayout, bindGroupLayouts.rasterDynamicGroupLayout);
     const computePipeline = this.engineState.restir ? undefined : device.createComputePipeline({ label: "compute pipeline",
       layout: device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayouts.computeRenderGroupLayout, bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout] }),
-      compute: { module: device.createShaderModule({ code: PATHTRACER_COMPUTE_SHADER }), entryPoint: "compute", constants: { RESTIR_USED: 0, TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) } } });
+      compute: { module: device.createShaderModule({ code: PATHTRACER_COMPUTE_SHADER }), entryPoint: this.engineState.regenerates ? "compute_tiles" : "compute", constants: { TILE, RESTIR_USED: 0, TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) } } });
 
     let shiftPipeline: GPUComputePipeline | undefined = undefined;
     let selectiveAveragePipeline: GPUComputePipeline | undefined = undefined;
@@ -466,7 +469,7 @@ export class PathTracerWGPU extends RendererWGPU {
   ) {
     if (!this.isRunning) return;
     // Check if recompile is required
-    if (this.engineState.temporal !== this.config.temporal || this.engineState.restir !== this.config.restir || this.engineState.renderResolution !== this.config.renderResolution || this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.coat !== this.scene.coat || this.engineState.dispersion !== this.scene.dispersion || this.engineState.straightThrough !== this.scene.straightThrough) {
+    if (this.engineState.temporal !== this.config.temporal || this.engineState.restir !== this.config.restir || this.engineState.renderResolution !== this.config.renderResolution || this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.coat !== this.scene.coat || this.engineState.dispersion !== this.scene.dispersion || this.engineState.straightThrough !== this.scene.straightThrough || this.engineState.regenerates !== (!this.config.restir && this.config.samplesPerPixel === 1)) {
       this.engineState.temporal = this.config.temporal;
       this.engineState.restir = this.config.restir;
       this.engineState.translucent = this.scene.translucent;
@@ -475,6 +478,8 @@ export class PathTracerWGPU extends RendererWGPU {
       this.engineState.coat = this.scene.coat;
       this.engineState.dispersion = this.scene.dispersion;
       this.engineState.straightThrough = this.scene.straightThrough;
+      // FlexKernels goes on with the next pixel at one sample per pixel only, ReSTIR has its own passes
+      this.engineState.regenerates = !this.config.restir && this.config.samplesPerPixel === 1;
       this.engineState.renderResolution = this.config.renderResolution;
       // Unbind GPUBuffers
       Prototype.triangleManager.releaseGPUBuffer();
@@ -869,7 +874,8 @@ export class PathTracerWGPU extends RendererWGPU {
     }
     
 
-    let computeClusterDims: Vector<2> = new Vector(Math.ceil(this.canvas.width / 8), Math.ceil(this.canvas.height / 8));
+    const tile = this.engineState.regenerates ? TILE : 8;
+    let computeClusterDims: Vector<2> = new Vector(Math.ceil(this.canvas.width / tile), Math.ceil(this.canvas.height / tile));
     
     if (this.restir) {
       const { offsetBuffer, absolutePositionTexture, uvTexture, restirResources } = this.canvasSizeDependentResources;
