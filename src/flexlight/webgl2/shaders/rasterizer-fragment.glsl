@@ -164,7 +164,9 @@ vec3 env_map_sample(vec3 dir, float roughness) {
     s = s / (2.0 * PI);
     vec2 tex_coord = vec2(s, ((asin(dir.y) * -2.0 / PI) + 1.0) * 0.5);
     float mip_level = max(0.0, ceil(float(env_map_mip_level_count - 1u) * (1.0 - (1.0 - roughness) * (1.0 - roughness))));
-    return textureLod(environment_map, tex_coord, mip_level).xyz * 255.0;
+    vec4 texel = textureLod(environment_map, tex_coord, mip_level);
+    // The last channel holds the map's scale
+    return texel.xyz * texel.w * 255.0;
 }
 
 SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random_state) {
