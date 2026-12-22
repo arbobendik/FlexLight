@@ -4,8 +4,8 @@
 // sampled to the wrong side of a facet lose no energy, so no pixel gains light, the image's mean stays at one and no
 // pixel turns black. A square of white metal of roughness 0.5 (argument metal), facing the camera at a cosine of
 // 0.5 across its narrow view, scatters each ray once: each pixel holds GGX's single-scatter albedo under exact Smith
-// masking at that cosine, 0.8551, integrated numerically, raised by FlexKernels' rebounces, limited per view, to
-// 0.9722, which the image's mean meets within four standard errors of its pixels', the rebounces weighing single
+// masking at that cosine, 0.8551, integrated numerically, and what it loses, 0.1449, by FlexKernels' rebounces: all it
+// receives, one, which the image's mean meets within four standard errors of its pixels', the rebounces weighing single
 // samples above one, and pixel 0 draws other random numbers each frame. A square of a white opaque dielectric of IOR
 // 1.5 and roughness 0.2 (argument dielectric) in its place holds the diffuse of what its Fresnel does not reflect
 // beside that reflection's single-scatter albedo, together 1, all it receives, which the mean meets
@@ -79,6 +79,10 @@
 // of it, not lifted along the normal to its back. Rasterized (mode raster), a thin plate whose normals lie 109 degrees
 // off its front and 30 off the view returns its far point light's 2.5e7 cos(30 deg) / (PI * 4000^2), within 0.5%, which
 // shadow rays started behind the plate lose.
+// A white floor's normal map of one tilt, (0.36, 0.48) of its height of 0.8 to the right and up in the image (argument
+// bumped), lit by a point light off to the side: where its v runs up the floor, where u runs left there, mirrored, and
+// where v runs down, each a third of the image, it returns the Lambert term of the normal the image's directions give in
+// the world, within 3%, path traced or rasterized (mode raster), so that a bump bulges and a dent does not.
 // The metal's square drawing two samples per pixel in the middle third of its frames (mode samples) holds its albedo still,
 // as a frame is the mean of its samples, however many.
 import { spawnSync } from "node:child_process";
@@ -88,8 +92,11 @@ import { deviation, instanceCylinders } from "./cylinder.mjs";
 // The slab's and the pane's means, against half their light, hold at 16 x 16 pixels after 16 frames, far above their
 // noise; glass keeps 64 x 64, its few black pixels the loss it guards against
 const LOW = process.argv[2] === "slab" || process.argv[2] === "glasspane";
-const SIZE = LOW ? 16 : 64, FRAMES = process.argv[2] === "cylinder" ? 4096 : process.argv[3] === "direct" ? 1024 : LOW ? 16 : 64, SIDES = 6, METAL = 0.9722, DIELECTRIC = 1, [MATERIAL, MODE] = process.argv.slice(2);
+const SIZE = LOW ? 16 : 64, FRAMES = process.argv[2] === "cylinder" ? 4096 : process.argv[3] === "direct" ? 1024 : LOW ? 16 : 64, SIDES = 6, METAL = 1, DIELECTRIC = 1, [MATERIAL, MODE] = process.argv.slice(2);
 const S = 2 / Math.hypot(2, 0.25), BACKLIT = 4 / Math.PI * S * Math.atan(S), PANE = 5 * Math.SQRT1_2 / (Math.PI * 4.5), SHEEN = 0.2671, VELVET = 0.2800, GLOSSY = 0.9986, ANISO = [0.9778, 0.9176];
+// The bumped floor's thirds, from and to in x, and the signs of u along x and v along y; its light, and each third's value
+const BUMPED = [[-1, -0.0087, 1, 1], [-0.0087, 0.0087, -1, 1], [0.0087, 1, 1, -1]], LAMP = [2, -1.5, 3], FAR = Math.hypot(...LAMP);
+const BUMPS = BUMPED.map(([, , u, v]) => 50 * (0.36 * u * LAMP[0] - 0.48 * v * LAMP[1] + 0.8 * LAMP[2]) / (Math.PI * FAR ** 3));
 const TINT = [0.0593, 0.0498, 0.0450];
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712] };
 // The channels' values a coat or the dispersive prism meets
@@ -267,6 +274,18 @@ else if (MATERIAL === "leaning") {
     engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-4, -4], [4, -4], [4, 4]], [[-4, -4], [4, 4], [-4, 4]]].flatMap((t) =>
       [...t.flatMap(([x, y]) => [x, y, z]), ...normal, ...normal, ...normal, 0, 0, 0, 0, 0, 0]), material: new F.Material(albedo, emissive, 1, 0, 0, 1), label: "sheet" }));
 }
+else if (MATERIAL === "bumped") {
+  const data = Uint8ClampedArray.from({ length: 64 }, (_, i) => [173, 189, 230, 255][i % 4]);
+  document.createElement = () => ({ getContext: () => ({ drawImage: () => {}, getImageData: () => ({ data }) }) });
+  // From x = a to b, u and v each running over the middle half of the 4 x 4 texels, along x by signs u and along y by v
+  for (const [a, b, u, v] of BUMPED) {
+    const q = [[a, -1], [b, -1], [b, 1], [a, 1]], uv = ([x, y]) => [0.5 + u * (x === b ? 0.2 : -0.2), 0.5 + 0.2 * v * y];
+    engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[0, 1, 2], [0, 2, 3]].flatMap((t) => [...t.flatMap((k) => [...q[k], 0]),
+      0, 0, 1, 0, 0, 1, 0, 0, 1, ...t.flatMap((k) => uv(q[k]))]), material: new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 1, 0, 0, 1), label: "floor" }))
+      .normal = new F.NormalTexture({ width: 4, height: 4 });
+  }
+  engine.scene.addPointLight(new F.PointLight(new F.Vector(...LAMP), new F.Vector(1, 1, 1), 50, 0.01));
+}
 else if (MATERIAL === "hidden") {
   const lit = [], dark = [];
   for (let k = 0; k < 3; k++) for (const s of [-1, 1]) {
@@ -318,14 +337,14 @@ if (MATERIAL === "lit" || MATERIAL === "translucent" || MATERIAL === "glossy" ||
     material: MATERIAL === "lamp" ? new F.Material(new F.Vector(0.25, 0.25, 0.25), new F.Vector(0.75, 0.75, 0.75), 0, 1, 0)
       : new F.Material(new F.Vector(0, 0, 0), new F.Vector(1, 1, 1), 1, 0, 0, 1), label: "box" }));
 }
-engine.scene.ambientLight = MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "leaning" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
+engine.scene.ambientLight = MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "leaning" || MATERIAL === "bumped" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
 engine.camera.position = new F.Vector(0, 0.5, 3);
 engine.camera.direction = new F.Vector(0, 0.15);
 if (MODE === "raster") engine.renderer = "rasterizer";
 if (MATERIAL === "raster") engine.renderer = "rasterizer",
   engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 1, 2), new F.Vector(1, 1, 1), 10, 0.5));
 // The wall beside the slab, which the hidden face's smooth normals tilt toward
-if (MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane")
+if (MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" || MATERIAL === "bumped")
   engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 1;
 else if (MATERIAL === "hidden") engine.camera.position = new F.Vector(5, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 60;
 else if (square || thin || MATERIAL === "lamp" || MATERIAL === "leaning" || MATERIAL === "cylinder" || MATERIAL === "shell") engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0),
@@ -376,6 +395,11 @@ engine.renderer.renderFrame = async (...args) => {
   if (MATERIAL === "slab" || MATERIAL === "glasspane") console.log(`${MATERIAL} ${mean.toFixed(4)}`),
     process.exit(mean > 0.5 * (MATERIAL === "slab" ? 1 : PANE) ? 0 : 1);
   if (MATERIAL === "pane") console.log(`floor ${(mean / PANE).toFixed(4)} of ${PANE.toFixed(4)}`), process.exit(Math.abs(mean / PANE - 1) < 0.03 ? 0 : 1);
+  if (MATERIAL === "bumped") {
+    const thirds = [0, 1, 2].map((k) => { const px = pixels.filter((_, i) => Math.abs(i % SIZE + 0.5 - (k + 0.5) * SIZE / 3) < SIZE / 12); return px.reduce((a, b) => a + b) / px.length; });
+    console.log(`thirds ${thirds.map((m) => m.toFixed(4)).join(", ")} of ${BUMPS.map((m) => m.toFixed(4)).join(", ")}`);
+    process.exit(thirds.every((m, k) => Math.abs(m / BUMPS[k] - 1) < 0.03) ? 0 : 1);
+  }
   const PLATE = 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2);
   if (MATERIAL === "leaning" && MODE === "raster") console.log(`plate ${mean.toFixed(4)} of ${PLATE.toFixed(4)}`), process.exit(Math.abs(mean / PLATE - 1) < 0.005 ? 0 : 1);
   if (MATERIAL === "hidden" || MATERIAL === "leaning") process.exit(mean < 1e-4 && (MODE === "restir" || pixels.filter((v) => v > 0).length <= 0.01 * pixels.length) ? 0 : 1);

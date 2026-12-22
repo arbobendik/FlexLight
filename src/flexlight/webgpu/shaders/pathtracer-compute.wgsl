@@ -101,6 +101,8 @@ override ANISOTROPY: bool = false;
 override COAT: bool = false;
 // Whether the scene has a dispersive material: without, dispersion compiles out
 override DISPERSION: bool = false;
+// Whether closed coloured glass absorbs a path's whole way through it: without, only the way between its own faces
+override ABSORPTION: bool = false;
 // Whether the scene has a transmissive material of IOR 1: without, every occluder blocks shadow rays
 override STRAIGHT_THROUGH: bool = false;
 // Whether ReSTIR reuses the initial samples: without, restir_initial writes the image itself
@@ -345,8 +347,9 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
 
 // Light let through along a shadow ray of length l: occluders of IOR 1 pass it straight through, layer by layer from the
 // nearest, by FlexKernels' occluderTransmittance, as flex-cuda-pt's light sampling; any other occluder blocks it. Each
-// layer lies beyond BIAS from the last, so the layers end with the length left
-fn shadowTransmittance(ray: Ray, l: f32) -> vec3<f32> {
+// layer lies beyond BIAS from the last, so the layers end with the length left. The extinction where the ray starts is 0
+// without ABSORPTION
+fn shadowTransmittance(ray: Ray, l: f32, extinction: vec3<f32>) -> vec3<f32> {
     if (!shadowTraverseInstanceBVH(ray, l, true)) {
         return vec3<f32>(1.0f);
     }
@@ -505,8 +508,7 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
             let uv1: vec2<f32> = t5.xy;
             let uv2: vec2<f32> = t5.zw;
             let tbn: mat3x3<f32> = normalMapTBN(t[0], t[1], t[2], uv0, uv1, uv2, smooth_n);
-            var normal_data: vec3<f32> = normalize(textureSample(normal_texture_id, barycentric).xyz * INV_255 * 2.0f - 1.0f);
-            normal_data.y = -normal_data.y;
+            let normal_data: vec3<f32> = normalize(textureSample(normal_texture_id, barycentric).xyz * INV_255 * 2.0f - 1.0f);
             smooth_n = normalize(tangentToWorldNormalMap(normal_data, tbn));
         }
 
