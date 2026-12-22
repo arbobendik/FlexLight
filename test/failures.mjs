@@ -3,7 +3,7 @@
 // purpose leaving no word, nor a WebGL2 context lost once its renderer has stopped. Of a context given back a new renderer
 // draws, the old one's waiting frame drawing no more. A browser without WebGPU draws by
 // WebGL2 and says so, also when a page asks for WebGPU. The path tracer's shader reads the environment map's size by SKY.
-let frames = [];
+let frames = [], devices = 0;
 const element = () => ({ style: {}, addEventListener() {}, removeEventListener() {} });
 Object.assign(globalThis, { document: element(), addEventListener() {}, removeEventListener() {},
   requestAnimationFrame(frame) { frames.push(frame); }, WebGL2RenderingContext: {}, GPUShaderStage: {} });
@@ -18,10 +18,11 @@ const start = async (lost, restir = true) => {
     createBindGroupLayout() {},
     createComputePipelineAsync: async () => { throw new Error("no entry point"); } });
   Object.defineProperty(globalThis, "navigator", { configurable: true,
-    value: { gpu: { requestAdapter: async () => ({ requestDevice: async () => device }) } } });
-  new FlexLight({ ...element(), getContext: () => ({}) }).config.restir = restir;
+    value: { gpu: { requestAdapter: async () => ({ requestDevice: async () => (devices++, device) }) } } });
+  const engine = new FlexLight({ ...element(), getContext: () => ({}) });
+  engine.config.restir = restir;
   await new Promise((resolve) => setTimeout(resolve, 0));
-  return device;
+  return { device, engine };
 };
 Object.defineProperty(globalThis, "navigator", { configurable: true, value: {} });
 const engine = new FlexLight(element());
@@ -29,9 +30,11 @@ check("no WebGPU", "This browser has no WebGPU, WebGL2 draws instead");
 engine.api = "webgpu";
 check(`webgpu asked for, ${engine.api} drawing`, "This browser has no WebGPU, WebGL2 draws instead");
 if (engine.api !== "webgl2") process.exit(1);
-// WebGL2's constants are read as zero, everything else is a function returning something
-const gl = new Proxy({}, { get: (_, name) => name === name.toUpperCase() ? 0 : () => ({}) });
-const canvas = Object.assign(new EventTarget(), { style: {}, getContext: () => gl }), drawing = new FlexLight(canvas);
+// WebGL2's constants are read as zero, everything else is a function returning something, or nothing while the context is lost
+let gone = false;
+const gl = new Proxy({}, { get: (_, name) => name === name.toUpperCase() ? 0 : () => gone ? null : {} });
+document.createElement = () => Object.assign(new EventTarget(), { style: {}, getContext: () => gl });
+const canvas = document.createElement(), drawing = new FlexLight(canvas);
 said = undefined;
 frames = [];
 drawing.renderer.render();
@@ -47,10 +50,29 @@ drawing.renderer.halt();
 canvas.dispatchEvent(new Event("webglcontextlost"));
 check("lost context after the stop", undefined);
 await start(Promise.resolve({ reason: "unknown", message: "gone" }));
-check("lost device", "The graphics device was lost, reload the page: gone");
+check("lost device", "The graphics device was lost, the picture comes back once the browser gives it back, else reload the page: gone");
+// Asked for anew, but not again when that one is lost at once
+console.log(`devices asked for: ${devices}`);
+if (devices !== 2) process.exit(1);
 await start(Promise.resolve({ reason: "destroyed", message: "" }));
 check("destroyed device", undefined);
-const device = await start(new Promise(() => {}));
+if (devices !== 3) process.exit(1);
+// A page changed over from WebGPU loses the device it drew by along with its context, told of either first, and draws by WebGL2 again
+for (const deviceFirst of [true, false]) {
+  let lose;
+  const { engine } = await start(new Promise((resolve) => lose = resolve));
+  engine.api = "webgl2";
+  engine.renderer.render();
+  const told = [() => lose({ reason: "unknown", message: "gone" }), () => engine.canvas.dispatchEvent(new Event("webglcontextlost"))];
+  gone = true;
+  for (const tell of deviceFirst ? told : told.reverse()) tell(), await new Promise((resolve) => setTimeout(resolve, 0));
+  gone = false;
+  frames = [];
+  engine.canvas.dispatchEvent(new Event("webglcontextrestored"));
+  console.log(`changed over, the ${deviceFirst ? "device" : "context"} lost first: frames waiting ${frames.length}`);
+  if (frames.length !== 1) process.exit(1);
+}
+const { device } = await start(new Promise(() => {}));
 device.dispatchEvent(Object.assign(new Event("uncapturederror"), { error: { message: "bad shader" } }));
 check("error of the device", "WebGPU failed, the picture may stay black: bad shader");
 await start(new Promise(() => {}), false);
