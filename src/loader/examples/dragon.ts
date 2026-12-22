@@ -1,57 +1,14 @@
 "use strict";
-// @ts-ignore
-import { createConfigUI } from "../../config-ui/config-ui.js";
+
 // import { vector_difference, vector_length } from "../../flexlight/common/lib/math.js";
-import { AlbedoTexture, EmissiveTexture, FlexLight, MetallicTexture, NormalTexture, PointLight, Prototype, RoughnessTexture, Vector, vector_difference, vector_length } from "../../flexlight/flexlight.js";
+import { PointLight, Vector } from "../../flexlight/flexlight.js";
+import { createEngine, loadObj, loadTexture, showFps, staticPath } from '../example.js';
 
-export const staticPath = './static/';
-// Create new canvas
-const canvas = document.createElement("canvas");
-// Append it to body
-document.body.appendChild(canvas);
-// Create new engine object for canvas
-const engine = new FlexLight(canvas);
-engine.io = 'web';
-
-const controlPanel = document.getElementById("controlPanel");
-if (!controlPanel)
-    throw new Error("Control panel not found");
-const configUI = createConfigUI(engine);
-controlPanel.appendChild(configUI);
+const engine = createEngine();
 
 let camera = engine.camera;
 let scene = engine.scene;
 
-const loadTexture = async (textureUrl: string, textureType: "normal" | "albedo" |  "emissive" | "roughness" | "metallic"): Promise<Texture> => {
-	let promise = new Promise<HTMLImageElement>((resolve) => {
-		let img = new Image();
-		img.onload = () => resolve(img);
-		img.src = textureUrl;
-	});
-
-	let img = await promise;
-	switch (textureType) {
-		case "normal":
-			return new NormalTexture(img);
-		case "albedo":
-			return new AlbedoTexture(img);
-		case "emissive":
-			return new EmissiveTexture(img);
-		case "roughness":
-			return new RoughnessTexture(img);
-		case "metallic":
-			return new MetallicTexture(img);
-	}
-}
-
-const loadObj = async (model: string) => {
-    console.log('loading ' + model);
-    const objPath = staticPath + 'objects/' + model + '.obj';
-    // const mtlPath = staticPath + 'objects/' + model + '.mtl';
-    const prototype = await Prototype.fromObjStatic(objPath, undefined, true);
-    console.log("Loaded prototype", prototype);
-    return prototype;
-};
 
 // Set camera perspective and position.
 [camera.position.x, camera.position.y, camera.position.z] = [0, 14, 20];
@@ -63,11 +20,11 @@ scene.addPointLight(light1);
 
 scene.ambientLight = new Vector(0.025, 0.025, 0.025);
 
-const plane = await loadObj('plane');
-const dragon = await loadObj('dragon_lp_flipped');
-const monke = await loadObj('monke_smooth');
-const sphere = await loadObj('sphere');
-const cube = await loadObj('cube');
+const plane = await loadObj('plane', true);
+const dragon = await loadObj('dragon_lp_flipped', true);
+const monke = await loadObj('monke_smooth', true);
+const sphere = await loadObj('sphere', true);
+const cube = await loadObj('cube', true);
 
 let planeInstance = scene.instance(plane);
 planeInstance.transform.move(0, -1, 0);
@@ -149,11 +106,4 @@ setInterval(() => {
 }, 1000 / 330);
 */
 
-// Add FPS counter to top-right corner
-const fpsCounter = document.createElement("div");
-// Append it to body.
-document.body.appendChild(fpsCounter);
-// Update Counter periodically.
-setInterval(() => {
-    fpsCounter.textContent = String(Math.round(engine.renderer.fps)) + "\n" + String(scene.triangleCount);
-}, 1000);
+showFps(engine);
