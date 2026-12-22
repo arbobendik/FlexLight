@@ -135,6 +135,8 @@ export class PathTracerWGPU extends RendererWGPU {
   readonly type: RendererType = "pathtracer";
 
   private resizeHook: (() => void) | undefined;
+  // Whether the canvas has the size of the page and the settings
+  private isSized: boolean = false;
   
   private canvasSizeDependentResources: CanvasSizeDependentResources | undefined;
   private antialiasingModule: AntialiasingModule | undefined;
@@ -195,6 +197,7 @@ export class PathTracerWGPU extends RendererWGPU {
 
   
   private resize (device: GPUDevice): void {
+    this.isSized = true;
     let width = Math.round(this.canvas.clientWidth * this.config.renderResolution);
     let height = Math.round(this.canvas.clientHeight * this.config.renderResolution);
 
@@ -461,9 +464,8 @@ export class PathTracerWGPU extends RendererWGPU {
     const bindGroupLayouts = this.createBindGroupLayouts(device);
     const pipelines = this.createPipelines(device, bindGroupLayouts);
     this.restir = this.engineState.restir ? new ReSTIR(device, PATHTRACER_COMPUTE_SHADER, [bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout], { TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) }) : undefined;
-    // Render passes are given attachments to write into.
-    const renderPassColorAttachment: GPURenderPassColorAttachment = { view: context.getCurrentTexture().createView(), clearValue: [0, 0, 0, 0], loadOp: "clear", storeOp: "store" };
-    const renderPassDescriptor = { colorAttachments: [renderPassColorAttachment] };
+    // Each frame gives the render passes its attachment to write into
+    const renderPassDescriptor: GPURenderPassDescriptor = { colorAttachments: [] };
     // Create uniform buffer for shader uniforms, calculate uniform buffer size
     const uniformFloatBuffer: GPUBuffer = device.createBuffer({ size: 12 * 4 * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const uniformUintBuffer: GPUBuffer = device.createBuffer({ size: 4 * 4 * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -488,10 +490,10 @@ export class PathTracerWGPU extends RendererWGPU {
       lightGPUManager: new BufferToGPUBuffer<Float32Array<ArrayBuffer>>(this.scene.lightManager, device, "light buffer"),
       lightTreeGPUManager: new BufferToRGBA32<Uint32Array<ArrayBuffer>>(this.scene.lightTreeManager, device, "uint", "light tree buffer"),
     }
-    // Init canvas parameters and textures with resize
-    this.resize(device);
+    // Canvas parameters and textures are set by the next frame, as a new size clears the canvas, which shows the last picture until then
+    this.isSized = false;
     // this.#renderFrame();
-    const resizeHook = this.resizeHook = () => this.resize(device);
+    const resizeHook = this.resizeHook = () => { this.isSized = false; };
     window.addEventListener("resize", this.resizeHook);
     const compiledPipelines = await pipelines;
     // Halted or prepared anew while the pipelines compiled
@@ -561,6 +563,7 @@ export class PathTracerWGPU extends RendererWGPU {
         gpuManagers.triangleGPUManager.gpuResource, gpuManagers.instanceUintGPUManager.gpuResource, totalTriangleCount).then(() => { this.triangleEmissionPass = undefined; });
       return;
     }
+    if (!this.isSized) this.resize(device);
     // Render new Image, work through queue
     this.renderFrame(
       device, context,
@@ -719,8 +722,7 @@ export class PathTracerWGPU extends RendererWGPU {
 
     
     // Set render target for canvas
-    const colorAttachments = renderPassDescriptor.colorAttachments;
-    for (const attachment of colorAttachments) if (attachment) attachment.view = canvasTarget.createView();
+    renderPassDescriptor.colorAttachments = [{ view: canvasTarget.createView(), clearValue: [0, 0, 0, 0], loadOp: "clear", storeOp: "store" }];
 
     // Calculate camera offset and projection matrix
     const aspect: number = this.canvas.width / this.canvas.height;
