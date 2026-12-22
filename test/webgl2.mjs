@@ -34,6 +34,7 @@
 // frosted) shines through as path traced by WebGPU, 0.4947, within 2%, not dropped as behind the normal.
 // lamplit.mjs's lamps light a floor in an edge's soft shadow and near them (arguments edge, near, rasteredge and
 // rasternear) by their whole cones, a single frame's noise averaged over 256 x 256 pixels in the rasterizer.
+// A row whose graphics context is lost at frame 64 and given back (second argument restored) holds the same value, drawn anew.
 // furnace.mjs's sheet whose shading normals lie 108 degrees off its face (argument leaning) hides the light behind it.
 // Its thin plate under a far point light, rasterized (argument rasterleaning), returns 2.5e7 cos(30 deg) / (PI * 4000^2),
 // within 0.5%, as does its box mirrored along x, path traced and rasterized (arguments mirrored and rastermirrored).
@@ -52,7 +53,7 @@ import { join } from "node:path";
 import { deviation } from "./cylinder.mjs";
 import { LAMPLIT } from "./lamplit.mjs";
 
-const [CASE = "backlit"] = process.argv.slice(2);
+const [CASE = "backlit", RESTORED] = process.argv.slice(2);
 // The panes' floor, a mean against half the bare floor's, holds at 16 x 16 pixels after 128 frames, far above its noise
 const LAMP_CASE = CASE.replace(/^raster/, ""), LIT = LAMPLIT[LAMP_CASE], LOW = LIT || CASE === "glasspane" || CASE === "texturedpane";
 const BORDER = CASE === "border";
@@ -74,7 +75,7 @@ const PAGE = `<!doctype html><style>canvas { width: ${SIZE}px; height: ${SIZE}px
 // every animation frame's callbacks dropped once the renderer has rendered a fixed count, its own count, not the
 // callbacks', which the renderer's timeout and the camera's loop interleave by timing
 const getContext = HTMLCanvasElement.prototype.getContext;
-let gl, engine, read = false;
+let gl, engine, lost, read = false;
 HTMLCanvasElement.prototype.getContext = function (type, attributes) {
   const context = getContext.call(this, type, { ...attributes, preserveDrawingBuffer: true });
   if (type === "webgl2") gl = context;
@@ -83,14 +84,20 @@ HTMLCanvasElement.prototype.getContext = function (type, attributes) {
 const requestFrame = requestAnimationFrame.bind(window);
 window.requestAnimationFrame = (cb) => requestFrame((t) => {
   if (${CASE === "changed"} && engine) [...engine.scene.instances].slice(0, 2).forEach(({ material }) => material.color = new F.Vector(...Array(3).fill(Number(engine.renderer.frameCounter >= ${FRAMES / 2}))));
+  if (${RESTORED === "restored"} && !lost && engine?.renderer.frameCounter >= 64) {
+    lost = gl.getExtension("WEBGL_lose_context");
+    gl.canvas.addEventListener("webglcontextlost", () => setTimeout(() => lost.restoreContext()));
+    lost.loseContext();
+  }
   return (engine?.renderer.frameCounter ?? 0) < ${FRAMES} ? cb(t) : read || (read = true, done());
 });
 const done = () => {
   const pixels = new Uint8Array(${SIZE * SIZE * 4});
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.readPixels(0, 0, ${SIZE}, ${SIZE}, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-  const info = gl.getExtension("WEBGL_debug_renderer_info");
-  fetch("/result", { method: "POST", body: JSON.stringify({ pixels: Array.from(pixels), renderer: gl.getParameter(info.UNMASKED_RENDERER_WEBGL) }) });
+  // By its number, as a context still lost has no extension to name it
+  gl.getExtension("WEBGL_debug_renderer_info");
+  fetch("/result", { method: "POST", body: JSON.stringify({ pixels: Array.from(pixels), renderer: gl.getParameter(0x9246) }) });
 };
 const F = await import("/public/build/flexlight/flexlight.js");
 // The sheet in the plane z = 0, its halves x < 0 and x > 0, smooth along n, positions, normals and uvs per triangle
