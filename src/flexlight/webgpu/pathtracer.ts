@@ -405,9 +405,12 @@ export class PathTracerWGPU extends RendererWGPU {
   private compileCompute(device: GPUDevice, bindGroupLayouts: PathTracerBindGroupLayouts): Promise<GPUComputePipeline> {
     const compute = { entryPoint: "compute", constants: { RESTIR_USED: 0, TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) } };
     const key = JSON.stringify(compute);
-    if (this.compiled?.device !== device || this.compiled.key !== key) this.compiled = { device, key, pipeline: device.createComputePipelineAsync({ label: "compute pipeline",
-      layout: device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayouts.computeRenderGroupLayout, bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout] }),
-      compute: { module: device.createShaderModule({ code: PATHTRACER_COMPUTE_SHADER }), ...compute } }) };
+    if (this.compiled?.device !== device || this.compiled.key !== key) {
+      this.compiled = { device, key, pipeline: device.createComputePipelineAsync({ label: "compute pipeline",
+        layout: device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayouts.computeRenderGroupLayout, bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout] }),
+        compute: { module: device.createShaderModule({ code: PATHTRACER_COMPUTE_SHADER }), ...compute } }) };
+      this.compiled.pipeline.then(undefined, (error) => console.error("The path tracer failed to compile:", error.message));
+    }
     return this.compiled.pipeline;
   }
 
