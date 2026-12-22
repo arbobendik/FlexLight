@@ -1,23 +1,10 @@
 "use strict";
 
-// @ts-ignore
-import { createConfigUI } from "../../config-ui/config-ui.js";
-import { FlexLight, PointLight, Prototype, Vector, Camera, Scene } from "../../flexlight/flexlight.js";
 
-const staticPath = './static/';
-// Create new canvas
-const canvas = document.createElement("canvas");
-// Append it to body
-document.body.appendChild(canvas);
-// Create new engine object for canvas
-const engine = new FlexLight (canvas);
-engine.io = 'web';
+import { PointLight, Vector, Camera, Scene } from "../../flexlight/flexlight.js";
+import { createEngine, loadObj, showFps } from '../example.js';
 
-const controlPanel = document.getElementById("controlPanel");
-if (!controlPanel) throw new Error("Control panel not found");
-
-const configUI = createConfigUI(engine);
-controlPanel.appendChild(configUI);
+const engine = createEngine();
 
 let camera: Camera = engine.camera;
 let scene: Scene = engine.scene;
@@ -53,18 +40,8 @@ engine.renderer.render();
 // let urlParams = new URL(String(document.location)).searchParams;
 
 
-
 // console.log(search.getAll());
 
-
-const loadObj = async (model: string) => {	
-	console.log('loading ' + model);
-	const objPath = staticPath + 'objects/' + model + '.obj';
-	// const mtlPath = staticPath + 'objects/' + model + '.mtl';
-	const prototype = await Prototype.fromObjStatic(objPath);
-	console.log("Loaded prototype", prototype);
-	return prototype;
-}
 
 // let model = urlParams.get('model') ?? 'sphere';
 // let prototype = await loadObj(model);
@@ -108,7 +85,6 @@ fullScene1.material.roughness = 1.0;
 fullScene1.material.metallic = 0.0;
 
 
-
 cube2.transform.position = new Vector(0, 0, 10);
 
 bike1.transform.position = new Vector(0, -10, -30);
@@ -149,7 +125,6 @@ dragon1.transform.scale(0.5);
 // sphere1.transform.position = new Vector(0, 10, 0);
 
 
-
 // init iterator variable for simple animations
 let iterator = 0;
 
@@ -162,11 +137,4 @@ setInterval(() => {
 }, 100/6);
 
 
-// Add FPS counter to top-right corner
-const fpsCounter = document.createElement("div");
-// Append it to body.
-document.body.appendChild(fpsCounter);
-// Update Counter periodically.
-setInterval(() => {
-	fpsCounter.textContent = String(Math.round(engine.renderer.fps)) + "\n" + String(scene.triangleCount);
-}, 1000);
+showFps(engine);
