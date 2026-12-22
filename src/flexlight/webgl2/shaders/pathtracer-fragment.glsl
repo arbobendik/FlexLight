@@ -650,10 +650,12 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 }
                 // The material's colours at the path's wavelength past its first dispersive hit
                 if (wavelength > 0.0) material = atWavelength(material, wavelength);
-                // Surfaces transmitting nothing face the ray with both normals once they emitted, as in flex-cuda-pt's walk and Cycles
-                float facing = material.transmission > 0.0 || dot(geometry_n, ray.unit_direction) < 0.0 ? 1.0 : -1.0;
-                smooth_n *= facing;
-                geometry_n *= facing;
+                // Surfaces transmitting nothing face the ray with both normals once they emitted, a bump that leans from it
+                // turned toward it, as in FlexKernels' walk, the lift on its side of the face
+                float along = dot(smooth_n, geometry_n);
+                smooth_n = facedNormal(smooth_n, geometry_n, material.transmission, material.ior, ray.unit_direction);
+                geometry_n *= facingSign(material.transmission, geometry_n, ray.unit_direction);
+                if (along * dot(smooth_n, geometry_n) < 0.0) geometry_offset = - geometry_offset;
 
                 float n_dot_v = dot(smooth_n, - ray.unit_direction);
                 vec2 eta = wavelengthEta(material, n_dot_v, wavelength);

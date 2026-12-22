@@ -336,6 +336,12 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, clip_space: v
     // Rays leave on the face's side, geometry_n pointing to its back: against the smooth normal where it, by the mesh or a
     // normal map, points there too
     geometry_offset *= - sign(dot(smooth_n, geometry_n));
+    // A bump that leans from the view is turned toward it, as in FlexKernels' walk, the lift on its side of the face
+    let faced_n: vec3<f32> = facedNormal(smooth_n, - geometry_n, material.transmission, material.ior, ray.unit_direction);
+    if (dot(smooth_n, geometry_n) * dot(faced_n, geometry_n) < 0.0f) {
+        geometry_offset = - geometry_offset;
+    }
+    smooth_n = faced_n;
 
     let emissive_texture_id: u32 = instance_uint[hit.instance_index * INSTANCE_UINT_SIZE + 5u];
     if (emissive_texture_id != UINT_MAX) {
