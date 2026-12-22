@@ -45,6 +45,10 @@
 // Of absorption (0.97, 0.84, 0.67) and frosted, the frosted sheet's lamp 4 deep in it (argument glassfrosted), 0.4947 of its
 // fourth power within 2%; the sheet itself of it, a pane built as one plane (argument glasspanel), 0.4947 as before. The
 // page posts what it read back to the server that serves it; CHROMIUM names the browser, chromium by default.
+// A closed box over a white floor in the white light (argument leafbox), of IOR 1, half of its light refracted, tinted by the
+// root of its albedo of 1/4, the other half scattered, 1/4 before the face and 3/4 behind it, holds 5/7 of the light around
+// it, l = (3/8 + 1/4) + l / 8, and sends out 1/8 + 5/7 (3/8 + 1/4) = 4/7: emitting the other 3/7 it shines as the floor and
+// the light do, whatever way a path takes, within 0.5%.
 import { createServer } from "node:http";
 import { readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
@@ -57,7 +61,7 @@ const [CASE = "backlit", RESTORED] = process.argv.slice(2);
 // The panes' floor, a mean against half the bare floor's, holds at 16 x 16 pixels after 128 frames, far above its noise
 const LAMP_CASE = CASE.replace(/^raster/, ""), LIT = LAMPLIT[LAMP_CASE], LOW = LIT || CASE === "glasspane" || CASE === "texturedpane";
 const BORDER = CASE === "border", MOVED = CASE === "moved";
-const SIZE = LIT && CASE !== LAMP_CASE ? 256 : LOW ? 16 : 64, FRAMES = LIT ? CASE !== LAMP_CASE ? 16 : 1364 : LOW || BORDER || MOVED ? 128 : 1364, S = 2 / Math.hypot(2, 0.25);
+const SIZE = LIT && CASE !== LAMP_CASE ? 256 : LOW ? 16 : 64, FRAMES = LIT ? CASE !== LAMP_CASE ? 16 : 1364 : LOW || BORDER || MOVED ? 128 : CASE === "leafbox" ? 340 : 1364, S = 2 / Math.hypot(2, 0.25);
 const ANISO = { aniso: 0.9778, anisoturned: 0.9176, anisolimit: 0.9722, sheen: 0.2671, velvet: 0.2800 }[CASE];
 // furnace.mjs's coats over the square's base, each channel's value
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712], coatleaf: [1, 1, 1] }[CASE];
@@ -68,8 +72,8 @@ const GLASS = { glassemitter: [0.864, 0.8, 2, -0.8, 7], glassthrough: [0.864 * 0
 const HIDDEN = CASE === "hidden", SQUARE = CASE === "scaled" || CASE === "rasterscaled" || ANISO !== undefined
   || COATED !== undefined, RASTER = CASE === "rasterscaled";
 const GLOSSY = CASE === "glossy", DISPERSIVE = CASE === "dispersive", FROSTED = CASE === "frosted", LEANING = CASE === "leaning", PLATE = CASE === "rasterleaning", MIRRORED = CASE === "mirrored" || CASE === "rastermirrored";
-const PANE = CASE === "glasspane" || CASE === "texturedpane";
-const FURNACE = CASE !== "backlit" && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !MIRRORED && !BORDER && !MOVED && !GLASS, [LEFT, RIGHT] = MOVED ? [1, 1] : BORDER ? [1, 0.5] : PLATE || MIRRORED ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 0.9722), 0.9 * (ANISO ?? 0.9722)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? 0.9986 * k : CASE === "changed" ? k * FRAMES / (FRAMES + 6) : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S));
+const LEAFBOX = CASE === "leafbox", PANE = CASE === "glasspane" || CASE === "texturedpane";
+const FURNACE = CASE !== "backlit" && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !MIRRORED && !BORDER && !MOVED && !GLASS && !LEAFBOX, [LEFT, RIGHT] = MOVED ? [1, 1] : LEAFBOX ? [0.9, 0.9] : BORDER ? [1, 0.5] : PLATE || MIRRORED ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 0.9722), 0.9 * (ANISO ?? 0.9722)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? 0.9986 * k : CASE === "changed" ? k * FRAMES / (FRAMES + 6) : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S));
 const PAGE = `<!doctype html><style>canvas { width: ${SIZE}px; height: ${SIZE}px }</style><canvas></canvas><script type="module">
 // The drawing buffer is kept for the readback after the last frame, of the canvas WebGL2 replaces the page's with,
 // every animation frame's callbacks dropped once the renderer has rendered a fixed count, its own count, not the
@@ -216,6 +220,16 @@ if (${HIDDEN}) {
   engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 2000, 2000 * Math.sqrt(3)), new F.Vector(1, 1, 1), 2.5e7, 20));
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: box, material: material(1, 0), label: "mirrored" })).transform.scale(new F.Vector(-1, 1, 1));
   if (${CASE === "rastermirrored"}) engine.renderer = "rasterizer";
+} else if (${LEAFBOX}) {
+  // The box of side 1 about [0.3, 0.1, 0], its diagonals beside the picture's middle, wound and smooth outward
+  const face = (k, s) => { const at = (a, b) => { const q = [0.3, 0.1, 0]; q[k] += s / 2; q[(k + 1) % 3] += a * s / 2; q[(k + 2) % 3] += b / 2; return q; }, n = [0, 1, 2].map((j) => j === k ? s : 0);
+    return [[at(-1, -1), at(1, -1), at(1, 1)], [at(-1, -1), at(1, 1), at(-1, 1)]].flatMap((t) => [...t.flat(), ...n, ...n, ...n, 0, 0, 0, 0, 0, 0]); };
+  const grey = (v) => new F.Vector(v, v, v);
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [0, 1, 2].flatMap((k) => [...face(k, -1), ...face(k, 1)]),
+    material: new F.Material(grey(0.25), grey(0.9 * 3 / 7), 0.5, 0, 0.5, 1, undefined, undefined, undefined, grey(0.75)), label: "box" }));
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-4, -4], [4, -4], [4, 4]], [[-4, -4], [4, 4], [-4, 4]]].flatMap((t) =>
+    [...t.flatMap(([x, y]) => [x + 0.7, y, -1]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]), material: material(1, 0), label: "floor" }));
+  engine.config.maxBounces = 64;
 } else if (${LIT !== undefined}) {
   await (await import("/test/lamplit.mjs")).instanceLamplit(F, engine.scene, "${LAMP_CASE}");
   if (${CASE !== LAMP_CASE}) engine.renderer = "rasterizer";
@@ -256,7 +270,7 @@ if (${HIDDEN}) {
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: half(3), material: material(${CASE === "diffuse" || CASE === "changed" ? "1, 0" : "0.5, 0.5"}), label: "mix" }));
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: lamp, material: material(0, 0, 0.5), label: "lamp" }));
 }
-engine.scene.ambientLight = new F.Vector(${CASE === "scaled" || CASE === "cylinder" || ANISO !== undefined
+engine.scene.ambientLight = new F.Vector(${LEAFBOX || CASE === "scaled" || CASE === "cylinder" || ANISO !== undefined
   || COATED !== undefined ? "0.9, 0.9, 0.9" : "0, 0, 0"});
 engine.camera.position = new F.Vector(${HIDDEN ? "5, 0, 3" : LEANING || MIRRORED ? "0.3, 0.1, 3" : "0, 0, 3"});
 engine.camera.direction = new F.Vector(0, 0);
@@ -305,7 +319,7 @@ const server = createServer((req, res) => {
       if (HIDDEN || LEANING) console.log(`${HIDDEN ? "wall" : "sheet"} mean ${mean.toExponential(2)}, ${lit.filter((v) => v > 0).length} of ${lit.length} pixels lit`);
       if (GLASS) console.log(`channels ${channels.map(([m]) => m.toFixed(4)).join(", ")} of `
         + TINT.map((a) => (GLASS[0] * a ** GLASS[1]).toFixed(4)).join(", "));
-      const within = (v, error, truth) => FURNACE && !GLOSSY ? Math.abs(v - truth) < 4 * error : Math.abs(v / truth - 1) < (SQUARE || GLOSSY || PLATE || MIRRORED ? Math.max(0.005, 0.5 / 255 / truth) : 0.02);
+      const within = (v, error, truth) => FURNACE && !GLOSSY ? Math.abs(v - truth) < 4 * error : Math.abs(v / truth - 1) < (SQUARE || LEAFBOX || GLOSSY || PLATE || MIRRORED ? Math.max(0.005, 0.5 / 255 / truth) : 0.02);
       finish(/SwiftShader/.test(renderer) && (LIT ? Math.abs(mean / LIT - 1) < 0.03 : HIDDEN || LEANING ? mean < 1e-4 && lit.filter((v) => v > 0).length <= 0.01 * lit.length : CASE === "cylinder" ? deviation(value, SIZE) < 0.02 : RASTER ? Math.abs(difference) < 4 * differenceError
         : PANE ? mean > 0.5 * 5 * Math.SQRT1_2 / (Math.PI * 4.5)
         : DISPERSIVE ? channels.every(([m, e]) => Math.abs(m - 0.5) < 4 * e && e * SIZE < 0.01)
