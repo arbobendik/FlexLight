@@ -672,11 +672,13 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                     nee_pdf = 0.0;
                     if (material.transmission > 0.0) {
                         // Continue ray bounce and pretend the self reflection faces according to the geometry normal, making incorrect bounces impossible.
-                        SampleBSDF geometry_bsdf_sampled = sampleBSDF(bsdf_sampled.unit_direction, geometry_n, material, eta_i, eta_o, drawFacets(bsdf_sampled.unit_direction, geometry_n, material, random_state), random_state, vec2(0.0));
+                        // A refraction meets the face again from its other side
+                        bool far = bsdf_sampled.refracted;
+                        SampleBSDF geometry_bsdf_sampled = sampleBSDF(bsdf_sampled.unit_direction, geometry_n, material, far ? eta_o : eta_i, far ? eta_i : eta_o, drawFacets(bsdf_sampled.unit_direction, geometry_n, material, random_state), random_state, vec2(0.0));
                         random_state = geometry_bsdf_sampled.random_state;
                         // Redirect outgoing ray according to new bsdf sample.
                         bsdf_sampled.unit_direction = geometry_bsdf_sampled.unit_direction;
-                        bsdf_sampled.refracted = geometry_bsdf_sampled.refracted;
+                        bsdf_sampled.refracted = geometry_bsdf_sampled.refracted != far;
                         bsdf_sampled.lobe = geometry_bsdf_sampled.lobe;
                         // Multiply to compute combined throughput, doing proper self shadowing.
                         bsdf_sampled.throughput = geometry_bsdf_sampled.throughput;
