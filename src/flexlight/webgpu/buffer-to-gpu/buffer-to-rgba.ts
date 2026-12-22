@@ -1,33 +1,32 @@
 "use strict";
 
+import { TypedArray } from "../../common/buffer/typed-array-view";
 import { BufferToGPU } from "../../common/buffer/buffer-to-gpu";
 import { BufferManager } from "../../common/buffer/buffer-manager";
 import { Vector } from "../../common/lib/math";
 
-
-export type TypedArrayR32 = Float32Array | Uint32Array | Int32Array;
-export type TypedArrayR32Type = "float" | "uint" | "sint";
 const TEXTURE_SIZE_2D: Vector<2> = new Vector(2048, 2048);
 
-
-export class BufferToRGBA32<T extends TypedArrayR32> extends BufferToGPU {
+// Mirrors a BufferManager into an RGBA texture array, its channels as wide as the manager's elements
+export class BufferToRGBA<T extends TypedArray> extends BufferToGPU {
     protected bufferManager: BufferManager<T>;
-    
-    readonly BYTES_PER_ELEMENT: number = 4;
+
+    readonly BYTES_PER_ELEMENT: number;
     private gpuTextureSize: Vector<3>;
     private _gpuTexture: GPUTexture;
     get gpuResource() { return this._gpuTexture.createView({ dimension: "2d-array", arrayLayerCount: this.gpuTextureSize.z }); }
-    
+
     private device: GPUDevice;
-    private type: TypedArrayR32Type;
+    private type: "float" | "uint";
     private label: string;
 
-    constructor(bufferManager: BufferManager<T>, device: GPUDevice, type: TypedArrayR32Type = "float", label: string = "") {
+    constructor(bufferManager: BufferManager<T>, device: GPUDevice, type: "float" | "uint", label: string) {
         super();
         // Save device for future use
         this.device = device;
         // Save buffer manager for future use
         this.bufferManager = bufferManager;
+        this.BYTES_PER_ELEMENT = bufferManager.viewConstructor.prototype.BYTES_PER_ELEMENT;
         // Save type
         this.type = type;
         // Save label for reference
@@ -36,17 +35,28 @@ export class BufferToRGBA32<T extends TypedArrayR32> extends BufferToGPU {
         bufferManager.bindGPUBuffer(this);
 
         // Update gpuTextureSize
-        this.gpuTextureSize = new Vector(TEXTURE_SIZE_2D.x, TEXTURE_SIZE_2D.y, Math.max(1, Math.ceil(bufferManager.length / (4 * TEXTURE_SIZE_2D.x * TEXTURE_SIZE_2D.y))));
+        this.gpuTextureSize = this.neededSize();
         // Create GPUBuffer
         // console.log(label, "r32" + type);
-        this._gpuTexture = this.device.createTexture({
+        this._gpuTexture = this.createTexture();
+        this.upload();
+    }
+
+    private neededSize(): Vector<3> {
+        return new Vector(TEXTURE_SIZE_2D.x, TEXTURE_SIZE_2D.y, Math.max(1, Math.ceil(this.bufferManager.length / (4 * TEXTURE_SIZE_2D.x * TEXTURE_SIZE_2D.y))));
+    }
+
+    private createTexture(): GPUTexture {
+        return this.device.createTexture({
             // dimension: "3d",
             size: [...this.gpuTextureSize],
-            format: ("rgba32" + type) as GPUTextureFormat,
+            format: ("rgba" + 8 * this.BYTES_PER_ELEMENT + this.type) as GPUTextureFormat,
             usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_DST,
-            label: label
+            label: this.label
         });
+    }
 
+    private upload(): void {
         const bytesPerRow = 4 * this.gpuTextureSize.x * this.BYTES_PER_ELEMENT;
         const bytesPerLayer = bytesPerRow * this.gpuTextureSize.y;
         const arrayBuffer = new ArrayBuffer(bytesPerLayer * this.gpuTextureSize.z);
@@ -54,7 +64,7 @@ export class BufferToRGBA32<T extends TypedArrayR32> extends BufferToGPU {
 
         fullView.set(this.bufferManager.bufferView);
         // Copy data from buffer manager to GPUBuffer
-        device.queue.writeTexture(
+        this.device.queue.writeTexture(
             { texture: this._gpuTexture, aspect: "all" },
             fullView, { bytesPerRow, rowsPerImage: this.gpuTextureSize.y },
             { width: this.gpuTextureSize.x, height: this.gpuTextureSize.y, depthOrArrayLayers: this.gpuTextureSize.z }
@@ -68,30 +78,11 @@ export class BufferToRGBA32<T extends TypedArrayR32> extends BufferToGPU {
             // Destroy old GPUTexture
             this._gpuTexture.destroy();
             // Update gpuTextureSize
-            this.gpuTextureSize = new Vector(TEXTURE_SIZE_2D.x, TEXTURE_SIZE_2D.y, Math.max(1, Math.ceil(this.bufferManager.length / (4 * TEXTURE_SIZE_2D.x * TEXTURE_SIZE_2D.y))));
+            this.gpuTextureSize = this.neededSize();
             // Rereate GPUTexture
-            this._gpuTexture = this.device.createTexture({
-                // dimension: "3d",
-                size: [...this.gpuTextureSize],
-                format: ("rgba32" + this.type) as GPUTextureFormat,
-                usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_DST,
-                label: this.label
-            });
-
+            this._gpuTexture = this.createTexture();
         }
-
-        const bytesPerRow = 4 * this.gpuTextureSize.x * this.BYTES_PER_ELEMENT;
-        const bytesPerLayer = bytesPerRow * this.gpuTextureSize.y;
-        const arrayBuffer = new ArrayBuffer(bytesPerLayer * this.gpuTextureSize.z);
-        const fullView = new this.bufferManager.viewConstructor(arrayBuffer, 0, arrayBuffer.byteLength / this.BYTES_PER_ELEMENT);
-        
-        fullView.set(this.bufferManager.bufferView);
-        // Copy data from buffer manager to GPUBuffer
-        this.device.queue.writeTexture(
-            { texture: this._gpuTexture, aspect: "all" },
-            fullView, { bytesPerRow, rowsPerImage: this.gpuTextureSize.y },
-            { width: this.gpuTextureSize.x, height: this.gpuTextureSize.y, depthOrArrayLayers: this.gpuTextureSize.z }
-        );
+        this.upload();
     }
 
     // Update GPUBuffer partially or fully from BufferManager if data has changed
