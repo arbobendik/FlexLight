@@ -26,6 +26,9 @@ export class FlexLight {
   private _ui: UI;
   private _io: WebIO;
 
+  // Nothing a renderer made in a lost WebGL2 context is left once the browser gives it back. One function, so a canvas listens once
+  private restart = (): void => this.recreateRenderer(this._renderer.type);
+
   constructor (canvas: HTMLCanvasElement) {
     this._api = this.available("webgpu");
     this._canvas = canvas;
@@ -35,6 +38,7 @@ export class FlexLight {
     this._io = new WebIO(canvas, this._camera);
     this._renderer = new (this._api === "webgpu" ? PathTracerWGPU : PathTracerWGL2)(canvas, this._scene, this._camera, this._config);
     this._ui = new UI(this._scene, this._camera);
+    canvas.addEventListener("webglcontextrestored", this.restart);
   }
 
   get api (): ApiType { return this._api; }
@@ -58,6 +62,7 @@ export class FlexLight {
   private recreateRenderer(rendererType: RendererType): void {
     // Save if renderer was running
     const wasRunning: boolean = this._renderer.halt();
+    this._canvas.addEventListener("webglcontextrestored", this.restart);
     switch (rendererType + this._api) {
       case "pathtracerwebgl2":
         this._renderer = new PathTracerWGL2(this._canvas, this._scene, this._camera, this._config);

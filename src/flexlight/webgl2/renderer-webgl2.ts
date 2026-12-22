@@ -94,6 +94,12 @@ export abstract class RendererWGL2 extends Renderer {
   private accumulationCount: number = 0;
   private accumulationCameraState: Array<number> = [];
 
+  // Ask the browser to give the lost context back, FlexLight then draws on by a new renderer
+  private lostHook = (event: Event): void => {
+    event.preventDefault();
+    console.error("The graphics device was lost, the picture comes back once the browser gives it back, else reload the page");
+  }
+
   halt = (): boolean => {
     // Unbind GPUBuffers
     Prototype.triangleManager.releaseGPUBuffer();
@@ -113,6 +119,7 @@ export abstract class RendererWGL2 extends Renderer {
     let wasRunning = this.isRunning;
     this.isRunning = false;
     if (this.resizeHook) window.removeEventListener("resize", this.resizeHook);
+    this.canvas.removeEventListener("webglcontextlost", this.lostHook);
     return wasRunning;
   }
 
@@ -124,7 +131,6 @@ export abstract class RendererWGL2 extends Renderer {
     if (!gl) throw new Error("Failed to get webgl2 context");
     // Float render targets are required for the geometry buffer and accumulation
     if (!gl.getExtension("EXT_color_buffer_float")) throw new Error("EXT_color_buffer_float not supported");
-    this.canvas.addEventListener("webglcontextlost", () => this.isRunning && console.error("The graphics device was lost, reload the page"));
     // Prepare engine
     this.prepareEngine(gl);
   }
@@ -191,6 +197,7 @@ export abstract class RendererWGL2 extends Renderer {
     this.halt();
     // Allow frame rendering
     this.isRunning = true;
+    this.canvas.addEventListener("webglcontextlost", this.lostHook);
 
     const programs: RendererWGL2Programs = {
       rasterProgram: createProgram(gl, RasterVertexShader, RasterFragmentShader),
