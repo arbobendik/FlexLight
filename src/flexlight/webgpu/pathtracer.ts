@@ -42,7 +42,10 @@ import PathtracerSelectiveAverageShader from './shaders/pathtracer-selective-ave
 // @ts-ignore
 import PathtracerCanvasShader from './shaders/canvas.wgsl';
 // WGSL has no includes, the shared kernels, the material and the scene precede the shader of the path tracer and of ReSTIR
-const PATHTRACER_COMPUTE_SHADER = FlexKernelsShader + SceneSource + PathtracerComputeSource;
+// SKY compiles the sampling of the sky out where FlexKernels reads the environment map's size
+const PATHTRACER_COMPUTE_SHADER = FlexKernelsShader.replaceAll("uniforms_uint.environment_map_size", "select(vec2<u32>(0u), uniforms_uint.environment_map_size, SKY)") + SceneSource + PathtracerComputeSource;
+// Milliseconds a scene without an environment map draws on before the path tracer without a sky compiles, which one loading late would make useless
+const SKY_WAIT = 10000;
 
 
 interface PathTracerPipelines {
@@ -122,6 +125,7 @@ interface EngineState {
   coat: boolean;
   dispersion: boolean;
   straightThrough: boolean;
+  sky: boolean;
   environmentMap: EnvironmentMap | undefined;
   renderResolution: number;
   antialiasing: WebGPUAntialiasingType;
@@ -146,14 +150,16 @@ export class PathTracerWGPU extends RendererWGPU {
   // View matrix and camera position of the previous frame for reprojection
   private previousView: Array<number> = new Array(16).fill(0);
   private engineState: EngineState = {
-    temporal: false, restir: false, translucent: false, sheen: false, anisotropic: false, coat: false, dispersion: false, straightThrough: false,
+    temporal: false, restir: false, translucent: false, sheen: false, anisotropic: false, coat: false, dispersion: false, straightThrough: false, sky: true,
     environmentMap: undefined, renderResolution: 0, antialiasing: undefined
   };
 
   // Requested at once for the first start, released as the renderer halts
   private references: Promise<WebGPUReferences | undefined> | undefined;
-  // The compute pipeline last compiled, the device it is of and its entry point and constants
-  private compiled: { device: GPUDevice, key: string, pipeline: Promise<GPUComputePipeline> } | undefined;
+  // The two compute pipelines last asked for by entry point and constants, once they are ready too, and the device they are of
+  private compiled: Map<string, { device: GPUDevice, pipeline: Promise<GPUComputePipeline>, ready?: GPUComputePipeline }> = new Map();
+  // When the frames last began after a preparation
+  private preparedAt: number = 0;
 
   // Create new PathTracer from canvas and setup movement
   constructor (canvas: HTMLCanvasElement, scene: Scene, camera: Camera, config: Config) {
@@ -405,23 +411,28 @@ export class PathTracerWGPU extends RendererWGPU {
     }
   }
 
-  private compileCompute(device: GPUDevice, bindGroupLayouts: PathTracerBindGroupLayouts): Promise<GPUComputePipeline> {
-    const compute = { entryPoint: "compute", constants: { RESTIR_USED: 0, TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) } };
+  private compileCompute(device: GPUDevice, bindGroupLayouts: PathTracerBindGroupLayouts, sky: boolean = this.engineState.sky) {
+    const compute = { entryPoint: "compute", constants: { RESTIR_USED: 0, TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), STRAIGHT_THROUGH: Number(this.engineState.straightThrough), SKY: Number(sky) } };
     const key = JSON.stringify(compute);
-    if (this.compiled?.device !== device || this.compiled.key !== key) {
-      this.compiled = { device, key, pipeline: device.createComputePipelineAsync({ label: "compute pipeline",
+    let compiled = this.compiled.get(key);
+    if (compiled?.device !== device) {
+      const asked: typeof compiled = compiled = { device, pipeline: device.createComputePipelineAsync({ label: "compute pipeline",
         layout: device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayouts.computeRenderGroupLayout, bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout] }),
         compute: { module: device.createShaderModule({ code: PATHTRACER_COMPUTE_SHADER }), ...compute } }) };
-      this.compiled.pipeline.then(undefined, (error) => console.error("The path tracer failed to compile:", error.message));
+      asked.pipeline.then((pipeline) => { asked.ready = pipeline; }, (error) => console.error("The path tracer failed to compile:", error.message));
     }
-    return this.compiled.pipeline;
+    // The one asked for last goes to the end, the first of three is dropped
+    this.compiled.delete(key);
+    this.compiled.set(key, compiled);
+    if (this.compiled.size > 2) this.compiled.delete(this.compiled.keys().next().value!);
+    return compiled;
   }
 
   private async createPipelines(device: GPUDevice, bindGroupLayouts: PathTracerBindGroupLayouts): Promise<PathTracerPipelines> {
     // Init pipelines
     const depthPipeline = this.createRenderPipeline(device, UniformsSource + PathtracerDepthShader, "depth pipeline", bindGroupLayouts.depthGroupLayout, bindGroupLayouts.rasterGeometryGroupLayout, bindGroupLayouts.rasterDynamicGroupLayout);
     const rasterPipeline = this.createRenderPipeline(device, UniformsSource + PathtracerRasterShader, "raster pipeline", bindGroupLayouts.rasterRenderGroupLayout, bindGroupLayouts.rasterGeometryGroupLayout, bindGroupLayouts.rasterDynamicGroupLayout);
-    const computePipeline = this.engineState.restir ? undefined : this.compileCompute(device, bindGroupLayouts);
+    const computePipeline = this.engineState.restir ? undefined : this.compileCompute(device, bindGroupLayouts).pipeline;
 
     let shiftPipeline: GPUComputePipeline | undefined = undefined;
     let selectiveAveragePipeline: GPUComputePipeline | undefined = undefined;
@@ -457,6 +468,8 @@ export class PathTracerWGPU extends RendererWGPU {
     this.engineState.coat = this.scene.coat;
     this.engineState.dispersion = this.scene.dispersion;
     this.engineState.straightThrough = this.scene.straightThrough;
+    // The path tracer with the sky draws every scene first, so an environment loaded later finds it compiled
+    this.engineState.sky = true;
     // An environment loaded after the start is uploaded by preparing the engine again
     this.engineState.environmentMap = this.scene.environmentMap;
     this.engineState.renderResolution = this.config.renderResolution;
@@ -498,6 +511,7 @@ export class PathTracerWGPU extends RendererWGPU {
     const compiledPipelines = await pipelines;
     // Halted or prepared anew while the pipelines compiled
     if (!this.isRunning || this.resizeHook !== resizeHook) return;
+    this.preparedAt = performance.now();
     // Begin frame cycle
     requestAnimationFrame(() => this.frameCycle(device, context, bindGroupLayouts, compiledPipelines, renderPassDescriptor, uniformFloatBuffer, uniformUintBuffer, gpuManagers));
   }
@@ -531,6 +545,15 @@ export class PathTracerWGPU extends RendererWGPU {
       // Update Textures
       requestAnimationFrame(() => this.prepareEngine(device, context));
       return;
+    }
+    // A scene without an environment map goes on by the path tracer without the sky, once the wait for a late map is over and it has compiled
+    const { x, y } = this.scene.environmentMap.imageSize;
+    if (this.engineState.sky && !this.engineState.restir && (x <= 1 || y <= 1) && performance.now() - this.preparedAt >= SKY_WAIT) {
+      const { ready } = this.compileCompute(device, bindGroupLayouts, false);
+      if (ready) {
+        pipelines.computePipeline = ready;
+        this.engineState.sky = false;
+      }
     }
     // Request browser to render frame with hardware acceleration
     requestAnimationFrame(() => {
