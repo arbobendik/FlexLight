@@ -1,18 +1,18 @@
 // What the console says of a page without a picture, on stand-ins for the browser, after `bash ./build-script`: after an
 // error of the device, a path tracer that doesn't compile or a lost device it names the failure, a device given up on
 // purpose leaving no word, nor a WebGL2 context lost once its renderer has stopped. A browser without WebGPU draws by
-// WebGL2 and says so, also when a page asks for WebGPU.
+// WebGL2 and says so, also when a page asks for WebGPU. The path tracer's shader reads the environment map's size by SKY.
 const element = () => ({ style: {}, addEventListener() {}, removeEventListener() {} });
 Object.assign(globalThis, { document: element(), addEventListener() {}, removeEventListener() {},
   requestAnimationFrame() {}, WebGL2RenderingContext: {}, GPUShaderStage: {} });
 globalThis.window = globalThis;
 const { FlexLight } = await import("../public/build/flexlight/flexlight.js");
-let said;
+let said, shader;
 console.warn = console.error = (...words) => said = words.join(" ");
 const check = (name, expected) => { console.log(`${name}: ${said}`); if (said !== expected) process.exit(1); said = undefined; };
 // A renderer that asked for a device lost as given, compiling the path tracer early unless through ReSTIR
 const start = async (lost, restir = true) => {
-  const device = Object.assign(new EventTarget(), { lost, createShaderModule() {}, createPipelineLayout() {},
+  const device = Object.assign(new EventTarget(), { lost, createShaderModule({ code }) { shader = code; }, createPipelineLayout() {},
     createBindGroupLayout() {},
     createComputePipelineAsync: async () => { throw new Error("no entry point"); } });
   Object.defineProperty(globalThis, "navigator", { configurable: true,
@@ -46,4 +46,5 @@ device.dispatchEvent(Object.assign(new Event("uncapturederror"), { error: { mess
 check("error of the device", "WebGPU failed, the picture may stay black: bad shader");
 await start(new Promise(() => {}), false);
 check("path tracer", "The path tracer failed to compile: no entry point");
+if (!shader.includes("uniforms_uint.environment_map_size, SKY)")) console.log("FlexKernels names the environment map's size otherwise, SKY has no effect"), process.exit(1);
 process.exit(0);
