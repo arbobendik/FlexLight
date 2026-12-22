@@ -53,7 +53,8 @@ export class EnvironmentMapWebGPU {
     private _mipLevelCount: number = 0;
     get mipLevelCount() { return this._mipLevelCount; }
 
-    constructor(device: GPUDevice, scene: Scene, label: string = "") {
+    // Mip levels blur the environment for the rasterizer's rough reflections, the path tracer reads the base level alone
+    constructor(device: GPUDevice, scene: Scene, label: string = "", mipmapped: boolean = true) {
         // Save device for future use
         this.device = device;
         this.scene = scene;
@@ -84,13 +85,13 @@ export class EnvironmentMapWebGPU {
         if (source) {
             console.log("EnvironmentMapWebGPU.constructor(): source is not null", source);
             // Copy image data to GPUTexture
-            this.loadHDRImage(source);  
+            this.loadHDRImage(source, mipmapped);  
             // this.copySourcesToCubeMap(device, this.scene.environmentMap.cubeSideImages);
         }
         this.cdf = luminanceCDF(device, source);
     }
 
-    loadHDRImage(source: EnvironmentMap) {
+    loadHDRImage(source: EnvironmentMap, mipmapped: boolean) {
         const f16Array = new Float16Array(source.imageSize.x * source.imageSize.y * 4);
     
         for (let i = 0, j = 0; i < source.imageArray.length; i += 3, j += 4) {
@@ -173,7 +174,7 @@ export class EnvironmentMapWebGPU {
         };
         
         // Generate all mip levels
-        const mips = generateMips(f16Array, source.imageSize.x, source.imageSize.y);
+        const mips = mipmapped ? generateMips(f16Array, source.imageSize.x, source.imageSize.y) : [];
         this._mipLevelCount = mips.length;
 
         // Create texture with all mip levels
