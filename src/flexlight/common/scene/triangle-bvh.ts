@@ -42,7 +42,8 @@ export class Triangle {
 // Triangle BVH class for constructing static BVHs for triangle meshes
 export class TriangleBVH extends BVH<Triangle> {
     constructor(triangles: Array<Triangle>) {
-        super(triangles, MAX_DEPTH, USE_BFS);
+        const boxes = triangles.flatMap(({ bounding: { min, max } }) => [min.x, min.y, min.z, -max.x, -max.y, -max.z]);
+        super(triangles, new Float32Array(boxes), MAX_DEPTH, USE_BFS);
     }
 
     toArrays(): BVHArrays {
