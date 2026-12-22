@@ -123,6 +123,23 @@ fn rayBoundingVolume(min_corner: vec3<f32>, max_corner: vec3<f32>, ray: Ray, max
     }
 }
 
+// How near an edge, in barycentric coordinates, the edges' own products decide whether a ray meets a triangle
+const NEAR_EDGE: f32 = 0.015625f;
+
+// Whether a ray passes between a triangle's edges. The corners across the ray, which every triangle that shares them finds the
+// same, and each edge's two products, which the triangle beyond it finds changed round: compared, not subtracted, they round
+// alike in both => a ray along an edge or at a corner meets a triangle; all alike: no triangle, or one the ray only grazes
+fn withinEdges(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray) -> bool {
+    let d: vec3<f32> = ray.unit_direction;
+    let side: vec3<f32> = select(vec3<f32>(0.0f, - d.z, d.y), vec3<f32>(- d.y, d.x, 0.0f), abs(d.z) < 0.5f);
+    let v: mat3x3<f32> = mat3x3<f32>(a - ray.origin, b - ray.origin, c - ray.origin);
+    let x: vec3<f32> = side * v;
+    let y: vec3<f32> = cross(d, side) * v;
+    let p: vec3<f32> = x * y.zxy;
+    let q: vec3<f32> = x.zxy * y;
+    return any(p != q) && (all(p >= q) || all(p <= q));
+}
+
 // Simplified Moeller-Trumbore algorithm for detecting only forward facing triangles, or both sides if two_sided
 fn moellerTrumboreCull(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, l: f32, two_sided: bool) -> bool {
     let edge1: vec3<f32> = b - a;
@@ -130,17 +147,20 @@ fn moellerTrumboreCull(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, l: f3
     let pvec: vec3<f32> = cross(ray.unit_direction, edge2);
     let det: f32 = dot(edge1, pvec);
     let inv_det: f32 = 1.0f / det;
-    if(select(det, abs(det), two_sided) < BIAS) {
+    if(select(det, abs(det), two_sided) <= 0.0f) {
         return false;
     }
     let tvec: vec3<f32> = ray.origin - a;
     let u: f32 = dot(tvec, pvec) * inv_det;
-    if(u < BIAS || u > 1.0f) {
+    if(u < - NEAR_EDGE || u > 1.0f + NEAR_EDGE) {
         return false;
     }
     let qvec: vec3<f32> = cross(tvec, edge1);
     let v: f32 = dot(ray.unit_direction, qvec) * inv_det;
-    if(v < BIAS || u + v > 1.0f) {
+    if(v < - NEAR_EDGE || u + v > 1.0f + NEAR_EDGE) {
+        return false;
+    }
+    if(min(min(u, v), 1.0f - u - v) < NEAR_EDGE && !withinEdges(a, b, c, ray)) {
         return false;
     }
     let s: f32 = dot(edge2, qvec) * inv_det;

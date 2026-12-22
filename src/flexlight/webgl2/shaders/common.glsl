@@ -185,6 +185,23 @@ vec4 textureSample(uint index, vec2 uv) {
     return float_data * texel_weights.wzyx;
 }
 
+// How near an edge, in barycentric coordinates, the edges' own products decide whether a ray meets a triangle
+const float NEAR_EDGE = 0.015625;
+
+// Whether a ray passes between a triangle's edges. The corners across the ray, which every triangle that shares them finds the
+// same, and each edge's two products, which the triangle beyond it finds changed round: compared, not subtracted, they round
+// alike in both => a ray along an edge or at a corner meets a triangle; all alike: no triangle, or one the ray only grazes
+bool withinEdges(vec3 a, vec3 b, vec3 c, Ray ray) {
+    vec3 d = ray.unit_direction;
+    vec3 side = abs(d.z) < 0.5 ? vec3(- d.y, d.x, 0.0) : vec3(0.0, - d.z, d.y);
+    mat3 v = mat3(a - ray.origin, b - ray.origin, c - ray.origin);
+    vec3 x = side * v;
+    vec3 y = cross(d, side) * v;
+    vec3 p = x * y.zxy;
+    vec3 q = x.zxy * y;
+    return p != q && (all(greaterThanEqual(p, q)) || all(lessThanEqual(p, q)));
+}
+
 // Simplified Moeller-Trumbore algorithm for detecting only forward facing triangles, or both sides if two_sided
 bool moellerTrumboreCull(vec3 a, vec3 b, vec3 c, Ray ray, float l, bool two_sided) {
     vec3 edge1 = b - a;
@@ -192,17 +209,20 @@ bool moellerTrumboreCull(vec3 a, vec3 b, vec3 c, Ray ray, float l, bool two_side
     vec3 pvec = cross(ray.unit_direction, edge2);
     float det = dot(edge1, pvec);
     float inv_det = 1.0 / det;
-    if ((two_sided ? abs(det) : det) < BIAS) {
+    if ((two_sided ? abs(det) : det) <= 0.0) {
         return false;
     }
     vec3 tvec = ray.origin - a;
     float u = dot(tvec, pvec) * inv_det;
-    if (u < BIAS || u > 1.0) {
+    if (u < - NEAR_EDGE || u > 1.0 + NEAR_EDGE) {
         return false;
     }
     vec3 qvec = cross(tvec, edge1);
     float v = dot(ray.unit_direction, qvec) * inv_det;
-    if (v < BIAS || u + v > 1.0) {
+    if (v < - NEAR_EDGE || u + v > 1.0 + NEAR_EDGE) {
+        return false;
+    }
+    if (min(min(u, v), 1.0 - u - v) < NEAR_EDGE && !withinEdges(a, b, c, ray)) {
         return false;
     }
     float s = dot(edge2, qvec) * inv_det;

@@ -119,19 +119,22 @@ fn moellerTrumbore(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, l: f32) -
     let edge2: vec3<f32> = c - a;
     let pvec: vec3<f32> = cross(ray.unit_direction, edge2);
     let det: f32 = dot(edge1, pvec);
-    if(abs(det) < BIAS) {
+    if(det == 0.0f) {
         return Intersect(vec2<f32>(0.0f, 0.0f), 0.0f);
     }
     let inv_det: f32 = 1.0f / det;
     let tvec: vec3<f32> = ray.origin - a;
     let u: f32 = dot(tvec, pvec) * inv_det;
-    if(u < BIAS || u > 1.0f) {
+    if(u < - NEAR_EDGE || u > 1.0f + NEAR_EDGE) {
         return Intersect(vec2<f32>(0.0f, 0.0f), 0.0f);
     }
     let qvec: vec3<f32> = cross(tvec, edge1);
     let v: f32 = dot(ray.unit_direction, qvec) * inv_det;
     let uv_sum: f32 = u + v;
-    if(v < BIAS || uv_sum > 1.0f) {
+    if(v < - NEAR_EDGE || uv_sum > 1.0f + NEAR_EDGE) {
+        return Intersect(vec2<f32>(0.0f, 0.0f), 0.0f);
+    }
+    if(min(min(u, v), 1.0f - uv_sum) < NEAR_EDGE && !withinEdges(a, b, c, ray)) {
         return Intersect(vec2<f32>(0.0f, 0.0f), 0.0f);
     }
     let s: f32 = dot(edge2, qvec) * inv_det;

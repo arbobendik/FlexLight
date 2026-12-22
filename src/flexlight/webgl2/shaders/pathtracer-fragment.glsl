@@ -13,19 +13,22 @@ Intersect moellerTrumbore(vec3 a, vec3 b, vec3 c, Ray ray, float l) {
     vec3 edge2 = c - a;
     vec3 pvec = cross(ray.unit_direction, edge2);
     float det = dot(edge1, pvec);
-    if (abs(det) < BIAS) {
+    if (det == 0.0) {
         return Intersect(vec2(0.0, 0.0), 0.0);
     }
     float inv_det = 1.0 / det;
     vec3 tvec = ray.origin - a;
     float u = dot(tvec, pvec) * inv_det;
-    if (u < BIAS || u > 1.0) {
+    if (u < - NEAR_EDGE || u > 1.0 + NEAR_EDGE) {
         return Intersect(vec2(0.0, 0.0), 0.0);
     }
     vec3 qvec = cross(tvec, edge1);
     float v = dot(ray.unit_direction, qvec) * inv_det;
     float uv_sum = u + v;
-    if (v < BIAS || uv_sum > 1.0) {
+    if (v < - NEAR_EDGE || uv_sum > 1.0 + NEAR_EDGE) {
+        return Intersect(vec2(0.0, 0.0), 0.0);
+    }
+    if (min(min(u, v), 1.0 - uv_sum) < NEAR_EDGE && !withinEdges(a, b, c, ray)) {
         return Intersect(vec2(0.0, 0.0), 0.0);
     }
     float s = dot(edge2, qvec) * inv_det;
