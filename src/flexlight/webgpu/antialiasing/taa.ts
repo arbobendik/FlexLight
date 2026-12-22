@@ -12,20 +12,13 @@ const FRAMES: number = 8;
 export class TAA extends AntialiasingModule {
     readonly type: WebGPUAntialiasingType = "taa";
     private pipeline: GPUComputePipeline;
-    private texture: GPUTexture | undefined;
-    private device: GPUDevice;
-    private canvas: HTMLCanvasElement;
-    private frameIndex: number = 0;
 
     private randomVecs: Matrix<typeof FRAMES, 2>;
     private bindGroupLayout: GPUBindGroupLayout;
     private bindGroup: GPUBindGroup | undefined;
-    private uniformBuffer: GPUBuffer;
 
     constructor(device: GPUDevice, canvas: HTMLCanvasElement) {
-        super();
-        this.device = device;
-        this.canvas = canvas;
+        super(device, canvas, FRAMES);
         this.randomVecs = this.generateHaltonSequence(FRAMES);
 
         this.bindGroupLayout = device.createBindGroupLayout({
@@ -45,32 +38,9 @@ export class TAA extends AntialiasingModule {
             }
         });
 
-        this.uniformBuffer = device.createBuffer({
-            size: 16, // frame_index, frames, random_vec.xy
-            usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
-        });
-
-        this.createTexture();
     }
 
-    get textureInView(): GPUTextureView | undefined {
-        return this.texture?.createView({ dimension: "2d", baseArrayLayer: this.frameIndex, arrayLayerCount: 1 });
-    }
-
-    get textureInView2dArray(): GPUTextureView | undefined {
-        return this.texture?.createView({ dimension: "2d-array", baseArrayLayer: this.frameIndex, arrayLayerCount: 1 });
-    }
-
-    createTexture = () => {
-        this.texture = this.device.createTexture({
-            size: [this.canvas.width, this.canvas.height, FRAMES],
-            format: 'rgba32float',
-            usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING |
-                GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC
-        });
-    };
-
-    createBindGroup = (textureOut: GPUTexture) => {
+    createBindGroup(textureOut: GPUTexture): void {
         if (!this.texture) throw new Error("Texture not created. Attempting to create bind group.");
 
         this.bindGroup = this.device.createBindGroup({
@@ -81,10 +51,11 @@ export class TAA extends AntialiasingModule {
                 { binding: 2, resource: { buffer: this.uniformBuffer } }
             ]
         });
-    };
+    }
 
-    renderFrame = (commandEncoder: GPUCommandEncoder) => {
+    renderFrame(commandEncoder: GPUCommandEncoder): void {
         this.frameIndex = (this.frameIndex + 1) % FRAMES;
+        // frame_index, frames, random_vec.xy
         const taaParams = new Float32Array([
             this.frameIndex,
             FRAMES,
