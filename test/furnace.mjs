@@ -95,6 +95,10 @@
 // frame may have black pixels, where a sample of the rough metal leaves into the square.
 // A scene without any object (argument empty), as a page draws until its first one is loaded, shows the ambient light in
 // every pixel, path traced, through ReSTIR and rasterized (mode raster), without an error of the device.
+// The edge's floor averaged over 4 frames, the least the page's slider asks for (mode reprojections), for 256 frames: an
+// average of weights from 0 to 1 stays between the least and the greatest of what it averages, so each pixel of each
+// frame's picture lies between its own single frames until then, half floats' rounding beside it, and no picture
+// scatters more over its pixels than the single frames do.
 // Every other row draws by the path tracer a page starts with; mode skyless counts only frames of the one without a sky,
 // which a scene without an environment map changes over to.
 import { spawnSync } from "node:child_process";
@@ -105,7 +109,7 @@ import { instanceLamplit, LAMPLIT } from "./lamplit.mjs";
 // The slab's and the pane's means, against half their light, hold at 16 x 16 pixels after 16 frames, far above their
 // noise; glass keeps 64 x 64, its few black pixels the loss it guards against
 const LOW = process.argv[2] === "slab" || process.argv[2] === "glasspane";
-const SIZE = LOW ? 16 : 64, FRAMES = process.argv[2] === "cylinder" ? 4096 : process.argv[3] === "direct" ? 1024 : LOW ? 16 : 64, SIDES = 6, METAL = 0.9722, DIELECTRIC = 1, [MATERIAL, MODE] = process.argv.slice(2);
+const SIZE = LOW ? 16 : 64, FRAMES = process.argv[2] === "cylinder" ? 4096 : process.argv[3] === "direct" ? 1024 : process.argv[3] === "reprojections" ? 256 : LOW ? 16 : 64, SIDES = 6, METAL = 0.9722, DIELECTRIC = 1, [MATERIAL, MODE] = process.argv.slice(2);
 const S = 2 / Math.hypot(2, 0.25), BACKLIT = 4 / Math.PI * S * Math.atan(S), PANE = 5 * Math.SQRT1_2 / (Math.PI * 4.5), SHEEN = 0.2671, VELVET = 0.2800, GLOSSY = 0.9986, ANISO = [0.9778, 0.9176];
 const TINT = [0.0593, 0.0498, 0.0450];
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712] };
@@ -130,7 +134,7 @@ let seed = 1 + REALISATION;
 Math.random = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
 Object.assign(globalThis, globals);
 const gpu = create([]);
-let device, estimate;
+let device, estimate, picture;
 // The renderer's own estimate of each frame, layer 0 of its temporal input, kept readable
 const hookDevice = (d) => {
   // Firefox's compiler, naga, refuses a whole shader for a storage texture as a function's argument, and for a function
@@ -143,11 +147,13 @@ const hookDevice = (d) => {
     return createShaderModule(desc);
   };
   const createTexture = d.createTexture.bind(d);
+  // The picture shown, averaged over the frames, is the last of the path tracer's 2D float textures
   d.createTexture = (desc) => {
     const size = ArrayBuffer.isView(desc.size) ? Array.from(desc.size) : desc.size;
     // The rasterizer's own estimate, the last of its 2D float textures
     if (desc.format !== "rgba32float" || !Array.isArray(size)
-      || (MATERIAL === "raster" || MODE === "raster" ? size.length !== 2 : size[2] !== 2)) return createTexture({ ...desc, size });
+      || (MATERIAL === "raster" || MODE === "raster" ? size.length !== 2 : size[2] !== 2))
+      return desc.format === "rgba32float" && size.length === 2 ? picture = createTexture({ ...desc, size, usage: desc.usage | GPUTextureUsage.COPY_SRC }) : createTexture({ ...desc, size });
     return estimate = createTexture({ ...desc, size, usage: desc.usage | GPUTextureUsage.COPY_SRC });
   };
   const queue = d.queue, writeBuffer = queue.writeBuffer.bind(queue), writeTexture = queue.writeTexture.bind(queue);
@@ -229,7 +235,7 @@ const material = MATERIAL === "mirror" ? new F.Material(new F.Vector(1, 1, 1), n
     ? Object.assign(new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0, 0, 1, 1.5), { abbeNumber: 20 })
   : new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0, 0, 1, 1.5);
 const engine = new F.FlexLight(canvas);
-Object.assign(engine.config, { temporal: true, restir: MODE === "restir" || MODE === "changed", antialiasing: undefined, samplesPerPixel: 1, maxBounces: MODE === "direct" ? 0 : 32 });
+Object.assign(engine.config, { temporal: true, restir: MODE === "restir" || MODE === "changed", antialiasing: undefined, samplesPerPixel: 1, maxBounces: MODE === "direct" ? 0 : 32, ...(MODE === "reprojections" && { maxReprojections: 4 }) });
 if (MATERIAL === "cylinder") await instanceCylinders(F, engine.scene);
 else if (MATERIAL in LAMPLIT) await instanceLamplit(F, engine.scene, MATERIAL === "near");
 else if (MATERIAL === "pane") {
@@ -382,6 +388,10 @@ if (MATERIAL === "lamp" || MATERIAL === "leaning" || MATERIAL === "mirrored") en
 // Each frame's estimate summed per pixel, then the bounds checked over their mean
 const channels = [0, 1, 2].map(() => new Float64Array(SIZE * SIZE)), sum = new Float64Array(SIZE * SIZE);
 const row = Math.ceil(SIZE * 16 / 256) * 256, first = new Set(), differences = [];
+// Each pixel's least and greatest single frame so far, and of the averaged pictures the pixels outside them, the least and
+// greatest value, and the scatter over the pixels, the single frames' and the pictures', summed over the frames
+const low = new Float64Array(SIZE * SIZE).fill(Infinity), high = new Float64Array(SIZE * SIZE), scatter = [0, 0];
+let outside = 0, least = Infinity, greatest = 0;
 let frame = 0, read = 0;
 const renderFrame = engine.renderer.renderFrame.bind(engine.renderer);
 // The path tracer without a sky compiles at once in its own mode, in no other
@@ -389,9 +399,10 @@ Object.defineProperty(engine.renderer, "preparedAt", { get: () => MODE === "skyl
 engine.renderer.renderFrame = async (...args) => {
   if (frame === FRAMES || MODE === "skyless" && engine.renderer.engineState.sky) return;
   const result = renderFrame(...args);
-  const buffer = device.createBuffer({ size: row * SIZE, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+  const buffer = device.createBuffer({ size: 2 * row * SIZE, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
   const encoder = device.createCommandEncoder();
   encoder.copyTextureToBuffer({ texture: estimate }, { buffer, bytesPerRow: row }, [SIZE, SIZE, 1]);
+  if (MODE === "reprojections") encoder.copyTextureToBuffer({ texture: picture }, { buffer, offset: row * SIZE, bytesPerRow: row }, [SIZE, SIZE, 1]);
   device.queue.submit([encoder.finish()]);
   frame++;
   // Two samples per pixel in the middle third of the frames
@@ -405,6 +416,14 @@ engine.renderer.renderFrame = async (...args) => {
   for (let p = 0, i, v, x; p < SIZE * SIZE; p++) i = (p / SIZE | 0) * row / 4 + p % SIZE * 4, v = (data[i] + data[i + 1] + data[i + 2]) / 3,
     sum[p] += v, channels.forEach((c, k) => c[p] += data[i + k]), x = p % SIZE + 0.5 - SIZE / 2,
     split += Math.abs(x) > 2 ? -Math.sign(x) * v / (SIZE * (SIZE / 2 - 2)) : 0;
+  if (MODE === "reprojections") {
+    const [single, shown] = [0, SIZE].map((from) => Float64Array.from(low, (_, p) => data[(from + (p / SIZE | 0)) * row / 4 + p % SIZE * 4]));
+    single.forEach((v, p) => { low[p] = Math.min(low[p], v), high[p] = Math.max(high[p], v); });
+    // A half float rounds by at most 2^-11 of its value, which adds up over the 4 frames
+    outside += shown.filter((v, p) => !(v >= low[p] - high[p] / 512 && v <= high[p] * (1 + 1 / 512))).length;
+    least = Math.min(least, ...shown), greatest = Math.max(greatest, ...shown);
+    [single, shown].forEach((x, k) => { const m = x.reduce((a, b) => a + b) / x.length; scatter[k] += x.reduce((a, v) => a + (v - m) ** 2, 0) / x.length / FRAMES; });
+  }
   differences.push(split);
   first.add(data[0]);
   buffer.destroy();
@@ -418,6 +437,9 @@ engine.renderer.renderFrame = async (...args) => {
   const difference = differences.reduce((a, b) => a + b) / FRAMES;
   const differenceError = Math.sqrt(differences.reduce((a, d) => a + (d - difference) ** 2, 0) / (FRAMES - 1) / FRAMES);
   if (twin) console.log(`halves differ by ${difference.toFixed(4)} ± ${differenceError.toFixed(4)}`);
+  if (MODE === "reprojections") console.log(`${outside} of ${FRAMES * SIZE * SIZE} averaged pixels outside their single frames, from ${least.toFixed(4)} to `
+    + `${greatest.toFixed(4)} beside single frames to ${Math.max(...high).toFixed(4)}, scatter ${Math.sqrt(scatter[1]).toFixed(4)} of a single frame's ${Math.sqrt(scatter[0]).toFixed(4)}`),
+    process.exit(outside === 0 && scatter[1] <= scatter[0] ? 0 : 1);
   if (MATERIAL in LAMPLIT) console.log(`lamplit ${mean.toFixed(4)} of ${LAMPLIT[MATERIAL]}`), process.exit(Math.abs(mean / LAMPLIT[MATERIAL] - 1) < 0.03 ? 0 : 1);
   if (MATERIAL === "cylinder") console.log(`columns within ${(100 * deviation((p) => pixels[p], SIZE)).toFixed(2)}% of their mirror images`),
     process.exit(deviation((p) => pixels[p], SIZE) < 0.02 ? 0 : 1);
