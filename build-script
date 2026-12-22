@@ -1,4 +1,6 @@
 #!/bin/bash
+# Any step that fails ends the build with its error
+set -e
 # FlexKernels' generated files: built by the pinned submodule flexkernels, copied where the vendored files were
 make -C flexkernels build/glsl/pathtracer.glsl build/wgsl/pathtracer.wgsl build/wgsl-restir/pathtracer.wgsl || exit 1
 for f in glsl/pathtracer.glsl:src/flexlight/webgl2/shaders/flexkernels wgsl/pathtracer.wgsl:src/flexlight/webgpu/shaders/flexkernels wgsl-restir/pathtracer.wgsl:src/flexlight/webgpu/shaders/flexkernels-restir; do mkdir -p ${f#*:} && cp flexkernels/build/${f%%:*} ${f#*:}/ || exit 1; done
