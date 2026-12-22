@@ -63,7 +63,9 @@ const pairingTexture = (size: number): Int8Array => {
 
 export class ReSTIR {
   private device: GPUDevice;
-  private passes: Array<{ pipeline: GPUComputePipeline, layout: GPUBindGroupLayout, bindings: Array<number> }>;
+  private passes: Array<{ pipeline: GPUComputePipeline, layout: GPUBindGroupLayout, bindings: Array<number> }> = [];
+  // Resolves once every pass is compiled, all asked for at once, before which there is nothing to encode
+  readonly compiled: Promise<void>;
   private pairing: GPUTexture;
 
   constructor(device: GPUDevice, shader: string, sharedLayouts: Array<GPUBindGroupLayout>, constants: Record<string, number>) {
@@ -77,15 +79,15 @@ export class ReSTIR {
       17: storage("rgba32uint"), 18: { buffer: { type: "storage" } }, 19: { buffer: { type: "read-only-storage" } }, 20: texture("uint")
     };
     const module = device.createShaderModule({ code: shader });
-    this.passes = PASSES.map(([entryPoint, bindings]) => {
+    this.compiled = Promise.all(PASSES.map(async ([entryPoint, bindings]) => {
       const layout = device.createBindGroupLayout({ entries: bindings.map(binding => ({ binding, visibility: GPUShaderStage.COMPUTE, ...entries[binding] })) });
-      const pipeline = device.createComputePipeline({
+      const pipeline = await device.createComputePipelineAsync({
         label: entryPoint,
         layout: device.createPipelineLayout({ bindGroupLayouts: [layout, ...sharedLayouts] }),
         compute: { module, entryPoint, constants }
       });
       return { pipeline, layout, bindings };
-    });
+    })).then((passes) => { this.passes = passes; });
     // Reuse textures, one layer each
     this.pairing = device.createTexture({ size: [PAIRING_SIZES[0]!, PAIRING_SIZES[0]!, PAIRING_SIZES.length], format: "rg8sint", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     PAIRING_SIZES.forEach((size, layer) => device.queue.writeTexture({ texture: this.pairing, origin: [0, 0, layer] }, pairingTexture(size), { bytesPerRow: size * 2 }, [size, size]));
