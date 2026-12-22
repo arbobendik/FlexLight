@@ -169,6 +169,18 @@ const hookDevice = (d) => {
         console.error(`Firefox refuses ${name}`), process.exit(1);
     return createShaderModule(desc);
   };
+  // ReSTIR's passes are asked for side by side, all before the first is ready, so that the first picture waits for the
+  // longest to compile, not for the sum of all; one asked for without a promise holds up all behind it
+  let ready = false;
+  const passes = (compile) => (desc) => {
+    const pipeline = compile(desc);
+    if (!desc.compute.entryPoint.startsWith("restir")) return pipeline;
+    // The first of a new set, where the page asks for another
+    ready &&= desc.compute.entryPoint !== "restir_initial";
+    if (ready || !(pipeline instanceof Promise)) console.error(`${desc.compute.entryPoint} compiles only after another or holds up the next`), process.exit(1);
+    return pipeline.then((compiled) => (ready = true, compiled));
+  };
+  for (const name of ["createComputePipeline", "createComputePipelineAsync"]) d[name] = passes(d[name].bind(d));
   const createTexture = d.createTexture.bind(d);
   // The picture shown, averaged over the frames, is the last of the path tracer's 2D float textures
   d.createTexture = (desc) => {
