@@ -1,10 +1,12 @@
 // What the console says of a page without a picture, on stand-ins for the browser, after `bash ./build-script`: after an
 // error of the device, a path tracer that doesn't compile or a lost device it names the failure, a device given up on
-// purpose leaving no word, nor a WebGL2 context lost once its renderer has stopped. A browser without WebGPU draws by
+// purpose leaving no word, nor a WebGL2 context lost once its renderer has stopped. Of a context given back a new renderer
+// draws, the old one's waiting frame drawing no more. A browser without WebGPU draws by
 // WebGL2 and says so, also when a page asks for WebGPU. The path tracer's shader reads the environment map's size by SKY.
+let frames = [];
 const element = () => ({ style: {}, addEventListener() {}, removeEventListener() {} });
 Object.assign(globalThis, { document: element(), addEventListener() {}, removeEventListener() {},
-  requestAnimationFrame() {}, WebGL2RenderingContext: {}, GPUShaderStage: {} });
+  requestAnimationFrame(frame) { frames.push(frame); }, WebGL2RenderingContext: {}, GPUShaderStage: {} });
 globalThis.window = globalThis;
 const { FlexLight } = await import("../public/build/flexlight/flexlight.js");
 let said, shader;
@@ -31,9 +33,16 @@ if (engine.api !== "webgl2") process.exit(1);
 const gl = new Proxy({}, { get: (_, name) => name === name.toUpperCase() ? 0 : () => ({}) });
 const canvas = Object.assign(new EventTarget(), { style: {}, getContext: () => gl }), drawing = new FlexLight(canvas);
 said = undefined;
+frames = [];
 drawing.renderer.render();
-canvas.dispatchEvent(new Event("webglcontextlost"));
-check("lost context", "The graphics device was lost, reload the page");
+const old = frames[0], lost = new Event("webglcontextlost", { cancelable: true });
+canvas.dispatchEvent(lost);
+check("lost context", "The graphics device was lost, the picture comes back once the browser gives it back, else reload the page");
+frames = [];
+canvas.dispatchEvent(new Event("webglcontextrestored"));
+old();
+console.log(`context given back: asked for ${lost.defaultPrevented}, frames waiting ${frames.length}`);
+if (!lost.defaultPrevented || frames.length !== 1) process.exit(1);
 drawing.renderer.halt();
 canvas.dispatchEvent(new Event("webglcontextlost"));
 check("lost context after the stop", undefined);
