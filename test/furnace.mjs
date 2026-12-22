@@ -108,6 +108,9 @@
 // average of weights from 0 to 1 stays between the least and the greatest of what it averages, so each pixel of each
 // frame's picture lies between its own single frames until then, half floats' rounding beside it, and no picture
 // scatters more over its pixels than the single frames do.
+// The edge's floor averaged over the page's 32 frames and at rest (mode still): the newest frame weighing 1 / 32, a picture holds
+// independent frames by weights 31^k / 32^(k + 1), whose squares sum to 1 / 63, so its pixels scatter 1 / sqrt(63) of a single
+// frame's, within 5%, from frame 96 on, the light's slope over the image taken off both, and its mean is theirs within 1%.
 // Two samples per pixel in the edge's first third of the frames and one from then on (mode fewer): the frames draw random
 // numbers of their own, so the pixels of none of the later ones correlate with those of any earlier one, within five
 // standard errors, 1 / 64 each over the 4096 pixels, beside which the light's slope over the image is lost.
@@ -125,7 +128,7 @@ import { instanceMoved } from "./moved.mjs";
 // The slab's and the pane's means, against half their light, hold at 16 x 16 pixels after 16 frames, far above their
 // noise; glass keeps 64 x 64, its few black pixels the loss it guards against
 const LOW = process.argv[2] === "slab" || process.argv[2] === "glasspane";
-const SIZE = LOW ? 16 : 64, FRAMES = process.argv[2] === "cylinder" ? 4096 : process.argv[3] === "direct" ? 1024 : process.argv[3] === "reprojections" ? 256 : LOW ? 16 : 64, SIDES = 6, METAL = 0.9722, DIELECTRIC = 1, [MATERIAL, MODE] = process.argv.slice(2);
+const SIZE = LOW ? 16 : 64, FRAMES = process.argv[2] === "cylinder" ? 4096 : process.argv[3] === "direct" ? 1024 : process.argv[3] === "still" ? 288 : process.argv[3] === "reprojections" ? 256 : LOW ? 16 : 64, SIDES = 6, METAL = 0.9722, DIELECTRIC = 1, [MATERIAL, MODE] = process.argv.slice(2);
 const S = 2 / Math.hypot(2, 0.25), BACKLIT = 4 / Math.PI * S * Math.atan(S), PANE = 5 * Math.SQRT1_2 / (Math.PI * 4.5), SHEEN = 0.2671, VELVET = 0.2800, GLOSSY = 0.9986, ANISO = [0.9778, 0.9176];
 const TINT = [0.0593, 0.0498, 0.0450];
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712], coatleaf: [1, 1, 1] };
@@ -442,7 +445,7 @@ const channels = [0, 1, 2].map(() => new Float64Array(SIZE * SIZE)), sum = new F
 const row = Math.ceil(SIZE * 16 / 256) * 256, first = new Set(), differences = [];
 // Each pixel's least and greatest single frame so far, and of the averaged pictures the pixels outside them, the least and
 // greatest value, and the scatter over the pixels, the single frames' and the pictures', summed over the frames
-const low = new Float64Array(SIZE * SIZE).fill(Infinity), high = new Float64Array(SIZE * SIZE), scatter = [0, 0];
+const low = new Float64Array(SIZE * SIZE).fill(Infinity), high = new Float64Array(SIZE * SIZE), scatter = [0, 0], still = [0, 1].map(() => [new Float64Array(SIZE * SIZE), 0]);
 // The frames' deviations from their means in units of their spreads
 const deviations = [];
 let outside = 0, least = Infinity, greatest = 0;
@@ -462,7 +465,7 @@ engine.renderer.renderFrame = async (...args) => {
   const buffer = device.createBuffer({ size: 2 * row * SIZE, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
   const encoder = device.createCommandEncoder();
   encoder.copyTextureToBuffer({ texture: estimate }, { buffer, bytesPerRow: row }, [SIZE, SIZE, 1]);
-  if (MODE === "reprojections") encoder.copyTextureToBuffer({ texture: picture }, { buffer, offset: row * SIZE, bytesPerRow: row }, [SIZE, SIZE, 1]);
+  if (MODE === "reprojections" || MODE === "still") encoder.copyTextureToBuffer({ texture: picture }, { buffer, offset: row * SIZE, bytesPerRow: row }, [SIZE, SIZE, 1]);
   device.queue.submit([encoder.finish()]);
   frame++;
   // Two samples per pixel in the middle third of the frames
@@ -482,6 +485,7 @@ engine.renderer.renderFrame = async (...args) => {
     const spread = Math.sqrt(x.reduce((a, v) => a + (v - m) ** 2, 0));
     deviations.push(x.map((v) => (v - m) / spread));
   }
+  if (MODE === "still" && read >= 96) [0, SIZE].forEach((from, k) => low.forEach((_, p) => { const v = data[(from + (p / SIZE | 0)) * row / 4 + p % SIZE * 4]; still[k][0][p] += v, still[k][1] += v * v; }));
   if (MODE === "reprojections") {
     const [single, shown] = [0, SIZE].map((from) => Float64Array.from(low, (_, p) => data[(from + (p / SIZE | 0)) * row / 4 + p % SIZE * 4]));
     single.forEach((v, p) => { low[p] = Math.min(low[p], v), high[p] = Math.max(high[p], v); });
@@ -503,6 +507,12 @@ engine.renderer.renderFrame = async (...args) => {
   const difference = differences.reduce((a, b) => a + b) / FRAMES;
   const differenceError = Math.sqrt(differences.reduce((a, d) => a + (d - difference) ** 2, 0) / (FRAMES - 1) / FRAMES);
   if (twin) console.log(`halves differ by ${difference.toFixed(4)} ± ${differenceError.toFixed(4)}`);
+  if (MODE === "still") {
+    const n = FRAMES - 96, pixel = still.map(([s]) => s.map((v) => v / n)), [single, shown] = pixel.map((x) => x.reduce((a, b) => a + b) / x.length), noise = [single, shown].map((m, k) => still[k][1] / n / SIZE ** 2 - m * m);
+    // The pixels' means scatter by the slope and a part of the single frames' noise
+    const slope = (pixel[0].reduce((a, v) => a + (v - single) ** 2, 0) / SIZE ** 2 - noise[0] / n) / (1 - 1 / n), ratio = Math.sqrt((noise[1] - slope) / (noise[0] - slope) * 63);
+    console.log(`the picture scatters ${ratio.toFixed(3)} times what an average of 32 frames owes, its mean ${shown.toFixed(4)} beside single frames' ${single.toFixed(4)}`), process.exit(Math.abs(ratio - 1) < 0.05 && Math.abs(shown / single - 1) < 0.01 ? 0 : 1);
+  }
   if (MODE === "reprojections") console.log(`${outside} of ${FRAMES * SIZE * SIZE} averaged pixels outside their single frames, from ${least.toFixed(4)} to `
     + `${greatest.toFixed(4)} beside single frames to ${Math.max(...high).toFixed(4)}, scatter ${Math.sqrt(scatter[1]).toFixed(4)} of a single frame's ${Math.sqrt(scatter[0]).toFixed(4)}`),
     process.exit(outside === 0 && scatter[1] <= scatter[0] ? 0 : 1);
