@@ -132,6 +132,8 @@ interface EngineState {
 // let rasterRenderFormats = ["rgba32float", "rg32float"];
 
 const TEMPORAL_MAX = 2 ** 23 - 1;
+// Frames after the scene or the camera last moved in which the averaging still looks for light that changed
+const UNREST_FRAMES = 32;
 
 export class PathTracerWGPU extends RendererWGPU {
   readonly type: RendererType = "pathtracer";
@@ -149,6 +151,9 @@ export class PathTracerWGPU extends RendererWGPU {
   private previousView: Array<number> = new Array(16).fill(0);
   // Samples per pixel drawn so far
   private samplesDrawn: number = 0;
+  // Camera of the previous frame before antialiasing's jitter, and the frames drawn since it or the scene last moved
+  private previousCamera: Array<number> = [];
+  private framesAtRest: number = 0;
   private engineState: EngineState = {
     temporal: false, restir: false, translucent: false, sheen: false, anisotropic: false, coat: false, dispersion: false, roughGlass: false, absorption: false, straightThrough: false, sky: true,
     environmentMap: undefined, renderResolution: 0, antialiasing: undefined
@@ -783,6 +788,10 @@ export class PathTracerWGPU extends RendererWGPU {
       viewMatrix[0]![2]!, viewMatrix[1]![2]!, viewMatrix[2]![2]!, 0,
       this.camera.position.x, this.camera.position.y, this.camera.position.z, 0
     ];
+    const sceneChanged: boolean = this.sceneChanged();
+    const { position, direction, fov } = this.camera, camera: Array<number> = [position.x, position.y, position.z, direction.x, direction.y, fov];
+    this.framesAtRest = sceneChanged || camera.some((value, i) => value !== this.previousCamera[i]) ? 0 : this.framesAtRest + 1;
+    this.previousCamera = camera;
     // Update uniform values on GPU
     if (uniformFloatBuffer) device.queue.writeBuffer(uniformFloatBuffer, 0, new Float32Array([
       // View matrix
@@ -830,7 +839,9 @@ export class PathTracerWGPU extends RendererWGPU {
       // Environment map size
       envMapSize.x, envMapSize.y,
       // Point light count, frame index, ReSTIR decorrelation and spatial neighbours
-      this.scene.lightCount, sampleFrame, (this.config.restirDecorrelation ? 1 : 0), this.config.restirNeighbours
+      this.scene.lightCount, sampleFrame, (this.config.restirDecorrelation ? 1 : 0), this.config.restirNeighbours,
+      // Whether the scene or the camera moved shortly before
+      (this.framesAtRest < UNREST_FRAMES ? 1 : 0)
       // Environment map mip level count
       // gpuBufferManagers.environmentMapGPUManager.mipLevelCount
     ]));
@@ -937,7 +948,7 @@ export class PathTracerWGPU extends RendererWGPU {
     
     if (this.restir) {
       const { offsetBuffer, absolutePositionTexture, uvTexture, restirResources } = this.canvasSizeDependentResources;
-      this.restir.encode(commandEncoder, computeTargetView, offsetBuffer, absolutePositionTexture, uvTexture, restirResources!, [computeTextureGroup, computeGeometryGroup, computeDynamicGroup], this.canvas.width, this.canvas.height, this.sceneChanged());
+      this.restir.encode(commandEncoder, computeTargetView, offsetBuffer, absolutePositionTexture, uvTexture, restirResources!, [computeTextureGroup, computeGeometryGroup, computeDynamicGroup], this.canvas.width, this.canvas.height, sceneChanged);
     } else {
       // Run compute shader
       let computeEncoder = commandEncoder.beginComputePass();
