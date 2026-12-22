@@ -152,8 +152,8 @@ export abstract class BVH<T extends Triangle | IndexedInstance | IndexedPointLig
 
 
     // No leaf holds more than BVH_MAX_INSTANCES_PER_LEAF objects or lies below maxDepth, for as many objects as the leaves
-    // there hold: a split is taken only if the leaves of the levels left below hold each of its sides, else the list is
-    // halved, and what the levels below a node hold is twice what they hold below its children
+    // there hold: a split is taken only if the leaves of the levels left below hold each of its sides, else they are
+    // halved by their centres, and what the levels below a node hold is twice what they hold below its children
     private subdivideTreeDFS(objects: Array<T>, maxDepth: number): BVHNode<T> | BVHLeaf<T> {
         let stepDFS = (objects: Array<T>, depth: number = 0, startingId: number = 0): { node: BVHNode<T> | BVHLeaf<T>, nextId: number } => {
             // Tighten bounding
@@ -163,8 +163,10 @@ export abstract class BVH<T extends Triangle | IndexedInstance | IndexedPointLig
             
             const split = this.split(objects), half = Math.ceil(objects.length / 2);
             const most = Math.min(BVH_MAX_INSTANCES_PER_LEAF * 2 ** (maxDepth - depth - 1), objects.length - 1);
-            const { objectsInBound0, objectsInBound1 } = split && Math.max(split.objectsInBound0.length, split.objectsInBound1.length) <= most ?
-                split : { objectsInBound0: objects.slice(0, half), objectsInBound1: objects.slice(half) };
+            const fits = split && Math.max(split.objectsInBound0.length, split.objectsInBound1.length) <= most;
+            const axis = BVH.longestAxis(bounding), centre = ({ bounding: { min, max } }: T): number => min[axis] + max[axis];
+            const sorted = fits ? [] : [...objects].sort((a, b) => centre(a) - centre(b));
+            const { objectsInBound0, objectsInBound1 } = fits ? split : { objectsInBound0: sorted.slice(0, half), objectsInBound1: sorted.slice(half) };
 
             let children: Array<BVHNode<T> | BVHLeaf<T>> = [];
             // Assign ids to children
