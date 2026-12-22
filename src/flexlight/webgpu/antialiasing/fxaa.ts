@@ -8,7 +8,7 @@ import FXAAShader from '../shaders/fxaa.wgsl';
 
 export class FXAA extends AntialiasingModule {
     readonly type: WebGPUAntialiasingType = "fxaa";
-    private pipeline: GPUComputePipeline | undefined;
+    private pipeline: GPUComputePipeline;
     private texture: GPUTexture | undefined;
     private device: GPUDevice;
     private canvas: HTMLCanvasElement;
@@ -29,6 +29,16 @@ export class FXAA extends AntialiasingModule {
             ]
         });
 
+        // Create pipeline
+        this.pipeline = device.createComputePipeline({
+            label: "fxaa pipeline",
+            layout: device.createPipelineLayout({ bindGroupLayouts: [ this.bindGroupLayout ] }),
+            compute: {
+                module: device.createShaderModule({ code: FXAAShader }),
+                entryPoint: "compute"
+            }
+        });
+
         this.uniformBuffer = device.createBuffer({
             size: 16,
             usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
@@ -36,6 +46,14 @@ export class FXAA extends AntialiasingModule {
 
         // Create initial texture
         this.createTexture();
+
+        const fxaaParams = new Float32Array([
+            1.0 / 16.0,
+            1.0 / 4.0,
+            1.0 / 4.0
+        ]);
+
+        device.queue.writeBuffer(this.uniformBuffer, 0, fxaaParams);
     }
 
     get textureInView(): GPUTextureView | undefined {
@@ -71,29 +89,9 @@ export class FXAA extends AntialiasingModule {
                 { binding: 2, resource: { buffer: this.uniformBuffer }}
             ]
         });
-
-        // Create pipeline
-        this.pipeline = this.device.createComputePipeline({
-            label: "fxaa pipeline",
-            layout: this.device.createPipelineLayout({ bindGroupLayouts: [ this.bindGroupLayout ] }),
-            compute: {
-                module: this.device.createShaderModule({ code: FXAAShader }),
-                entryPoint: "compute"
-            }
-        });
-
-
-        const fxaaParams = new Float32Array([
-            1.0 / 16.0,
-            1.0 / 4.0,
-            1.0 / 4.0
-        ]);
-
-        this.device.queue.writeBuffer(this.uniformBuffer, 0, fxaaParams);
     };
 
     renderFrame = (commandEncoder: GPUCommandEncoder) => {
-        if (!this.pipeline) throw new Error("Pipeline not created. Attempting to render frame.");
         if (!this.bindGroup) throw new Error("Bind group not created. Attempting to render frame.");
 
         const computePass = commandEncoder.beginComputePass();
