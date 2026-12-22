@@ -50,7 +50,8 @@ export class SceneBVH extends BVH<IndexedInstance | IndexedPointLight> {
     _instanceIDMap: Map<number, IndexedInstance> = new Map();
 
     constructor(objects: Array<IndexedInstance | IndexedPointLight>) {
-        super(objects, MAX_DEPTH, USE_BFS);
+        const boxes = objects.flatMap(({ bounding: { min, max } }) => [min.x, min.y, min.z, -max.x, -max.y, -max.z]);
+        super(objects, new Float32Array(boxes), MAX_DEPTH, USE_BFS);
         for (let object of objects) {
             if (object instanceof IndexedInstance) this._instanceIDMap.set(object.id, object); 
         }
