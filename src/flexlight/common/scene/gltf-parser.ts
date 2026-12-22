@@ -28,6 +28,7 @@ interface Gltf {
         bufferView?: number;
         byteOffset?: number;
         componentType: number;
+        normalized?: boolean;
         count: number;
         type: "SCALAR" | "VEC2" | "VEC3" | "VEC4";
     }[];
@@ -51,27 +52,16 @@ interface GltfPrimitive {
     mode?: number;
 }
 
-const componentTypeToSize = (componentType: number): number => {
-    switch (componentType) {
-        case 5120: return 1; // BYTE
-        case 5121: return 1; // UNSIGNED_BYTE
-        case 5122: return 2; // SHORT
-        case 5123: return 2; // UNSIGNED_SHORT
-        case 5125: return 4; // UNSIGNED_INT
-        case 5126: return 4; // FLOAT
-        default: throw new Error(`Unsupported componentType: ${componentType}`);
-    }
-}
+const COMPONENT_ARRAYS = {
+    5120: Int8Array, // BYTE
+    5121: Uint8Array, // UNSIGNED_BYTE
+    5122: Int16Array, // SHORT
+    5123: Uint16Array, // UNSIGNED_SHORT
+    5125: Uint32Array, // UNSIGNED_INT
+    5126: Float32Array // FLOAT
+};
 
-const typeToComponentCount = (type: "SCALAR" | "VEC2" | "VEC3" | "VEC4"): number => {
-    switch (type) {
-        case "SCALAR": return 1;
-        case "VEC2": return 2;
-        case "VEC3": return 3;
-        case "VEC4": return 4;
-        default: throw new Error(`Unsupported type: ${type}`);
-    }
-}
+const COMPONENT_COUNTS = { "SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4 };
 
 const getAccessorData = (gltf: Gltf, accessorIndex: number, buffers: ArrayBuffer[]): Float32Array | Uint32Array | Uint16Array | Int16Array | Uint8Array | Int8Array => {
     const accessor = gltf.accessors[accessorIndex];
@@ -91,8 +81,11 @@ const getAccessorData = (gltf: Gltf, accessorIndex: number, buffers: ArrayBuffer
     }
 
     let byteOffset = (bufferView.byteOffset || 0) + (accessor.byteOffset || 0);
-    const componentSize = componentTypeToSize(accessor.componentType);
-    const componentCount = typeToComponentCount(accessor.type);
+    const ComponentArray = COMPONENT_ARRAYS[accessor.componentType as keyof typeof COMPONENT_ARRAYS];
+    if (!ComponentArray) throw new Error(`Unsupported componentType: ${accessor.componentType}`);
+    const componentSize = ComponentArray.BYTES_PER_ELEMENT;
+    const componentCount = COMPONENT_COUNTS[accessor.type];
+    if (!componentCount) throw new Error(`Unsupported type: ${accessor.type}`);
     const count = accessor.count;
     const length = count * componentCount;
     // Interleaved attributes: copy each element out of its stride, so the views below read them packed
@@ -102,22 +95,18 @@ const getAccessorData = (gltf: Gltf, accessorIndex: number, buffers: ArrayBuffer
         buffer = packed.buffer, byteOffset = 0;
     }
 
-    switch (accessor.componentType) {
-        case 5126: // FLOAT
-            return new Float32Array(buffer, byteOffset, length);
-        case 5125: // UNSIGNED_INT
-            return new Uint32Array(buffer, byteOffset, length);
-        case 5123: // UNSIGNED_SHORT
-            return new Uint16Array(buffer, byteOffset, length);
-        case 5122: // SHORT
-            return new Int16Array(buffer, byteOffset, length);
-        case 5121: // UNSIGNED_BYTE
-            return new Uint8Array(buffer, byteOffset, length);
-        case 5120: // BYTE
-            return new Int8Array(buffer, byteOffset, length);
-        default:
-            throw new Error(`Unsupported componentType for data extraction: ${accessor.componentType}`);
-    }
+    const raw = new ComponentArray(buffer, byteOffset, length);
+    if (!accessor.normalized) return raw;
+    // glTF 2.0 §3.6.2.2: normalize integer components to [0, 1] or [-1, 1]
+    const scale =
+        accessor.componentType === 5120 ? 1 / 127 :
+        accessor.componentType === 5121 ? 1 / 255 :
+        accessor.componentType === 5122 ? 1 / 32767 :
+        accessor.componentType === 5123 ? 1 / 65535 : 0;
+    if (!scale) return raw;
+    const normalized = new Float32Array(length);
+    for (let i = 0; i < length; i++) normalized[i] = Math.max(raw[i]! * scale, -1);
+    return normalized;
 }
 
 
