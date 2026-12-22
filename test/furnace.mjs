@@ -46,7 +46,7 @@
 // floor seen straight down through a pane 4 x 4 of rough clear glass of IOR 1, 0.25 above it, its normals tilted 37
 // degrees off the face (argument pane), under a point light of intensity 5 at (1.5, 0, 1.5), shows the floor as without the
 // pane, 5 cos(45 deg) / (PI * 4.5) beneath the light: the ray passing straight through starts at the pane, not lifted past
-// the floor, within 3% path traced or through ReSTIR, the rough pane keeping 97.6% of it. As the Sheen BSDF's Ashikhmin
+// the floor, within 1% path traced or through ReSTIR, the rough pane keeping 97.6% of it. As the Sheen BSDF's Ashikhmin
 // distribution over black (argument velvet), the sheen's square holds that sheen's albedo at that cosine, 0.2800 by
 // midpoint quadrature, within four standard errors. The metal's square of roughness 0.15 (argument glossy), white, in
 // the closed box of the lit case, holds GGX's single-scatter albedo at that cosine, 0.9986 by midpoint quadrature,
@@ -88,11 +88,13 @@
 // A white box wound and smooth outward, mirrored along x by its transform (argument mirrored), returns the plate's value
 // from its front under the plate's light, path traced and rasterized (mode raster), not its inside drawn or its front's
 // normals taken for its back's.
+// sheet.mjs's sheet between a lamp and a mirror and a floor (arguments seam and fine) keeps every pixel black.
 // The metal's square drawing two samples per pixel in the middle third of its frames (mode samples) holds its albedo still,
 // as a frame is the mean of its samples, however many.
 import { spawnSync } from "node:child_process";
 import { create, globals } from "webgpu";
 import { deviation, instanceCylinders } from "./cylinder.mjs";
+import { CELLS, instanceSheet, reached } from "./sheet.mjs";
 
 // The slab's and the pane's means, against half their light, hold at 16 x 16 pixels after 16 frames, far above their
 // noise; glass keeps 64 x 64, its few black pixels the loss it guards against
@@ -226,6 +228,7 @@ const material = MATERIAL === "mirror" ? new F.Material(new F.Vector(1, 1, 1), n
 const engine = new F.FlexLight(canvas);
 Object.assign(engine.config, { temporal: true, restir: MODE === "restir", antialiasing: undefined, samplesPerPixel: 1, maxBounces: MODE === "direct" ? 0 : 32 });
 if (MATERIAL === "cylinder") await instanceCylinders(F, engine.scene);
+else if (MATERIAL in CELLS) await instanceSheet(F, engine.scene, CELLS[MATERIAL]);
 else if (MATERIAL === "pane") {
   const n = [Math.sin(37 * Math.PI / 180), 0, Math.cos(37 * Math.PI / 180)], black = new F.Vector(0, 0, 0), white = new F.Vector(1, 1, 1);
   const square = (h, z, normal) => [[[-h, -h], [h, -h], [h, h]], [[-h, -h], [h, h], [-h, h]]].flatMap((t) =>
@@ -362,20 +365,18 @@ if (MATERIAL === "lit" || MATERIAL === "translucent" || MATERIAL === "glossy" ||
     material: MATERIAL === "lamp" ? new F.Material(new F.Vector(0.25, 0.25, 0.25), new F.Vector(0.75, 0.75, 0.75), 0, 1, 0)
       : new F.Material(new F.Vector(0, 0, 0), new F.Vector(1, 1, 1), 1, 0, 0, 1), label: "box" }));
 }
-engine.scene.ambientLight = MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "bumped" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
+engine.scene.ambientLight = MATERIAL in CELLS || MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "bumped" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
 engine.camera.position = new F.Vector(0, 0.5, 3);
 engine.camera.direction = new F.Vector(0, 0.15);
 if (MODE === "raster") engine.renderer = "rasterizer";
 if (MATERIAL === "raster") engine.renderer = "rasterizer",
   engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 1, 2), new F.Vector(1, 1, 1), 10, 0.5));
 // The wall beside the slab, which the hidden face's smooth normals tilt toward
-if (MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" || MATERIAL === "bumped" || MATERIAL === "upright")
+if (MATERIAL in CELLS || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" || MATERIAL === "bumped" || MATERIAL === "upright")
   engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 1;
 else if (MATERIAL === "hidden") engine.camera.position = new F.Vector(5, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 60;
 else if (square || thin || MATERIAL === "lamp" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "cylinder" || MATERIAL === "shell") engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0),
   engine.camera.fov = twin || MATERIAL === "cylinder" || MATERIAL === "shell" ? 40 : 1;
-// Off the diagonal of the box's walls and the sheet, an edge its rays would slip through
-if (MATERIAL === "lamp" || MATERIAL === "leaning" || MATERIAL === "mirrored") engine.camera.position = new F.Vector(0.3, 0.1, 3);
 
 // Each frame's estimate summed per pixel, then the bounds checked over their mean
 const channels = [0, 1, 2].map(() => new Float64Array(SIZE * SIZE)), sum = new Float64Array(SIZE * SIZE);
@@ -412,6 +413,8 @@ engine.renderer.renderFrame = async (...args) => {
   const difference = differences.reduce((a, b) => a + b) / FRAMES;
   const differenceError = Math.sqrt(differences.reduce((a, d) => a + (d - difference) ** 2, 0) / (FRAMES - 1) / FRAMES);
   if (twin) console.log(`halves differ by ${difference.toFixed(4)} ± ${differenceError.toFixed(4)}`);
+  if (MATERIAL in CELLS) { const [mirror, floor] = reached((p) => pixels[p], SIZE);
+    console.log(`the lamp reaches ${mirror} pixels of the mirror and ${floor} of the floor`), process.exit(mirror + floor ? 1 : 0); }
   if (MATERIAL === "cylinder") console.log(`columns within ${(100 * deviation((p) => pixels[p], SIZE)).toFixed(2)}% of their mirror images`),
     process.exit(deviation((p) => pixels[p], SIZE) < 0.02 ? 0 : 1);
   // Two orders above the trace shadow rays ending short of the light let past occluders that close to it, ninety times
@@ -419,7 +422,7 @@ engine.renderer.renderFrame = async (...args) => {
   // Light through a surface letting it through: the slab's half of what it receives, the floor's half under the glass
   if (MATERIAL === "slab" || MATERIAL === "glasspane") console.log(`${MATERIAL} ${mean.toFixed(4)}`),
     process.exit(mean > 0.5 * (MATERIAL === "slab" ? 1 : PANE) ? 0 : 1);
-  if (MATERIAL === "pane") console.log(`floor ${(mean / PANE).toFixed(4)} of ${PANE.toFixed(4)}`), process.exit(Math.abs(mean / PANE - 1) < 0.03 ? 0 : 1);
+  if (MATERIAL === "pane") console.log(`floor ${(mean / PANE).toFixed(4)} of ${PANE.toFixed(4)}`), process.exit(Math.abs(mean / PANE - 1) < 0.01 ? 0 : 1);
   if (MATERIAL === "upright") {
     const [top, bottom] = [0, 1].map((row) => [0, 1].map((side) => { const px = pixels.filter((_, i) => Math.floor(i / SIZE / SIZE * 4) === 3 * row && Math.floor(i % SIZE / SIZE * 4) === 3 * side); return px.reduce((a, b) => a + b) / px.length; }));
     console.log(`top ${top.map((m) => m.toFixed(4)).join(", ")}, bottom ${bottom.map((m) => m.toFixed(4)).join(", ")}`);
