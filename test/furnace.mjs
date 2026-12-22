@@ -33,8 +33,8 @@
 // (argument aniso), its tangent Blender's default, radial about z through the middle of its prototype's bounds, which a
 // triangle of no area at x = 10 moves so that it runs along the view where seen, the metal holds the albedo of the
 // roughnesses Principled's mapping gives along the view and across, 0.6953 by midpoint quadrature, raised by the
-// rebounces of its smoother axis to 0.7077, within four standard errors; turned a quarter about the normal (argument
-// anisoturned), that across and along, 0.6351, raised to 0.6464. Of 4096 frames, cylinder.mjs' cylinders (argument
+// rebounces FlexKernels adds, all it lost but a margin, to 0.9778, within four standard errors; turned a quarter
+// about the normal (argument anisoturned), that across and along, 0.6351, raised to 0.9176. Of 4096 frames, cylinder.mjs' cylinders (argument
 // cylinder). A white diffuse sphere of radius 1 beside a clear shell of IOR 1
 // and radius 2 above it, under a uniform environment map of white (argument shell), returns all it receives: its sky
 // light passing the shell reaches the sphere's light sampling and its escapes alike and counts once, the image's mean
@@ -84,7 +84,7 @@ import { deviation, instanceCylinders } from "./cylinder.mjs";
 // noise; glass keeps 64 x 64, its few black pixels the loss it guards against
 const LOW = process.argv[2] === "slab" || process.argv[2] === "glasspane";
 const SIZE = LOW ? 16 : 64, FRAMES = process.argv[2] === "cylinder" ? 4096 : process.argv[3] === "direct" ? 1024 : LOW ? 16 : 64, SIDES = 6, METAL = 0.9722, DIELECTRIC = 1, [MATERIAL, MODE] = process.argv.slice(2);
-const S = 2 / Math.hypot(2, 0.25), BACKLIT = 4 / Math.PI * S * Math.atan(S), PANE = 5 * Math.SQRT1_2 / (Math.PI * 4.5), SHEEN = 0.2671, VELVET = 0.2800, GLOSSY = 0.9986, ANISO = [0.7077, 0.6464];
+const S = 2 / Math.hypot(2, 0.25), BACKLIT = 4 / Math.PI * S * Math.atan(S), PANE = 5 * Math.SQRT1_2 / (Math.PI * 4.5), SHEEN = 0.2671, VELVET = 0.2800, GLOSSY = 0.9986, ANISO = [0.9778, 0.9176];
 const TINT = [0.0593, 0.0498, 0.0450];
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712] };
 // The channels' values a coat or the dispersive prism meets
@@ -111,6 +111,15 @@ const gpu = create([]);
 let device, estimate;
 // The renderer's own estimate of each frame, layer 0 of its temporal input, kept readable
 const hookDevice = (d) => {
+  // Firefox's compiler, naga, refuses a whole shader for a storage texture as a function's argument, and for a function
+  // returning a value that ends in a loop, without a return after it
+  const createShaderModule = d.createShaderModule.bind(d);
+  d.createShaderModule = (desc) => {
+    for (const [, name, head, body] of desc.code.matchAll(/^fn (\w+)\(([^{]*)\{([^]*?)^\}/gm))
+      if (/texture_storage_/.test(head) || /->/.test(head) && /^ {4}loop\b/.test(body.match(/^ {4}[^\s{}].*$/gm)?.at(-1)))
+        console.error(`Firefox refuses ${name}`), process.exit(1);
+    return createShaderModule(desc);
+  };
   const createTexture = d.createTexture.bind(d);
   d.createTexture = (desc) => {
     const size = ArrayBuffer.isView(desc.size) ? Array.from(desc.size) : desc.size;
