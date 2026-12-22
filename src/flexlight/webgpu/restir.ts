@@ -94,13 +94,15 @@ export class ReSTIR {
   // Per pixel reservoirs and the queue holding up to three shifts per pixel
   createResources(width: number, height: number): ReSTIRResources {
     return {
-      reservoirs: this.device.createTexture({ size: [width, height, 19], format: "rgba32uint", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING }),
+      reservoirs: this.device.createTexture({ size: [width, height, 19], format: "rgba32uint", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT }),
       shiftQueue: this.device.createBuffer({ size: QUEUE_HEADER + width * height * 12, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST })
     };
   }
 
-  // Record initial sampling, temporal reuse, the paired spatial reuse passes with shading and the duplication map
-  encode(commandEncoder: GPUCommandEncoder, target: GPUTextureView, offsetBuffer: GPUBuffer, absolutePosition: GPUTexture, uv: GPUTexture, { reservoirs, shiftQueue }: ReSTIRResources, sharedGroups: Array<GPUBindGroup>, width: number, height: number) {
+  // Record initial sampling, temporal reuse, the paired spatial reuse passes with shading and the duplication map. Of a scene
+  // changed since the previous frame its reservoirs are emptied: temporal reuse can't weigh a sample by a scene that is gone
+  encode(commandEncoder: GPUCommandEncoder, target: GPUTextureView, offsetBuffer: GPUBuffer, absolutePosition: GPUTexture, uv: GPUTexture, { reservoirs, shiftQueue }: ReSTIRResources, sharedGroups: Array<GPUBindGroup>, width: number, height: number, sceneChanged: boolean) {
+    if (sceneChanged) commandEncoder.beginRenderPass({ colorAttachments: [{ view: reservoirs.createView({ dimension: "2d", arrayLayerCount: 1 }), loadOp: "clear", storeOp: "store" }] }).end();
     const resources: Record<number, GPUBindingResource> = { 0: target, 1: { buffer: offsetBuffer }, 2: absolutePosition.createView(), 3: uv.createView(), 14: this.pairing.createView(), 18: { buffer: shiftQueue }, 19: { buffer: shiftQueue } };
     for (const [binding, [baseArrayLayer, arrayLayerCount]] of Object.entries(LAYERS)) resources[Number(binding)] = reservoirs.createView({ dimension: "2d-array", baseArrayLayer, arrayLayerCount });
     for (const { pipeline, layout, bindings } of this.passes) {
