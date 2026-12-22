@@ -84,6 +84,9 @@
 // A white box wound and smooth outward, mirrored along x by its transform (argument mirrored), returns the plate's value
 // from its front under the plate's light, path traced and rasterized (mode raster), not its inside drawn or its front's
 // normals taken for its back's.
+// A square seen in the middle of an image's last column (argument border), whose rows are white to the fourth of eight and
+// black from there, shines white in its third row on the left; on the right, in the middle of the last row, half as
+// bright, as the image repeats: a neighbour texel past the border is the first one of the same row or column.
 // The metal's square drawing two samples per pixel in the middle third of its frames (mode samples) holds its albedo still,
 // as a frame is the mean of its samples, however many.
 import { spawnSync } from "node:child_process";
@@ -268,6 +271,14 @@ else if (MATERIAL === "upright") {
     [square.material.roughness, square.material.ior] = [1, 1];
   }
 }
+else if (MATERIAL === "border") {
+  const data = Uint8ClampedArray.from({ length: 256 }, (_, i) => i < 128 || i % 4 === 3 ? 255 : 0);
+  document.createElement = () => ({ getContext: () => ({ drawImage: () => {}, getImageData: () => ({ data }) }) });
+  for (const [x, u, v] of [[-1, 7.5, 2.5], [0, 4.5, 7.5]])
+    engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[0, -1], [1, -1], [1, 1]], [[0, -1], [1, 1], [0, 1]]].flatMap((t) =>
+      [...t.flatMap(([a, y]) => [x + a, y, 0]), 0, 0, 1, 0, 0, 1, 0, 0, 1, ...t.flatMap(() => [u / 8, v / 8])]),
+      material: new F.Material(new F.Vector(0, 0, 0), new F.Vector(1, 1, 1), 1, 0, 0, 1), label: "tile" })).emissive = new F.EmissiveTexture({ width: 8, height: 8 });
+}
 else if (MATERIAL === "leaning" && MODE === "raster") {
   // The plate spans x and the slope [0, -s, c], its front wound along [0, c, s], its back 0.05 behind it
   const [c, s] = [Math.cos(11 * Math.PI / 180), Math.sin(11 * Math.PI / 180)], p = (u, v, d) => [u, -s * v - c * d, c * v - s * d];
@@ -343,14 +354,14 @@ if (MATERIAL === "lit" || MATERIAL === "translucent" || MATERIAL === "glossy" ||
     material: MATERIAL === "lamp" ? new F.Material(new F.Vector(0.25, 0.25, 0.25), new F.Vector(0.75, 0.75, 0.75), 0, 1, 0)
       : new F.Material(new F.Vector(0, 0, 0), new F.Vector(1, 1, 1), 1, 0, 0, 1), label: "box" }));
 }
-engine.scene.ambientLight = MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
+engine.scene.ambientLight = MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "border" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
 engine.camera.position = new F.Vector(0, 0.5, 3);
 engine.camera.direction = new F.Vector(0, 0.15);
 if (MODE === "raster") engine.renderer = "rasterizer";
 if (MATERIAL === "raster") engine.renderer = "rasterizer",
   engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 1, 2), new F.Vector(1, 1, 1), 10, 0.5));
 // The wall beside the slab, which the hidden face's smooth normals tilt toward
-if (MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" || MATERIAL === "upright")
+if (MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" || MATERIAL === "upright" || MATERIAL === "border")
   engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 1;
 else if (MATERIAL === "hidden") engine.camera.position = new F.Vector(5, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 60;
 else if (square || thin || MATERIAL === "lamp" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "cylinder" || MATERIAL === "shell") engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0),
@@ -401,6 +412,10 @@ engine.renderer.renderFrame = async (...args) => {
   if (MATERIAL === "slab" || MATERIAL === "glasspane") console.log(`${MATERIAL} ${mean.toFixed(4)}`),
     process.exit(mean > 0.5 * (MATERIAL === "slab" ? 1 : PANE) ? 0 : 1);
   if (MATERIAL === "pane") console.log(`floor ${(mean / PANE).toFixed(4)} of ${PANE.toFixed(4)}`), process.exit(Math.abs(mean / PANE - 1) < 0.03 ? 0 : 1);
+  if (MATERIAL === "border") {
+    const [left, right] = [0, 1].map((side) => { const px = pixels.filter((_, i) => Math.floor(i % SIZE / SIZE * 4) === 3 * side); return px.reduce((a, b) => a + b) / px.length; });
+    console.log(`last column ${left.toFixed(4)} of 1, last row ${right.toFixed(4)} of 0.5`), process.exit(Math.abs(left - 1) < 0.01 && Math.abs(right - 0.5) < 0.01 ? 0 : 1);
+  }
   if (MATERIAL === "upright") {
     const [top, bottom] = [0, 1].map((row) => [0, 1].map((side) => { const px = pixels.filter((_, i) => Math.floor(i / SIZE / SIZE * 4) === 3 * row && Math.floor(i % SIZE / SIZE * 4) === 3 * side); return px.reduce((a, b) => a + b) / px.length; }));
     console.log(`top ${top.map((m) => m.toFixed(4)).join(", ")}, bottom ${bottom.map((m) => m.toFixed(4)).join(", ")}`);
