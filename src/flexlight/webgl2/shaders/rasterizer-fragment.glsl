@@ -106,15 +106,22 @@ SampledColor sampleLights(Material material, Ray camera_ray, uint init_random_st
             light_dir = dir;
         } else if (light.is_area_light == 0.0) {
             // CASE 1: Point light
-            // Yeild random sphere and update state
-            RandomSphere light_sphere = random_sphere(random_state);
-            random_state = light_sphere.state;
-            vec3 light_position = light.position + light_sphere.value * light.variance;
+            // Yeild random values and update state
+            Random random_u = pcg(random_state);
+            Random random_v = pcg(random_u.state);
+            random_state = random_v.state;
+            // Uniform over the cone the light's sphere fills, as FlexKernels' walk samples it, as far as the sphere's centre
+            float d = distance(light.position, camera_ray.origin);
+            vec3 light_position = camera_ray.origin + d * sampleSphere(light.position, light.variance, camera_ray.origin, random_u.value, random_v.value);
+            // Radiance I / (PI R^2) times the cone's solid angle, 2 PI sin^2 / (1 + cos_theta_max), 4 PI inside, sin^2 = (R / d)^2
+            // => I / d^2 * 2 / (1 + cos_theta_max), I / d^2 * 4 / sin^2 inside
+            float sin2 = light.variance * light.variance / (d * d);
+            float intensity = light.intensity * (sin2 < 1.0 ? 2.0 / (1.0 + sqrt(1.0 - sin2)) : 4.0 / sin2);
             // Alter light source position according to variation.
             vec3 dir = light_position - camera_ray.origin;
             float len = length(dir);
             // Apply inverse square law
-            vec3 brightness = light.color * light.intensity / (len * len);
+            vec3 brightness = light.color * intensity / (len * len);
             vec3 l = dir / len;
             // The light across the face by the geometry normal reaches the lobes that refract or pass through
             bool refracted = dot(geometry_n, - camera_ray.unit_direction) * dot(geometry_n, l) <= 0.0;
