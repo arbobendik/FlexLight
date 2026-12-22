@@ -1,47 +1,11 @@
 "use strict";
 
-import { createConfigUI } from "../../config-ui/config-ui.js";
-import { FlexLight, PointLight, Prototype, Vector, Camera, Scene, AlbedoTexture, EmissiveTexture, MetallicTexture, NormalTexture, RoughnessTexture, Texture } from "../../flexlight/flexlight.js";
 
-export const staticPath = './static/';
-// Create new canvas
-const canvas = document.createElement("canvas");
-// Append it to body
-document.body.appendChild(canvas);
-// Create new engine object for canvas
-const engine = new FlexLight (canvas);
-engine.io = 'web';
+import { Vector, Camera, Scene } from "../../flexlight/flexlight.js";
+import { createEngine, loadObj, showFps } from '../example.js';
 
+const engine = createEngine();
 
-
-const controlPanel = document.getElementById("controlPanel");
-if (!controlPanel) throw new Error("Control panel not found");
-
-const configUI = createConfigUI(engine);
-controlPanel.appendChild(configUI);
-
-
-const loadTexture = async (textureUrl: string, textureType: "normal" | "albedo" |  "emissive" | "roughness" | "metallic"): Promise<Texture> => {
-	let promise = new Promise<HTMLImageElement>((resolve) => {
-		let img = new Image();
-		img.onload = () => resolve(img);
-		img.src = textureUrl;
-	});
-
-	let img = await promise;
-	switch (textureType) {
-		case "normal":
-			return new NormalTexture(img);
-		case "albedo":
-			return new AlbedoTexture(img);
-		case "emissive":
-			return new EmissiveTexture(img);
-		case "roughness":
-			return new RoughnessTexture(img);
-		case "metallic":
-			return new MetallicTexture(img);
-	}
-}
 
 let camera: Camera = engine.camera;
 let scene: Scene = engine.scene;
@@ -66,14 +30,6 @@ scene.ambientLight = new Vector(0.1, 0.1, 0.1);
 // Start render engine.
 engine.renderer.render();
 
-const loadObj = async (model: string) => {	
-	console.log('loading ' + model);
-	const objPath = staticPath + 'objects/' + model + '.obj';
-	// const mtlPath = staticPath + 'objects/' + model + '.mtl';
-	const prototype = await Prototype.fromObjStatic(objPath);
-	console.log("Loaded prototype", prototype);
-	return prototype;
-}
 
 let tentative = await loadObj('local/tentative_blend');
 let monkey = await loadObj('monke');
@@ -100,11 +56,4 @@ monkeyInstanceBlue.material.metallic = 0;
 monkeyInstanceBlue.material.emissive = new Vector(0, 0, 100);
 
 
-// Add FPS counter to top-right corner
-const fpsCounter = document.createElement("div");
-// Append it to body.
-document.body.appendChild(fpsCounter);
-// Update Counter periodically.
-setInterval(() => {
-	fpsCounter.textContent = String(Math.round(engine.renderer.fps)) + "\n" + String(scene.triangleCount);
-}, 1000);
+showFps(engine);

@@ -1,7 +1,8 @@
 "use strict";
 
-import { Camera, FlexLight, Scene, Vector, AlbedoTexture, PointLight, Prototype, Texture, MetallicTexture, RoughnessTexture, NormalTexture, EmissiveTexture, Instance, cross, vector_difference } from '../../flexlight/flexlight.js';
+import { Camera, FlexLight, Scene, Vector, AlbedoTexture, PointLight, Instance, cross, vector_difference } from '../../flexlight/flexlight.js';
 import { createConfigUI } from '../../config-ui/config-ui.js';
+import { loadObj, loadTexture, showFps } from '../example.js';
 
 const staticPath = './static/';
 // Create new canvas
@@ -18,35 +19,7 @@ let camera: Camera = engine.camera;
 let scene: Scene = engine.scene;
 
 // Load texture function
-const loadTexture = async (textureUrl: string, textureType: "normal" | "albedo" | "emissive" | "roughness" | "metallic"): Promise<Texture> => {
-    let promise = new Promise<HTMLImageElement>((resolve) => {
-        let img = new Image();
-        img.onload = () => resolve(img);
-        img.src = textureUrl;
-    });
 
-    let img = await promise;
-    switch (textureType) {
-        case "normal":
-            return new NormalTexture(img);
-        case "albedo":
-            return new AlbedoTexture(img);
-        case "emissive":
-            return new EmissiveTexture(img);
-        case "roughness":
-            return new RoughnessTexture(img);
-        case "metallic":
-            return new MetallicTexture(img);
-    }
-}
-
-const loadObj = async (model: string): Promise<Prototype> => {
-    console.log('loading ' + model);
-    const objPath = staticPath + 'objects/' + model + '.obj';
-    const prototype = await Prototype.fromObjStatic(objPath, undefined, true);
-    console.log("Loaded prototype", prototype);
-    return prototype;
-}
 
 // Helper function to create a cuboid
 const createCuboid = async (
@@ -54,7 +27,7 @@ const createCuboid = async (
     ymin: number, ymax: number,
     zmin: number, zmax: number
 ): Promise<Instance> => {
-    const cubePrototype = await loadObj('cube');
+    const cubePrototype = await loadObj('cube', true);
     const instance = scene.instance(cubePrototype);
     
     // Calculate dimensions
@@ -83,7 +56,7 @@ const createPlane = async (
     p4: Vector<3>
 ): Promise<Instance> => {
     // Load a plane prototype
-    const planePrototype = await loadObj('plane');
+    const planePrototype = await loadObj('plane', true);
     const instance = scene.instance(planePrototype);
     
     // Calculate center
@@ -221,11 +194,4 @@ const buildScene = async (): Promise<void> => {
 buildScene();
 engine.renderer.render();
 
-// Add FPS counter to top-right corner
-const fpsCounter = document.createElement("div");
-// Append it to body.
-document.body.appendChild(fpsCounter);
-// Update Counter periodically.
-setInterval(() => {
-	fpsCounter.textContent = String(Math.round(engine.renderer.fps)) + "\n" + String(scene.triangleCount);
-}, 1000);
+showFps(engine);
