@@ -4,6 +4,7 @@ import { BVHArrays } from "./bvh.js";
 import { SceneBVH } from "./scene-bvh.js";
 import { BufferManager } from "../buffer/buffer-manager.js";
 import { Instance } from "./instance.js";
+import { InstanceMaterial } from "./material.js";
 import { PointLight } from "./point-light.js";
 import { POW32M1, Vector } from "../lib/math.js";
 import { Prototype, TRIANGLE_SIZE } from "./prototype.js";
@@ -11,6 +12,18 @@ import { EnvironmentMap, EnvironmentMapManager } from "./environment-map.js";
 import { packLightTree } from "./light-tree.js";
 
 const sameNumbers = (a: Array<number>, b: Array<number>): boolean => a.length === b.length && a.every((value, i) => value === b[i]);
+const isLit = ({ x, y, z }: Vector<3>): boolean => x + y + z > 0;
+// The materials' special lobes by the shader constants that compile them in
+const LOBES = {
+    TRANSLUCENT: ({ translucent }: InstanceMaterial) => isLit(translucent),
+    SHEEN: ({ sheen }: InstanceMaterial) => isLit(sheen),
+    VELVET: ({ velvet, sheen }: InstanceMaterial) => velvet && isLit(sheen),
+    ANISOTROPY: ({ anisotropy }: InstanceMaterial) => anisotropy !== 0,
+    COAT: ({ coat }: InstanceMaterial) => coat > 0,
+    DISPERSION: ({ dispersion }: InstanceMaterial) => dispersion > 0,
+    // Transmission at IOR 1, which shadow rays pass straight through
+    STRAIGHT_THROUGH: ({ ior, transmission }: InstanceMaterial) => ior === 1 && transmission > 0
+};
 
 export class Scene {
     // Triangle Offset, Vertex Offset, BVH Offset, Bounding Vertex Offset, Normal Offset, UV Offset, Transform Offset, Material Offset,
@@ -55,46 +68,10 @@ export class Scene {
     private _pointLightCount: number = 0;
     get pointLightCount () { return this._pointLightCount; }
     // Triangle Count
-    // Whether an instance's material is translucent, which the path tracer compiles translucency in for alone
-    get translucent () {
-        for (const instance of this.instances) if (instance._material.translucent.x + instance._material.translucent.y + instance._material.translucent.z > 0) return true;
-        return false;
-    }
-
-    // Whether an instance's material has a sheen, which the path tracer compiles sheen in for alone
-    get sheen () {
-        for (const instance of this.instances) if (instance._material.sheen.x + instance._material.sheen.y + instance._material.sheen.z > 0) return true;
-        return false;
-    }
-
-    // Whether an instance's material has a sheen of velvet, which WebGL2's path tracer compiles velvet in for alone
-    get velvet () {
-        for (const instance of this.instances) if (instance._material.velvet && instance._material.sheen.x + instance._material.sheen.y + instance._material.sheen.z > 0) return true;
-        return false;
-    }
-
-    // Whether an instance's material is anisotropic, which the path tracer compiles anisotropy in for alone
-    get anisotropic () {
-        for (const instance of this.instances) if (instance._material.anisotropy !== 0) return true;
-        return false;
-    }
-
-    // Whether an instance's material has a coat, which the path tracer compiles the coat in for alone
-    get coat () {
-        for (const instance of this.instances) if (instance._material.coat > 0) return true;
-        return false;
-    }
-
-    // Whether an instance's material disperses, which the WebGPU path tracer compiles dispersion in for alone
-    get dispersion () {
-        for (const instance of this.instances) if (instance._material.dispersion > 0) return true;
-        return false;
-    }
-
-    // Whether an instance's material transmits at IOR 1, which shadow rays pass straight through, compiled in for it alone
-    get straightThrough () {
-        for (const instance of this.instances) if (instance._material.ior === 1 && instance._material.transmission > 0) return true;
-        return false;
+    // Whether an instance's material has each of the lobes, which the renderers compile in for such scenes alone
+    lobes (...names: Array<keyof typeof LOBES>): Array<[string, boolean]> {
+        const materials = Array.from(this.instances, ({ _material }) => _material);
+        return names.map((name) => [name, materials.some(LOBES[name])]);
     }
 
     get triangleCount () {

@@ -119,12 +119,8 @@ interface PathTracerGPUBufferManagers {
 interface EngineState {
   temporal: boolean;
   restir: boolean;
-  translucent: boolean;
-  sheen: boolean;
-  anisotropic: boolean;
-  coat: boolean;
-  dispersion: boolean;
-  straightThrough: boolean;
+  // The shader's constants of the scene's special lobes
+  lobes: Record<string, number>;
   sky: boolean;
   environmentMap: EnvironmentMap | undefined;
   renderResolution: number;
@@ -152,7 +148,7 @@ export class PathTracerWGPU extends RendererWGPU {
   // Samples per pixel drawn so far
   private samplesDrawn: number = 0;
   private engineState: EngineState = {
-    temporal: false, restir: false, translucent: false, sheen: false, anisotropic: false, coat: false, dispersion: false, straightThrough: false, sky: true,
+    temporal: false, restir: false, lobes: this.sceneLobes(), sky: true,
     environmentMap: undefined, renderResolution: 0, antialiasing: undefined
   };
 
@@ -413,8 +409,12 @@ export class PathTracerWGPU extends RendererWGPU {
     }
   }
 
+  private sceneLobes(): Record<string, number> {
+    return Object.fromEntries(this.scene.lobes("TRANSLUCENT", "SHEEN", "ANISOTROPY", "COAT", "DISPERSION", "STRAIGHT_THROUGH").map(([name, used]) => [name, Number(used)]));
+  }
+
   private compileCompute(device: GPUDevice, bindGroupLayouts: PathTracerBindGroupLayouts, sky: boolean = this.engineState.sky) {
-    const compute = { entryPoint: "compute", constants: { RESTIR_USED: 0, TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), STRAIGHT_THROUGH: Number(this.engineState.straightThrough), SKY: Number(sky) } };
+    const compute = { entryPoint: "compute", constants: { RESTIR_USED: 0, ...this.engineState.lobes, SKY: Number(sky) } };
     const key = JSON.stringify(compute);
     let compiled = this.compiled.get(key);
     if (compiled?.device !== device) {
@@ -464,12 +464,7 @@ export class PathTracerWGPU extends RendererWGPU {
     // Set engine state to config
     this.engineState.temporal = this.config.temporal;
     this.engineState.restir = this.config.restir;
-    this.engineState.translucent = this.scene.translucent;
-    this.engineState.sheen = this.scene.sheen;
-    this.engineState.anisotropic = this.scene.anisotropic;
-    this.engineState.coat = this.scene.coat;
-    this.engineState.dispersion = this.scene.dispersion;
-    this.engineState.straightThrough = this.scene.straightThrough;
+    this.engineState.lobes = this.sceneLobes();
     // The path tracer with the sky draws every scene first, so an environment loaded later finds it compiled
     this.engineState.sky = true;
     // An environment loaded after the start is uploaded by preparing the engine again
@@ -478,7 +473,7 @@ export class PathTracerWGPU extends RendererWGPU {
 
     const bindGroupLayouts = this.createBindGroupLayouts(device);
     const pipelines = this.createPipelines(device, bindGroupLayouts);
-    this.restir = this.engineState.restir ? new ReSTIR(device, PATHTRACER_COMPUTE_SHADER, [bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout], { TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) }) : undefined;
+    this.restir = this.engineState.restir ? new ReSTIR(device, PATHTRACER_COMPUTE_SHADER, [bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout], this.engineState.lobes) : undefined;
     // Each frame gives the render passes its attachment to write into
     const renderPassDescriptor: GPURenderPassDescriptor = { colorAttachments: [] };
     // Create uniform buffer for shader uniforms, calculate uniform buffer size
@@ -527,7 +522,7 @@ export class PathTracerWGPU extends RendererWGPU {
   ) {
     if (!this.isRunning) return;
     // Check if recompile is required
-    if (this.engineState.temporal !== this.config.temporal || this.engineState.restir !== this.config.restir || this.engineState.renderResolution !== this.config.renderResolution || this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.coat !== this.scene.coat || this.engineState.dispersion !== this.scene.dispersion || this.engineState.straightThrough !== this.scene.straightThrough || this.engineState.environmentMap !== this.scene.environmentMap) {
+    if (this.engineState.temporal !== this.config.temporal || this.engineState.restir !== this.config.restir || this.engineState.renderResolution !== this.config.renderResolution || Object.entries(this.sceneLobes()).some(([name, used]) => this.engineState.lobes[name] !== used) || this.engineState.environmentMap !== this.scene.environmentMap) {
       // Unbind GPUBuffers
       Prototype.triangleManager.releaseGPUBuffer();
       Prototype.BVHManager.releaseGPUBuffer();
