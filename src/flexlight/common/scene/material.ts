@@ -134,6 +134,12 @@ export class InstanceMaterial implements Material {
         this._materialFloatManager.freeArray(this.materialArray);
     }
 
+    // Write values from index on, to the gpu buffer as well if it exists
+    private write(index: number, ...values: Array<number>): void {
+        values.forEach((value, i) => this.materialArray[index + i] = value);
+        this._materialFloatManager.gpuBufferManager?.update(this.materialArray.byteOffset + index * this.materialArray.BYTES_PER_ELEMENT, values.length);
+    }
+
     set color(color: Vector<3>) {
         this.materialArray[0] = color.x;
         this.materialArray[1] = color.y;
@@ -211,11 +217,7 @@ export class InstanceMaterial implements Material {
     }
 
     set specularTint(specularTint: Vector<3>) {
-        this.materialArray[16] = specularTint.x;
-        this.materialArray[17] = specularTint.y;
-        this.materialArray[18] = specularTint.z;
-        // Update gpu buffer if it exists
-        this._materialFloatManager.gpuBufferManager?.update(this.materialArray.byteOffset + 16 * this.materialArray.BYTES_PER_ELEMENT, 3);
+        this.write(16, specularTint.x, specularTint.y, specularTint.z);
     }
 
     get specularTint(): Vector<3> {
@@ -223,9 +225,7 @@ export class InstanceMaterial implements Material {
     }
 
     set specularLevel(specularLevel: number) {
-        this.materialArray[19] = specularLevel;
-        // Update gpu buffer if it exists
-        this._materialFloatManager.gpuBufferManager?.update(this.materialArray.byteOffset + 19 * this.materialArray.BYTES_PER_ELEMENT, 1);
+        this.write(19, specularLevel);
     }
 
     get specularLevel(): number {
@@ -233,11 +233,7 @@ export class InstanceMaterial implements Material {
     }
 
     set translucent(translucent: Vector<3>) {
-        this.materialArray[20] = translucent.x;
-        this.materialArray[21] = translucent.y;
-        this.materialArray[22] = translucent.z;
-        // Update gpu buffer if it exists
-        this._materialFloatManager.gpuBufferManager?.update(this.materialArray.byteOffset + 20 * this.materialArray.BYTES_PER_ELEMENT, 3);
+        this.write(20, translucent.x, translucent.y, translucent.z);
     }
 
     get translucent(): Vector<3> {
@@ -245,11 +241,7 @@ export class InstanceMaterial implements Material {
     }
 
     set sheen(sheen: Vector<3>) {
-        this.materialArray[24] = sheen.x;
-        this.materialArray[25] = sheen.y;
-        this.materialArray[26] = sheen.z;
-        // Update gpu buffer if it exists
-        this._materialFloatManager.gpuBufferManager?.update(this.materialArray.byteOffset + 24 * this.materialArray.BYTES_PER_ELEMENT, 3);
+        this.write(24, sheen.x, sheen.y, sheen.z);
     }
 
     get sheen(): Vector<3> {
@@ -257,9 +249,7 @@ export class InstanceMaterial implements Material {
     }
 
     set sheenRoughness(sheenRoughness: number) {
-        this.materialArray[27] = sheenRoughness;
-        // Update gpu buffer if it exists
-        this._materialFloatManager.gpuBufferManager?.update(this.materialArray.byteOffset + 27 * this.materialArray.BYTES_PER_ELEMENT, 1);
+        this.write(27, sheenRoughness);
     }
 
     get sheenRoughness(): number {
@@ -267,9 +257,7 @@ export class InstanceMaterial implements Material {
     }
 
     set anisotropy(anisotropy: number) {
-        this.materialArray[28] = anisotropy;
-        // Update gpu buffer if it exists
-        this._materialFloatManager.gpuBufferManager?.update(this.materialArray.byteOffset + 28 * this.materialArray.BYTES_PER_ELEMENT, 1);
+        this.write(28, anisotropy);
     }
 
     get anisotropy(): number {
@@ -277,9 +265,7 @@ export class InstanceMaterial implements Material {
     }
 
     set anisotropicRotation(anisotropicRotation: number) {
-        this.materialArray[29] = anisotropicRotation;
-        // Update gpu buffer if it exists
-        this._materialFloatManager.gpuBufferManager?.update(this.materialArray.byteOffset + 29 * this.materialArray.BYTES_PER_ELEMENT, 1);
+        this.write(29, anisotropicRotation);
     }
 
     get anisotropicRotation(): number {
@@ -287,9 +273,7 @@ export class InstanceMaterial implements Material {
     }
 
     set tangentSource(tangentSource: "radial" | "uv") {
-        this.materialArray[32] = Number(tangentSource === "uv");
-        // Update gpu buffer if it exists
-        this._materialFloatManager.gpuBufferManager?.update(this.materialArray.byteOffset + 32 * this.materialArray.BYTES_PER_ELEMENT, 1);
+        this.write(32, Number(tangentSource === "uv"));
     }
 
     get tangentSource(): "radial" | "uv" {
@@ -297,9 +281,7 @@ export class InstanceMaterial implements Material {
     }
 
     set velvet(velvet: boolean) {
-        this.materialArray[35] = Number(velvet);
-        // Update gpu buffer if it exists
-        this._materialFloatManager.gpuBufferManager?.update(this.materialArray.byteOffset + 35 * this.materialArray.BYTES_PER_ELEMENT, 1);
+        this.write(35, Number(velvet));
     }
 
     get velvet(): boolean {
@@ -307,10 +289,7 @@ export class InstanceMaterial implements Material {
     }
 
     set coat(coat: number) {
-        this.materialArray[37] = coat;
-        // Update gpu buffer if it exists
-        this._materialFloatManager.gpuBufferManager?.update(
-            this.materialArray.byteOffset + 37 * this.materialArray.BYTES_PER_ELEMENT, 1);
+        this.write(37, coat);
     }
 
     get coat(): number {
@@ -318,10 +297,7 @@ export class InstanceMaterial implements Material {
     }
 
     set coatRoughness(coatRoughness: number) {
-        this.materialArray[38] = coatRoughness;
-        // Update gpu buffer if it exists
-        this._materialFloatManager.gpuBufferManager?.update(
-            this.materialArray.byteOffset + 38 * this.materialArray.BYTES_PER_ELEMENT, 1);
+        this.write(38, coatRoughness);
     }
 
     get coatRoughness(): number {
@@ -329,10 +305,7 @@ export class InstanceMaterial implements Material {
     }
 
     set coatIor(coatIor: number) {
-        this.materialArray[39] = coatIor;
-        // Update gpu buffer if it exists
-        this._materialFloatManager.gpuBufferManager?.update(
-            this.materialArray.byteOffset + 39 * this.materialArray.BYTES_PER_ELEMENT, 1);
+        this.write(39, coatIor);
     }
 
     get coatIor(): number {
@@ -340,12 +313,7 @@ export class InstanceMaterial implements Material {
     }
 
     set coatTint(coatTint: Vector<3>) {
-        this.materialArray[40] = coatTint.x;
-        this.materialArray[41] = coatTint.y;
-        this.materialArray[42] = coatTint.z;
-        // Update gpu buffer if it exists
-        this._materialFloatManager.gpuBufferManager?.update(
-            this.materialArray.byteOffset + 40 * this.materialArray.BYTES_PER_ELEMENT, 3);
+        this.write(40, coatTint.x, coatTint.y, coatTint.z);
     }
 
     get coatTint(): Vector<3> {
@@ -353,12 +321,7 @@ export class InstanceMaterial implements Material {
     }
 
     set coatNormal(coatNormal: Vector<3>) {
-        this.materialArray[44] = coatNormal.x;
-        this.materialArray[45] = coatNormal.y;
-        this.materialArray[46] = coatNormal.z;
-        // Update gpu buffer if it exists
-        this._materialFloatManager.gpuBufferManager?.update(
-            this.materialArray.byteOffset + 44 * this.materialArray.BYTES_PER_ELEMENT, 3);
+        this.write(44, coatNormal.x, coatNormal.y, coatNormal.z);
     }
 
     get coatNormal(): Vector<3> {
@@ -366,9 +329,7 @@ export class InstanceMaterial implements Material {
     }
 
     set dispersion(dispersion: number) {
-        this.materialArray[36] = dispersion;
-        // Update gpu buffer if it exists
-        this._materialFloatManager.gpuBufferManager?.update(this.materialArray.byteOffset + 36 * this.materialArray.BYTES_PER_ELEMENT, 1);
+        this.write(36, dispersion);
     }
 
     get dispersion(): number {
