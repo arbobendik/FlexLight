@@ -465,7 +465,8 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
     let edge1: vec3<f32> = t[1] - t[0];
     let edge2: vec3<f32> = t[2] - t[0];
 
-    let geometry_n: vec3<f32> = normalize(cross(edge1, edge2));
+    // Outward by the winding, which a transform that mirrors turns round
+    let geometry_n: vec3<f32> = normalize(cross(edge1, edge2)) * select(1.0f, -1.0f, determinant(transform.rotation) < 0.0f);
     // Calculate barycentric coordinates
     let geometry_uvw: vec3<f32> = vec3<f32>(1.0f - hit.uv.x - hit.uv.y, hit.uv.x, hit.uv.y);
     // Interpolate smooth normal

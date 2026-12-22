@@ -515,7 +515,8 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
 
             float min_edge_length = min(length(edge1), min(length(edge2), length(edge3)));
 
-            vec3 geometry_n = normalize(cross(edge1, edge2));
+            // Outward by the winding, which a transform that mirrors turns round
+            vec3 geometry_n = normalize(cross(edge1, edge2)) * (determinant(transform.rotation) < 0.0 ? -1.0 : 1.0);
             vec3 diffs = vec3(
                 distance(offset_ray_target, t[0]),
                 distance(offset_ray_target, t[1]),
