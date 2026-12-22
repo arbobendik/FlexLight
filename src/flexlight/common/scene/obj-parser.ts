@@ -18,9 +18,6 @@ export class ObjParser extends Parser {
         let accumulateNormals: Map<number, [number, number, number]> = new Map();
         let accumulateUvs: Map<number, [number, number]> = new Map();
         // Create Map for vertices, normals and uvs that are used in the current object
-        let oldVertices: Map<number, [number, number, number]> = new Map();
-        let oldNormals: Map<number, [number, number, number]> = new Map();
-        let oldUvs: Map<number, [number, number]> = new Map();
         // track current material
         let curMaterialName: string | undefined = undefined;
         let curObjectName: string | undefined = undefined;
@@ -67,9 +64,6 @@ export class ObjParser extends Parser {
             if (triangleCount > 0) {
                 console.log("Line:", line);
                 // Clear old maps
-                oldVertices.clear();
-                oldNormals.clear();
-                oldUvs.clear();
                 // Copy old maps to reuse them as new maps without new reallocation
                 /*
                 let tempVertices = oldVertices;
@@ -112,12 +106,6 @@ export class ObjParser extends Parser {
             // interpret current line
             switch (words[0]) {          
                 case "o":
-                    if (asSeperateObjects) {
-                        let result = objectReference(i, curObjectName ?? "");
-                        curObjectName = words[1] ?? "";
-                        if (result) yield result;
-                    }
-                    break;
                 case "g":
                     if (asSeperateObjects) {
                         let result = objectReference(i, curObjectName ?? "");
@@ -162,9 +150,9 @@ export class ObjParser extends Parser {
                     let vertices: Array<Vertex> = [];
                     
                     for (let j = 0; j < data.length; j++) {
-                        let posVec: [number, number, number] | undefined = oldVertices.get(data[j]![0]!) ?? accumulateVertices.get(data[j]![0]!);
-                        let normalVec: [number, number, number] | undefined = oldNormals.get(data[j]![2]!) ?? accumulateNormals.get(data[j]![2]!);
-                        let uvVec: [number, number] | undefined = oldUvs.get(data[j]![1]!) ?? accumulateUvs.get(data[j]![1]!);
+                        let posVec: [number, number, number] | undefined = accumulateVertices.get(data[j]![0]!);
+                        let normalVec: [number, number, number] | undefined = accumulateNormals.get(data[j]![2]!);
+                        let uvVec: [number, number] | undefined = accumulateUvs.get(data[j]![1]!);
                         
                         if (!posVec) {
                             console.warn('Invalid vertex data:', data[j]);
