@@ -1,6 +1,5 @@
 "use strict";
 
-import { Triangle } from "./triangle-bvh";
 import { IndexedInstance, IndexedPointLight } from "./scene-bvh";
 import { Vector, vector_difference } from "../lib/math";
 
@@ -15,7 +14,7 @@ export interface Bounding {
     max: Vector<3>;
 }
 
-export class BVHLeaf<T extends Triangle | IndexedInstance | IndexedPointLight> {
+export class BVHLeaf<T extends number | IndexedInstance | IndexedPointLight> {
     children: Array<T>;
     bounding: Bounding;
     id: number;
@@ -48,7 +47,7 @@ export class BVHLeaf<T extends Triangle | IndexedInstance | IndexedPointLight> {
     }
 }
 
-export class BVHNode<T extends Triangle | IndexedInstance | IndexedPointLight> {
+export class BVHNode<T extends number | IndexedInstance | IndexedPointLight> {
     children: Array<BVHNode<T> | BVHLeaf<T>>;
     bounding: Bounding;
     id: number;
@@ -88,7 +87,7 @@ export interface BVHArrays {
 }
 
 
-export abstract class BVH<T extends Triangle | IndexedInstance | IndexedPointLight> {
+export abstract class BVH<T extends number | IndexedInstance | IndexedPointLight> {
     root: BVHNode<T> | BVHLeaf<T>;
     private objects: Array<T>;
     // The objects' boxes as low and negated high, a union the least of each
