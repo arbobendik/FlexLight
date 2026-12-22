@@ -72,6 +72,7 @@ interface EngineState {
 }
 
 const INSTANCE_UINT_SIZE: number = 9;
+const LOST_MESSAGE: string = "The graphics device was lost, the picture comes back once the browser gives it back, else reload the page";
 // Frames the average before a change of the scene counts as
 const CHANGED_SCENE_FRAMES: number = 3;
 
@@ -97,7 +98,7 @@ export abstract class RendererWGL2 extends Renderer {
   // Ask the browser to give the lost context back, FlexLight then draws on by a new renderer
   private lostHook = (event: Event): void => {
     event.preventDefault();
-    console.error("The graphics device was lost, the picture comes back once the browser gives it back, else reload the page");
+    console.error(LOST_MESSAGE);
   }
 
   halt = (): boolean => {
@@ -129,6 +130,13 @@ export abstract class RendererWGL2 extends Renderer {
     // Opaque canvas like the WebGPU implementation, depth is handled by the geometry buffer
     const gl = this.canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false });
     if (!gl) throw new Error("Failed to get webgl2 context");
+    // Started while the context is lost, it only waits for the one FlexLight starts in its place once it's given back
+    if (gl.isContextLost()) {
+      this.isRunning = true;
+      this.canvas.addEventListener("webglcontextlost", this.lostHook);
+      console.error(LOST_MESSAGE);
+      return;
+    }
     // Float render targets are required for the geometry buffer and accumulation
     if (!gl.getExtension("EXT_color_buffer_float")) throw new Error("EXT_color_buffer_float not supported");
     // Prepare engine
