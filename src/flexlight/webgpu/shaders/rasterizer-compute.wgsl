@@ -287,7 +287,8 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, clip_space: v
     let edge1: vec3<f32> = t[1] - t[0];
     let edge2: vec3<f32> = t[2] - t[0];
 
-    let geometry_n: vec3<f32> = normalize(cross(t[2] - t[0], t[1] - t[0]));
+    // Inward by the winding, which a transform that mirrors turns round
+    let geometry_n: vec3<f32> = normalize(cross(t[2] - t[0], t[1] - t[0])) * select(1.0f, -1.0f, determinant(transform.rotation) < 0.0f);
     let diffs: vec3<f32> = vec3<f32>(
         distance(offset_ray_target, t[0]),
         distance(offset_ray_target, t[1]),

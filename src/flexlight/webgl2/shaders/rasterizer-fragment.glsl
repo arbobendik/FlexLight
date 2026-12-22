@@ -182,7 +182,8 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
     mat3 normals = transpose(access_instance_transform(hit.instance_index * 2u + 1u).rotation) * mat3(t2.yzw, t3.xyz, vec3(t3.w, t4.xy));
     vec3 offset_ray_target = ray.origin - transform.shift;
 
-    vec3 geometry_n = normalize(cross(t[2] - t[0], t[1] - t[0]));
+    // Inward by the winding, which a transform that mirrors turns round
+    vec3 geometry_n = normalize(cross(t[2] - t[0], t[1] - t[0])) * (determinant(transform.rotation) < 0.0 ? -1.0 : 1.0);
     vec3 diffs = vec3(
         distance(offset_ray_target, t[0]),
         distance(offset_ray_target, t[1]),
