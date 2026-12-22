@@ -151,9 +151,28 @@ export class PathTracerWGPU extends RendererWGPU {
     environmentMap: undefined, renderResolution: 0, antialiasing: undefined
   };
 
+  // Requested at once for the first start, released as the renderer halts
+  private references: Promise<WebGPUReferences | undefined> | undefined;
+  // The compute pipeline last compiled, the device it is of and its entry point and constants
+  private compiled: { device: GPUDevice, key: string, pipeline: Promise<GPUComputePipeline> } | undefined;
+
   // Create new PathTracer from canvas and setup movement
   constructor (canvas: HTMLCanvasElement, scene: Scene, camera: Camera, config: Config) {
     super(scene, canvas, camera, config);
+    this.references = this.compileEarly();
+  }
+
+  // Compile for a scene of no special lobes while the scene still loads, by the settings of the turn that made this renderer,
+  // unless that turn replaced it, as a page set to another backend does
+  private async compileEarly(): Promise<WebGPUReferences | undefined> {
+    await undefined;
+    if (!this.references) return;
+    const references = await this.requestWebGPUReferences();
+    if (this.references !== undefined && !this.config.restir) {
+      this.engineState.regenerates = this.config.samplesPerPixel === 1;
+      this.compileCompute(references.device, this.createBindGroupLayouts(references.device));
+    }
+    return references;
   }
 
   halt = (): boolean => {
@@ -175,6 +194,7 @@ export class PathTracerWGPU extends RendererWGPU {
 
     let wasRunning = this.isRunning;
     this.isRunning = false;
+    this.references = undefined;
     if (this.resizeHook) window.removeEventListener("resize", this.resizeHook);
     return wasRunning;
   }
@@ -236,7 +256,7 @@ export class PathTracerWGPU extends RendererWGPU {
     if (this.isRunning) throw new Error("Renderer already up and running!");
 
     // Request webgpu references
-    const { device, context }: WebGPUReferences = await this.requestWebGPUReferences();
+    const { device, context }: WebGPUReferences = await this.references ?? await this.requestWebGPUReferences();
     // Get prefered canvas format
     const preferedCanvasFormat = "rgba8unorm"; // await navigator.gpu.getPreferredCanvasFormat();
     
@@ -388,13 +408,20 @@ export class PathTracerWGPU extends RendererWGPU {
     }
   }
 
-  private createPipelines(device: GPUDevice, bindGroupLayouts: PathTracerBindGroupLayouts): PathTracerPipelines {
+  private compileCompute(device: GPUDevice, bindGroupLayouts: PathTracerBindGroupLayouts): Promise<GPUComputePipeline> {
+    const compute = { entryPoint: this.engineState.regenerates ? "compute_tiles" : "compute", constants: { TILE, RESTIR_USED: 0, TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) } };
+    const key = JSON.stringify(compute);
+    if (this.compiled?.device !== device || this.compiled.key !== key) this.compiled = { device, key, pipeline: device.createComputePipelineAsync({ label: "compute pipeline",
+      layout: device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayouts.computeRenderGroupLayout, bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout] }),
+      compute: { module: device.createShaderModule({ code: PATHTRACER_COMPUTE_SHADER }), ...compute } }) };
+    return this.compiled.pipeline;
+  }
+
+  private async createPipelines(device: GPUDevice, bindGroupLayouts: PathTracerBindGroupLayouts): Promise<PathTracerPipelines> {
     // Init pipelines
     const depthPipeline = this.createRenderPipeline(device, UniformsSource + PathtracerDepthShader, "depth pipeline", bindGroupLayouts.depthGroupLayout, bindGroupLayouts.rasterGeometryGroupLayout, bindGroupLayouts.rasterDynamicGroupLayout);
     const rasterPipeline = this.createRenderPipeline(device, UniformsSource + PathtracerRasterShader, "raster pipeline", bindGroupLayouts.rasterRenderGroupLayout, bindGroupLayouts.rasterGeometryGroupLayout, bindGroupLayouts.rasterDynamicGroupLayout);
-    const computePipeline = this.engineState.restir ? undefined : device.createComputePipeline({ label: "compute pipeline",
-      layout: device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayouts.computeRenderGroupLayout, bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout] }),
-      compute: { module: device.createShaderModule({ code: PATHTRACER_COMPUTE_SHADER }), entryPoint: this.engineState.regenerates ? "compute_tiles" : "compute", constants: { TILE, RESTIR_USED: 0, TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) } } });
+    const computePipeline = this.engineState.restir ? undefined : this.compileCompute(device, bindGroupLayouts);
 
     let shiftPipeline: GPUComputePipeline | undefined = undefined;
     let selectiveAveragePipeline: GPUComputePipeline | undefined = undefined;
@@ -413,10 +440,10 @@ export class PathTracerWGPU extends RendererWGPU {
     const canvasPipeline = this.createComputePipeline(device, PathtracerCanvasShader, "canvas pipeline", bindGroupLayouts.canvasGroupLayout, bindGroupLayouts.postDynamicGroupLayout);
     
     const triangleEmission = new TriangleEmission(device, PATHTRACER_COMPUTE_SHADER);
-    return { depthPipeline, rasterPipeline, computePipeline, shiftPipeline, selectiveAveragePipeline, /*reprojectPipeline,*/ canvasPipeline, triangleEmission };
+    return { depthPipeline, rasterPipeline, computePipeline: await computePipeline, shiftPipeline, selectiveAveragePipeline, /*reprojectPipeline,*/ canvasPipeline, triangleEmission };
   }
   
-  private prepareEngine(device: GPUDevice, context: GPUCanvasContext) {
+  private async prepareEngine(device: GPUDevice, context: GPUCanvasContext) {
     // Halt renderer if still running
     this.halt();
     // Allow frame rendering
@@ -469,10 +496,13 @@ export class PathTracerWGPU extends RendererWGPU {
     // Init canvas parameters and textures with resize
     this.resize(device);
     // this.#renderFrame();
-    this.resizeHook = () => this.resize(device);
+    const resizeHook = this.resizeHook = () => this.resize(device);
     window.addEventListener("resize", this.resizeHook);
+    const compiledPipelines = await pipelines;
+    // Halted or prepared anew while the pipelines compiled
+    if (!this.isRunning || this.resizeHook !== resizeHook) return;
     // Begin frame cycle
-    requestAnimationFrame(() => this.frameCycle(device, context, bindGroupLayouts, pipelines, renderPassDescriptor, uniformFloatBuffer, uniformUintBuffer, gpuManagers));
+    requestAnimationFrame(() => this.frameCycle(device, context, bindGroupLayouts, compiledPipelines, renderPassDescriptor, uniformFloatBuffer, uniformUintBuffer, gpuManagers));
   }
 
   // Internal render engine Functions
