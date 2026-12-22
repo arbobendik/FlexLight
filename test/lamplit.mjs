@@ -6,19 +6,33 @@
 // I * cos / (PI * d^2) = 0.5. In the floor's place a small white leaf, half diffuse and half Translucent BSDF, whose plane
 // cuts a lamp of radius 0.5 beside it, 0.1 below its centre (argument cut): both sides take the light each gets of the
 // lamp's cone, 0.5 / PI * I / (PI 0.5^2) * integral |n . l| dl = 0.4758 by quadrature, 29 % of it from the part beyond.
-export const LAMPLIT = { edge: 0.1956, near: 0.5, cut: 0.4758 };
+// Turned by 37 degrees about y and moved by 300 along x (arguments nearfar and cutfar), where floats lie 3e-5 apart, floor
+// and leaf return the same, as no light changes with a scene's place.
+// A lamp 1000 away and only 2 degrees above the floor, whose light meets again at once whatever part of the floor its rays start
+// below, lights it by 0.5 near the origin (argument low), seen from 30 above (argument lowaway) and turned and moved by 30
+// (argument lowmid), and the leaf there by half of that (argument lowleafmid).
+export const LAMPLIT = { edge: 0.1956, near: 0.5, cut: 0.4758, nearfar: 0.5, cutfar: 0.4758, low: 0.5, lowaway: 0.5, lowmid: 0.5, lowleafmid: 0.25 };
+export const placed = (name) => name.endsWith("far") ? 300 : name.endsWith("mid") ? 30 : 0, away = (name) => name === "lowaway" ? 30 : 3;
 const square = ([x, y], [u, v], z, up) => [[[x, y, z], [u, y, z], [u, v, z]], [[x, y, z], [u, v, z], [x, v, z]]].flatMap(([a, b, c]) =>
   [...a, ...(up > 0 ? b : c), ...(up > 0 ? c : b), 0, 0, up, 0, 0, up, 0, 0, up, 0, 0, 0, 0, 0, 0]);
+const [COS, SIN] = [Math.cos(37 * Math.PI / 180), Math.sin(37 * Math.PI / 180)], turned = ([x, y, z]) => [COS * x + SIN * z, y, COS * z - SIN * x];
 
 export const instanceLamplit = async (F, scene, name) => {
-  const near = name === "near", white = new F.Vector(1, 1, 1), black = new F.Vector(0, 0, 0);
-  if (name === "cut") {
+  const far = placed(name), near = name.startsWith("near"), place = far ? turned : (p) => p, white = new F.Vector(1, 1, 1), black = new F.Vector(0, 0, 0);
+  const instance = async (triangles, material, label) => scene.instance(await F.Prototype.fromTriangleArray({ material, label,
+    triangles: triangles.flatMap((_, i) => i % 24 < 18 && i % 3 === 0 ? place(triangles.slice(i, i + 3)) : i % 24 < 18 ? [] : [0]) })).transform.move(far, 0, 0);
+  const lamp = (p, intensity, radius) => { const [x, y, z] = place(p); scene.addPointLight(new F.PointLight(new F.Vector(x + far, y, z), white, intensity, radius)); };
+  if (name.startsWith("cut")) {
     const half = new F.Vector(0.5, 0.5, 0.5);
-    scene.instance(await F.Prototype.fromTriangleArray({ triangles: square([-0.3, -0.3], [0.3, 0.3], 0, 1), label: "leaf",
-      material: new F.Material(half, black, 1, 0, 0, 1, undefined, undefined, undefined, half) }));
-    return scene.addPointLight(new F.PointLight(new F.Vector(1, 0, 0.1), white, 4 * Math.PI, 0.5));
+    await instance(square([-0.3, -0.3], [0.3, 0.3], 0, 1), new F.Material(half, black, 1, 0, 0, 1, undefined, undefined, undefined, half), "leaf");
+    return lamp([1, 0, 0.1], 4 * Math.PI, 0.5);
+  }
+  if (name.startsWith("low")) {
+    const angle = 2 * Math.PI / 180, leaf = name.startsWith("lowleaf"), albedo = leaf ? new F.Vector(0.5, 0.5, 0.5) : white;
+    await instance(square([-1, -1], [1, 1], 0, 1), new F.Material(albedo, black, 1, 0, 0, 1, undefined, undefined, undefined, leaf ? albedo : undefined), "floor");
+    return lamp([1000 * Math.cos(angle), 0, 1000 * Math.sin(angle)], 5e5 * Math.PI / Math.sin(angle), 1);
   }
   for (const [label, triangles, albedo] of [["plate", square([-3, -3], [0.2, 3], 4, -1), black], ["floor", square([-1, -1], [1, 1], 0, 1), white]].slice(Number(near)))
-    scene.instance(await F.Prototype.fromTriangleArray({ triangles, material: new F.Material(albedo, black, 1, 0, 0, 1), label }));
-  scene.addPointLight(near ? new F.PointLight(new F.Vector(0.6, 0, 0.8), white, 0.625 * Math.PI, 0.5) : new F.PointLight(new F.Vector(0.2, 0, 8), white, 64 * Math.PI, 0.4));
+    await instance(triangles, new F.Material(albedo, black, 1, 0, 0, 1), label);
+  if (near) lamp([0.6, 0, 0.8], 0.625 * Math.PI, 0.5); else lamp([0.2, 0, 8], 64 * Math.PI, 0.4);
 };
