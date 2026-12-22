@@ -218,8 +218,9 @@ fn compute(
         coarse_color_low = mix(coarse_color_low_acc, croped_cur_color, 1.0f / coarse_count);
 
 
-        // If two neighbours are not stable enough, use the coarse color, the low one kept for its neighbours to see the change too
-        if (unstable >= 2u) {
+        // If two neighbours are not stable enough, use the coarse color, the low one kept for its neighbours to see the change too.
+        // At rest no light changes, their difference is noise and choosing by it would keep more noise and shift the light
+        if (unstable >= 2u && uniforms_uint.unrest == 1u) {
             fine_color = coarse_color;
             fine_count = coarse_count;
         }

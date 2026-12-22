@@ -25,7 +25,7 @@ const start = async (prepare = () => {}, loaded = () => {}) => {
     createComputePipelineAsync: ({ compute }) => new Promise((resolve) => compiles.push({ sky: compute.constants.SKY, finish: () => resolve({ sky: compute.constants.SKY }) })),
     createBindGroup({ label, entries }) { if (label === "bind group for compute texture pass") bound = entries[2].resource.size; },
     createCommandEncoder: () => ({ clearBuffer() {}, beginRenderPass: () => pass, beginComputePass: () => pass, finish() {} }),
-    queue: { writeTexture() {}, writeBuffer(_, __, data) { if (data instanceof Uint32Array && data.length === 14) shown = [data[8], data[9]]; },
+    queue: { writeTexture() {}, writeBuffer(_, __, data) { if (data instanceof Uint32Array && data.length >= 14) shown = [data[8], data[9]]; },
       submit() { frames.push({ sky: drawing, shown, bound }); } } }), { get: (target, key) => {
     const value = target[key] ?? (key === "then" ? undefined : any()); return typeof value === "function" && key in EventTarget.prototype ? value.bind(target) : value; } });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { gpu: { requestAdapter: async () => ({ requestDevice: async () => device }) } } });
