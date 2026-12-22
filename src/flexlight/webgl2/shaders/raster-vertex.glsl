@@ -64,10 +64,12 @@ uint binary_search_instance(uint triangle_number) {
 }
 
 void main() {
-    uint vertex_num = uint(gl_VertexID) % 3u;
     uint triangle_number = uint(gl_InstanceID);
 
     instance_index = binary_search_instance(triangle_number);
+    Transform transform = access_instance_transform(instance_index * 2u);
+    // A transform that mirrors turns the winding round, so the corners come in the opposite order
+    uint vertex_num = determinant(transform.rotation) < 0.0 ? 2u - uint(gl_VertexID) % 3u : uint(gl_VertexID) % 3u;
     uint instance_uint_offset = instance_index * INSTANCE_UINT_SIZE;
 
     uint triangle_instance_offset = access_instance_uint(instance_uint_offset);
@@ -88,7 +90,6 @@ void main() {
         uv = vec2(0.0, 0.0);
     }
     // Transform position
-    Transform transform = access_instance_transform(instance_index * 2u);
     absolute_position = transform.rotation * relative_position + transform.shift;
 
     vec3 clip_space = view_matrix * (absolute_position - camera_position);

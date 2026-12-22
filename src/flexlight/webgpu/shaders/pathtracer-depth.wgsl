@@ -56,9 +56,10 @@ fn vertex(
     @builtin(instance_index) triangle_index: u32
 ) -> VertexOut {
     var out: VertexOut;
-    let vertex_num: u32 = global_vertex_index % 3u;
-
     let instance_index: u32 = binary_search_instance(triangle_index);
+    // A transform that mirrors turns the winding round, so the corners come in the opposite order
+    let mirrored: bool = determinant(instance_transform[instance_index * 2u].rotation) < 0.0f;
+    let vertex_num: u32 = select(global_vertex_index % 3u, 2u - global_vertex_index % 3u, mirrored);
     let instance_uint_offset: u32 = instance_index * INSTANCE_UINT_SIZE;
 
     let triangle_instance_offset: u32 = instance_uint[instance_uint_offset];
