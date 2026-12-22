@@ -122,27 +122,21 @@ fn rayBoundingVolume(min_corner: vec3<f32>, max_corner: vec3<f32>, ray: Ray, max
     }
 }
 
-// Simplified Moeller-Trumbore algorithm for detecting only forward facing triangles, or both sides if two_sided
-fn moellerTrumboreCull(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, l: f32, two_sided: bool) -> bool {
-    let edge1: vec3<f32> = b - a;
-    let edge2: vec3<f32> = c - a;
-    let pvec: vec3<f32> = cross(ray.unit_direction, edge2);
-    let det: f32 = dot(edge1, pvec);
-    let inv_det: f32 = 1.0f / det;
-    if(select(det, abs(det), two_sided) < BIAS) {
+// Whether a ray meets a triangle from its front, or from either side if two_sided
+fn rayTriangleCull(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, l: f32, two_sided: bool) -> bool {
+    // Each edge's volume with the ray, of its corners' sum and difference: the triangle beyond the edge finds the same but
+    // for the sign, so that a ray along it meets one of both. No volume at all: no triangle, or one the ray only grazes
+    let v0: vec3<f32> = a - ray.origin;
+    let v1: vec3<f32> = b - ray.origin;
+    let v2: vec3<f32> = c - ray.origin;
+    let u: f32 = dot(cross(v2 + v0, v2 - v0), ray.unit_direction);
+    let v: f32 = dot(cross(v0 + v1, v0 - v1), ray.unit_direction);
+    let w: f32 = dot(cross(v1 + v2, v1 - v2), ray.unit_direction);
+    if(u + v + w == 0.0f || (min(min(u, v), w) < 0.0f && (!two_sided || max(max(u, v), w) > 0.0f))) {
         return false;
     }
-    let tvec: vec3<f32> = ray.origin - a;
-    let u: f32 = dot(tvec, pvec) * inv_det;
-    if(u < BIAS || u > 1.0f) {
-        return false;
-    }
-    let qvec: vec3<f32> = cross(tvec, edge1);
-    let v: f32 = dot(ray.unit_direction, qvec) * inv_det;
-    if(v < BIAS || u + v > 1.0f) {
-        return false;
-    }
-    let s: f32 = dot(edge2, qvec) * inv_det;
+    let n: vec3<f32> = cross(v2 - v0, v0 - v1);
+    let s: f32 = dot(v0, n) / dot(ray.unit_direction, n);
     return (s <= l && s > BIAS);
 }
 
@@ -180,14 +174,14 @@ fn shadowTraverseTriangleBVH(instance_index: u32, ray: Ray, l: f32, two_sided: b
         let bv2 = access_triangle_bounding_vertices(vertex_offset + 2u);
 
         if (indicator_and_children.x == 0u) {
-            if (moellerTrumboreCull(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, max_len, two_sided)) {
+            if (rayTriangleCull(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, max_len, two_sided)) {
                 return true;
             }
 
             if (indicator_and_children.z != UINT_MAX) {
                 let bv3 = access_triangle_bounding_vertices(vertex_offset + 3u);
                 let bv4 = access_triangle_bounding_vertices(vertex_offset + 4u);
-                if (moellerTrumboreCull(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, max_len, two_sided)) {
+                if (rayTriangleCull(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, max_len, two_sided)) {
                     return true;
                 }
             }
