@@ -24,7 +24,8 @@
 // entering no medium, and within 2% through ReSTIR, which reconnects through it. Lit only from behind by a black square
 // of side 4 emitting white a quarter below it (argument backlit), its untilted left half carries the square's view of its
 // center, 4 / PI * s * atan(s) for s = 2 / hypot(2, 0.25), and its right half half of it, within 2%, of direct light
-// alone (mode direct), path traced or through ReSTIR; as well behind a clear sheet of IOR 1 between (argument veiled),
+// alone (mode direct, 1024 frames, their standard error 0.4%, that of 64 frames 1.5%), path traced or
+// through ReSTIR; as well behind a clear sheet of IOR 1 between (argument veiled),
 // which shadow rays pass straight through. Under a white sheen of roughness 0.5 over black (argument sheen), the
 // metal's square holds the sheen's directional albedo at that cosine, 0.2671 by midpoint quadrature, which the
 // mean meets within four standard errors; over white diffuse (argument sheenwhite), no more light than it receives, within
@@ -78,7 +79,7 @@ import { deviation, instanceCylinders } from "./cylinder.mjs";
 // The slab's and the pane's means, against half their light, hold at 16 x 16 pixels after 16 frames, far above their
 // noise; glass keeps 64 x 64, its few black pixels the loss it guards against
 const LOW = process.argv[2] === "slab" || process.argv[2] === "glasspane";
-const SIZE = LOW ? 16 : 64, FRAMES = process.argv[2] === "cylinder" ? 4096 : LOW ? 16 : 64, SIDES = 6, METAL = 0.9722, DIELECTRIC = 1, [MATERIAL, MODE] = process.argv.slice(2);
+const SIZE = LOW ? 16 : 64, FRAMES = process.argv[2] === "cylinder" ? 4096 : process.argv[3] === "direct" ? 1024 : LOW ? 16 : 64, SIDES = 6, METAL = 0.9722, DIELECTRIC = 1, [MATERIAL, MODE] = process.argv.slice(2);
 const S = 2 / Math.hypot(2, 0.25), BACKLIT = 4 / Math.PI * S * Math.atan(S), PANE = 5 * Math.SQRT1_2 / (Math.PI * 4.5), SHEEN = 0.2671, VELVET = 0.2800, GLOSSY = 0.9986, ANISO = [0.7077, 0.6464];
 const TINT = [0.0593, 0.0498, 0.0450];
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712] };
