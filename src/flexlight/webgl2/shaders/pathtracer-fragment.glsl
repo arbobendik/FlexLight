@@ -292,7 +292,13 @@ vec3 liftedStart(vec3 origin, vec3 smooth_n, vec3 geometry_n, float geometry_off
     return origin + geometry_offset * side * smooth_n;
 }
 
-SampledColor reservoirSample(Material material, float eta_i, float eta_o, Ray camera_ray, uint init_random_state, Facets facets, vec3 smooth_n, vec3 geometry_n, float geometry_offset, vec3 light_offset_dir) {
+// sigma_a = -ln(absorption) of a glass, by Beer's law e^(-sigma_a * d) through d of it
+vec3 glassExtinction(Material material) {
+    return - log(max(material.absorption, vec3(BIAS)));
+}
+
+// front and behind: the extinction on each side of the face
+SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float eta_i, float eta_o, Ray camera_ray, uint init_random_state, Facets facets, vec3 smooth_n, vec3 geometry_n, float geometry_offset, vec3 light_offset_dir) {
     uint m = light_count + 1u;
     // If no lights, return emissive color
     if (m <= 1u) {
@@ -439,6 +445,8 @@ SampledColor reservoirSample(Material material, float eta_i, float eta_o, Ray ca
     if (shadowTraverseInstanceBVH(light_ray, length(shadow), true, reservoir_target)) {
         return SampledColor(vec3(0.0), random_state);
     } else {
+        vec3 extinction = dot(geometry_n, shadow) < 0.0 ? behind : front;
+        if (extinction != vec3(0.0)) reservoir_color *= exp(- extinction * length(shadow));
         return SampledColor(reservoir_color * w_sum, random_state);
     }
 }
@@ -470,6 +478,8 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
     uint random_state = init_random_state;
     bool add_ambient = false;
     bool is_inside = false;
+    // The extinction of the closed glass the path is in
+    vec3 medium = vec3(0.0);
     uint i = 0u;
     // Precalculate random sphere
     RandomSphere light_offset_sphere = random_sphere(random_state);
@@ -490,6 +500,8 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
         bool skip_hit = false;
         bool point_light_lighting = hit.is_point_light == 1u && direct_light_emission;
         bool current_direct_light_emission = direct_light_emission;
+        // Absorbed on its whole way by the closed glass the ray went through, whatever it met
+        if (medium != vec3(0.0)) importancy_factor *= exp(- medium * hit.dist);
 
         if (!point_light_lighting) {
             uint triangle_offset = hit.triangle_index * TRIANGLE_SIZE;
@@ -540,6 +552,8 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
             vec2 barycentric = fract(mat3x2(t4.zw, t5.xy, t5.zw) * geometry_uvw);
             // Sample material
             Material material = access_instance_material(hit.instance_index);
+            // Told in the tangent, which is written below
+            bool closed = material.tangent.y > 0.0;
             // Anisotropic materials' tangent, Blender's default in its object, transformed into the world as a normal, or
             // the UV map's, the triangle's made normal to the smooth normal
             if (material.anisotropy != 0.0 && material.tangent.x != 0.0) {
@@ -548,8 +562,8 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 material.tangent = transpose(access_instance_transform(hit.instance_index * 2u + 1u).rotation)
                     * radialTangent(hit.instance_index, mat3(t0.xyz, vec3(t0.w, t1.xy), vec3(t1.zw, t2.x)) * geometry_uvw);
             }
-            // If the ray is inside a medium, apply Beer's law for absorption.
-            if (is_inside) {
+            // If the ray is behind a pane built as one plane, apply Beer's law for absorption to its other side.
+            if (is_inside && medium == vec3(0.0)) {
                 // The amount of light transmitted is T = exp(-sigma_a * d).
                 vec3 absorption = material.absorption;
                 if (wavelength > 0.0) absorption = vec3(upsample(absorption, wavelength));
@@ -633,6 +647,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                     // Spectral from here: the colour weight aside, the RGB throughput so far a reflectance at λ
                     spectral_weight = wavelengthWeights(drawn.x) / drawn.y;
                     importancy_factor = vec3(upsample(importancy_factor, wavelength));
+                    medium = vec3(upsample(medium, wavelength));
                 }
                 // The material's colours at the path's wavelength past its first dispersive hit
                 if (wavelength > 0.0) material = atWavelength(material, wavelength);
@@ -648,10 +663,14 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
 
                 // The vertex's facets, drawn once for its lights and its bounce
                 Facets facets = drawFacets(ray.unit_direction, smooth_n, material, random_state);
+                // Behind closed glass's face its own medium; before it the one the ray came through, none where it came from behind
+                bool encloses = closed && material.transmission > 0.0;
+                vec3 behind = encloses ? glassExtinction(material) : medium;
+                vec3 front = encloses && dot(ray.unit_direction, geometry_n) > 0.0 ? vec3(0.0) : medium;
                 bool nee = neeDecision(material, n_dot_v, eta_i, eta_o);
                 if (nee) {
                     // Do NEE
-                    SampledColor local_sampled = reservoirSample(material, eta_i, eta_o, ray, random_state, facets, smooth_n, geometry_n, geometry_offset, light_offset_dir);
+                    SampledColor local_sampled = reservoirSample(material, front, behind, eta_i, eta_o, ray, random_state, facets, smooth_n, geometry_n, geometry_offset, light_offset_dir);
                     random_state = local_sampled.random_state;
                     final_color += pathColor(local_sampled.color * importancy_factor, spectral_weight, wavelength);
                 } else {
@@ -692,6 +711,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                     is_inside = !is_inside;
                 }
 
+                medium = dot(bsdf_sampled.unit_direction, geometry_n) < 0.0 ? behind : front;
                 ray.unit_direction = bsdf_sampled.unit_direction;
                 importancy_factor *= max(bsdf_sampled.throughput, vec3(0.0));
 
