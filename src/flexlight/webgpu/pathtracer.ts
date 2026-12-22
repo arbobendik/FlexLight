@@ -8,7 +8,6 @@ import { EnvironmentMap } from "../common/scene/environment-map.js";
 // import { Float16Array } from "../common/buffer/float-16-array.js";
 import { BufferToGPUBuffer } from "./buffer-to-gpu/buffer-to-gpubuffer.js";
 import { BufferToRGBA } from "./buffer-to-gpu/buffer-to-rgba.js";
-import { BufferToRGBA8 } from "./buffer-to-gpu/buffer-to-rgba8.js";
 import { EnvironmentMapWebGPU } from "./environment-map-webgpu.js";
 import { Texture } from "../common/scene/texture.js";
 // import { AlbedoTexture, EmissiveTexture, MetallicTexture, NormalTexture, RoughnessTexture, Texture } from "../common/scene/texture.js";
@@ -105,7 +104,7 @@ interface PathTracerGPUBufferManagers {
   lightTreeGPUManager: BufferToRGBA<Uint32Array<ArrayBuffer>>;
   // Texture GPU Managers
   textureInstanceGPUManager: BufferToGPUBuffer<Uint32Array<ArrayBuffer>>;
-  textureDataGPUManager: BufferToRGBA8<Uint8Array<ArrayBuffer>>;
+  textureDataGPUManager: BufferToRGBA<Uint8Array<ArrayBuffer>>;
   environmentMapGPUManager: EnvironmentMapWebGPU;
   // Scene GPU Managers
   instanceUintGPUManager: BufferToGPUBuffer<Uint32Array<ArrayBuffer>>;
@@ -496,7 +495,7 @@ export class PathTracerWGPU extends RendererWGPU {
       boundingVertexGPUManager: new BufferToRGBA<Float16Array>(Prototype.boundingVertexManager, device, "float", "bounding vertex buffer"),
       // Texture GPU Managers
       textureInstanceGPUManager: new BufferToGPUBuffer<Uint32Array<ArrayBuffer>>(Texture.textureInstanceBufferManager, device, "texture instance buffer"),
-      textureDataGPUManager: new BufferToRGBA8<Uint8Array<ArrayBuffer>>(Texture.textureDataBufferManager, device, "uint", "texture data buffer"),
+      textureDataGPUManager: new BufferToRGBA<Uint8Array<ArrayBuffer>>(Texture.textureDataBufferManager, device, "uint", "texture data buffer"),
       // Environment Map GPU Manager
       environmentMapGPUManager: new EnvironmentMapWebGPU(device, this.scene, "environment map", false),
       // Scene GPU Managers
