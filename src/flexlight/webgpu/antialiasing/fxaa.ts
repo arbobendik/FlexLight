@@ -9,17 +9,12 @@ import FXAAShader from '../shaders/fxaa.wgsl';
 export class FXAA extends AntialiasingModule {
     readonly type: WebGPUAntialiasingType = "fxaa";
     private pipeline: GPUComputePipeline;
-    private texture: GPUTexture | undefined;
-    private device: GPUDevice;
-    private canvas: HTMLCanvasElement;
     private bindGroupLayout: GPUBindGroupLayout;
     private bindGroup: GPUBindGroup | undefined;
-    private uniformBuffer: GPUBuffer;
 
     constructor(device: GPUDevice, canvas: HTMLCanvasElement) {
-        super();
-        this.device = device;
-        this.canvas = canvas;
+        // Create texture for FXAA input
+        super(device, canvas, 1);
         
         this.bindGroupLayout = device.createBindGroupLayout({
             entries: [
@@ -39,13 +34,6 @@ export class FXAA extends AntialiasingModule {
             }
         });
 
-        this.uniformBuffer = device.createBuffer({
-            size: 16,
-            usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
-        });
-
-        // Create initial texture
-        this.createTexture();
 
         const fxaaParams = new Float32Array([
             1.0 / 16.0,
@@ -56,29 +44,7 @@ export class FXAA extends AntialiasingModule {
         device.queue.writeBuffer(this.uniformBuffer, 0, fxaaParams);
     }
 
-    get textureInView(): GPUTextureView | undefined {
-        return this.texture?.createView({ dimension: "2d" });
-    }
-
-    get textureInView2dArray(): GPUTextureView | undefined {
-        return this.texture?.createView({ dimension: "2d-array", arrayLayerCount: 1 });
-    }
-
-    createTexture = () => {
-        // Free old texture buffers
-        try {
-            this.texture?.destroy();
-        } catch {}
-        // Create texture for FXAA input
-        this.texture = this.device.createTexture({
-            size: [this.canvas.width, this.canvas.height, 1],
-            format: "rgba32float",
-            usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | 
-                   GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC
-        });
-    };
-
-    createBindGroup = (textureOut: GPUTexture) => {
+    createBindGroup(textureOut: GPUTexture): void {
         if (!this.texture) throw new Error("Texture not created. Attempting to create bind group.");
 
         this.bindGroup = this.device.createBindGroup({
@@ -89,9 +55,9 @@ export class FXAA extends AntialiasingModule {
                 { binding: 2, resource: { buffer: this.uniformBuffer }}
             ]
         });
-    };
+    }
 
-    renderFrame = (commandEncoder: GPUCommandEncoder) => {
+    renderFrame(commandEncoder: GPUCommandEncoder): void {
         if (!this.bindGroup) throw new Error("Bind group not created. Attempting to render frame.");
 
         const computePass = commandEncoder.beginComputePass();
