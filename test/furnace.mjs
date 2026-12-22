@@ -80,7 +80,7 @@
 // off its front and 30 off the view returns its far point light's 2.5e7 cos(30 deg) / (PI * 4000^2), within 0.5%, which
 // shadow rays started behind the plate lose.
 // The metal's square drawing two samples per pixel in the middle third of its frames (mode samples) holds its albedo still,
-// the frames still drawn by one while the other entry point compiles left out.
+// as a frame is the mean of its samples, however many.
 import { spawnSync } from "node:child_process";
 import { create, globals } from "webgpu";
 import { deviation, instanceCylinders } from "./cylinder.mjs";
@@ -340,7 +340,6 @@ let frame = 0, read = 0;
 const renderFrame = engine.renderer.renderFrame.bind(engine.renderer);
 engine.renderer.renderFrame = async (...args) => {
   if (frame === FRAMES) return;
-  if (MODE === "samples" && engine.renderer.engineState.regenerates && engine.config.samplesPerPixel !== 1) return renderFrame(...args);
   const result = renderFrame(...args);
   const buffer = device.createBuffer({ size: row * SIZE, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
   const encoder = device.createCommandEncoder();
