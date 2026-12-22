@@ -22,12 +22,11 @@ export type Constructor<T extends TypedArray> = ConstructorByBuffer<T> & Constru
 
 const TypeScriptAssign = <O extends Object, K extends keyof O> (obj: O, key: K, val: O[K]) => obj[key] = val;
 
-const functionWrapper = <
-    O extends Object, K extends keyof O, P extends Array<any>,
-    R, F extends ((...args: P) => R)
-> (object: O, key: K, _foo: F & O[K]): F => {
-    return ((...args: P): R => (object[key] as F)(...args)) as F;
-}
+// Array methods
+const ARRAY_METHODS = [
+    "every", "filter", "find", "findIndex", "forEach", "includes", "indexOf", "join", "lastIndexOf", "map", "reduce", "reduceRight",
+    "set", "slice", "some", "subarray", "toLocaleString", "toString", "values", "entries", "keys"
+] as const;
 
 type StringTag<T extends TypedArray> = 
     T extends Uint8Array ? "Uint8Array" :
@@ -40,6 +39,8 @@ type StringTag<T extends TypedArray> =
     T extends Float32Array ? "Float32Array" :
     T extends Float64Array ? "Float64Array" : never;
       
+interface TypedArrayReimplementation<T extends TypedArray> extends Pick<T, typeof ARRAY_METHODS[number]> {}
+
 // Reimplementation to allow Views to implement typed arrays
 class TypedArrayReimplementation<T extends TypedArray> {
     private readonly TypedArrayConstructor: Constructor<T>;
@@ -47,36 +48,13 @@ class TypedArrayReimplementation<T extends TypedArray> {
 
     readonly BYTES_PER_ELEMENT: number;
     buffer: ArrayBuffer;
-    private arrayView: T;
+    private arrayView!: T;
     // Add offset as custom property
-    offset: number;
+    offset!: number;
 
-    length: number;
-    byteOffset: number;
-    byteLength: number;
-    // Array methods
-    every;
-    filter;
-    find;
-    findIndex;
-    forEach;
-    includes;
-    indexOf;
-    join;
-    lastIndexOf;
-    map;
-    reduce;
-    reduceRight;
-    set;
-    slice;
-    some;
-    subarray;
-    toLocaleString;
-    toString;
-    values;
-
-    entries;
-    keys;
+    length!: number;
+    byteOffset!: number;
+    byteLength!: number;
 
     [n: number]: number;  // Add numeric index signature
     
@@ -87,38 +65,12 @@ class TypedArrayReimplementation<T extends TypedArray> {
         // Set array view
         const arrayView: T = new TypedArrayConstructor(buffer, byteOffset, length);
         this.stringTag = arrayView[Symbol.toStringTag] as StringTag<T>;
-        // Wrap array methods to array view
-        this.every = functionWrapper(arrayView, "every", arrayView.every);
-        this.filter = functionWrapper(arrayView, "filter", arrayView.filter);
-        this.find = functionWrapper(arrayView, "find", arrayView.find);
-        this.findIndex = functionWrapper(arrayView, "findIndex", arrayView.findIndex);
-        this.forEach = functionWrapper(arrayView, "forEach", arrayView.forEach);
-        this.includes = functionWrapper(arrayView, "includes", arrayView.includes);
-        this.indexOf = functionWrapper(arrayView, "indexOf", arrayView.indexOf);
-        this.join = functionWrapper(arrayView, "join", arrayView.join);
-        this.lastIndexOf = functionWrapper(arrayView, "lastIndexOf", arrayView.lastIndexOf);
-        this.map = functionWrapper(arrayView, "map", arrayView.map);
-        this.reduce = functionWrapper(arrayView, "reduce", arrayView.reduce);
-        this.reduceRight = functionWrapper(arrayView, "reduceRight", arrayView.reduceRight);
-        this.set = functionWrapper(arrayView, "set", arrayView.set);
-        this.slice = functionWrapper(arrayView, "slice", arrayView.slice);
-        this.some = functionWrapper(arrayView, "some", arrayView.some);
-        this.subarray = functionWrapper(arrayView, "subarray", arrayView.subarray);
-        this.toLocaleString = functionWrapper(arrayView, "toLocaleString", arrayView.toLocaleString);
-        this.toString = functionWrapper(arrayView, "toString", arrayView.toString);
-        this.values = functionWrapper(arrayView, "values", arrayView.values);
-        this.entries = functionWrapper(arrayView, "entries", arrayView.entries);
-        this.keys = functionWrapper(arrayView, "keys", arrayView.keys);
         // Set string tag
         this.BYTES_PER_ELEMENT = arrayView.BYTES_PER_ELEMENT;
         // Set buffer properties
         this.buffer = buffer;
-        this.arrayView = arrayView;
         // Set array properties
-        this.offset = byteOffset / arrayView.BYTES_PER_ELEMENT;
-        this.length = arrayView.length;
-        this.byteOffset = arrayView.byteOffset;
-        this.byteLength = arrayView.byteLength;
+        this.setArrayView(arrayView);
     }
 
     private setArrayView(arrayView: T) {
@@ -128,27 +80,8 @@ class TypedArrayReimplementation<T extends TypedArray> {
         this.length = arrayView.length;
         this.byteLength = arrayView.byteLength;
         // Redifine array methods for new array view
-        this.every = functionWrapper(arrayView, "every", arrayView.every);
-        this.filter = functionWrapper(arrayView, "filter", arrayView.filter);
-        this.find = functionWrapper(arrayView, "find", arrayView.find);
-        this.findIndex = functionWrapper(arrayView, "findIndex", arrayView.findIndex);
-        this.forEach = functionWrapper(arrayView, "forEach", arrayView.forEach);
-        this.includes = functionWrapper(arrayView, "includes", arrayView.includes);
-        this.indexOf = functionWrapper(arrayView, "indexOf", arrayView.indexOf);
-        this.join = functionWrapper(arrayView, "join", arrayView.join);
-        this.lastIndexOf = functionWrapper(arrayView, "lastIndexOf", arrayView.lastIndexOf);
-        this.map = functionWrapper(arrayView, "map", arrayView.map);
-        this.reduce = functionWrapper(arrayView, "reduce", arrayView.reduce);
-        this.reduceRight = functionWrapper(arrayView, "reduceRight", arrayView.reduceRight);
-        this.set = functionWrapper(arrayView, "set", arrayView.set);
-        this.slice = functionWrapper(arrayView, "slice", arrayView.slice);
-        this.some = functionWrapper(arrayView, "some", arrayView.some);
-        this.subarray = functionWrapper(arrayView, "subarray", arrayView.subarray);
-        this.toLocaleString = functionWrapper(arrayView, "toLocaleString", arrayView.toLocaleString);
-        this.toString = functionWrapper(arrayView, "toString", arrayView.toString);
-        this.values = functionWrapper(arrayView, "values", arrayView.values);
-        this.entries = functionWrapper(arrayView, "entries", arrayView.entries);
-        this.keys = functionWrapper(arrayView, "keys", arrayView.keys);
+        // Wrap array methods to array view
+        for (const method of ARRAY_METHODS) (this as any)[method] = (...args: Array<any>) => (arrayView[method] as any)(...args);
     }
 
     // Custom methods
