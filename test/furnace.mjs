@@ -86,7 +86,7 @@
 // from its front under the plate's light, path traced and rasterized (mode raster), not its inside drawn or its front's
 // normals taken for its back's.
 // lamplit.mjs's lamps light a floor in an edge's soft shadow and near them (arguments edge and near) by their whole cones,
-// path traced and rasterized (mode raster).
+// path traced and rasterized (mode raster), and path traced a leaf whose plane cuts one (argument cut).
 // A square seen in the middle of an image's last column (argument border), whose rows are white to the fourth of eight and
 // black from there, shines white in its third row on the left; on the right, in the middle of the last row, half as
 // bright, as the image repeats: a neighbour texel past the border is the first one of the same row or column.
@@ -238,7 +238,7 @@ const material = MATERIAL === "mirror" ? new F.Material(new F.Vector(1, 1, 1), n
 const engine = new F.FlexLight(canvas);
 Object.assign(engine.config, { temporal: true, restir: MODE === "restir" || MODE === "changed", antialiasing: undefined, samplesPerPixel: 1, maxBounces: MODE === "direct" ? 0 : 32, ...(MODE === "reprojections" && { maxReprojections: 4 }) });
 if (MATERIAL === "cylinder") await instanceCylinders(F, engine.scene);
-else if (MATERIAL in LAMPLIT) await instanceLamplit(F, engine.scene, MATERIAL === "near");
+else if (MATERIAL in LAMPLIT) await instanceLamplit(F, engine.scene, MATERIAL);
 else if (MATERIAL === "pane") {
   const n = [Math.sin(37 * Math.PI / 180), 0, Math.cos(37 * Math.PI / 180)], black = new F.Vector(0, 0, 0), white = new F.Vector(1, 1, 1);
   const square = (h, z, normal) => [[[-h, -h], [h, -h], [h, h]], [[-h, -h], [h, h], [-h, h]]].flatMap((t) =>
