@@ -8,7 +8,7 @@ import { EnvironmentMap } from "../common/scene/environment-map.js";
 // import { Float16Array } from "../common/buffer/float-16-array.js";
 import { BufferToGPUBuffer } from "./buffer-to-gpu/buffer-to-gpubuffer.js";
 import { BufferToRGBA16 } from "./buffer-to-gpu/buffer-to-rgba16.js";
-import { BufferToRGBA32 } from "./buffer-to-gpu/buffer-to-rgba32.js";
+import { BufferToRGBA } from "./buffer-to-gpu/buffer-to-rgba.js";
 import { BufferToRGBA8 } from "./buffer-to-gpu/buffer-to-rgba8.js";
 import { EnvironmentMapWebGPU } from "./environment-map-webgpu.js";
 import { Texture } from "../common/scene/texture.js";
@@ -99,11 +99,11 @@ interface PathTracerBindGroupLayouts {
 interface PathTracerGPUBufferManagers {
   // Pototype GPU Buffer Managers
   triangleGPUManager: BufferToRGBA16<Float16Array>;
-  BVHGPUManager: BufferToRGBA32<Uint32Array<ArrayBuffer>>;
+  BVHGPUManager: BufferToRGBA<Uint32Array<ArrayBuffer>>;
   boundingVertexGPUManager: BufferToRGBA16<Float16Array>;
   // Light GPU Managers
   lightGPUManager: BufferToGPUBuffer<Float32Array<ArrayBuffer>>;
-  lightTreeGPUManager: BufferToRGBA32<Uint32Array<ArrayBuffer>>;
+  lightTreeGPUManager: BufferToRGBA<Uint32Array<ArrayBuffer>>;
   // Texture GPU Managers
   textureInstanceGPUManager: BufferToGPUBuffer<Uint32Array<ArrayBuffer>>;
   textureDataGPUManager: BufferToRGBA8<Uint8Array<ArrayBuffer>>;
@@ -497,7 +497,7 @@ export class PathTracerWGPU extends RendererWGPU {
     const gpuManagers: PathTracerGPUBufferManagers = {
       // Prototype GPU Managers
       triangleGPUManager: new BufferToRGBA16<Float16Array>(Prototype.triangleManager, device, "float", "triangle buffer"),
-      BVHGPUManager: new BufferToRGBA32<Uint32Array<ArrayBuffer>>(Prototype.BVHManager, device, "uint", "bvh buffer"),
+      BVHGPUManager: new BufferToRGBA<Uint32Array<ArrayBuffer>>(Prototype.BVHManager, device, "uint", "bvh buffer"),
       boundingVertexGPUManager: new BufferToRGBA16<Float16Array>(Prototype.boundingVertexManager, device, "float", "bounding vertex buffer"),
       // Texture GPU Managers
       textureInstanceGPUManager: new BufferToGPUBuffer<Uint32Array<ArrayBuffer>>(Texture.textureInstanceBufferManager, device, "texture instance buffer"),
@@ -512,7 +512,7 @@ export class PathTracerWGPU extends RendererWGPU {
       instanceBVHGPUManager: new BufferToGPUBuffer<Uint32Array<ArrayBuffer>>(this.scene.instanceBVHManager, device, "instance bvh buffer"),
       instanceBoundingVertexGPUManager: new BufferToGPUBuffer<Float32Array<ArrayBuffer>>(this.scene.instanceBoundingVertexManager, device, "instance bounding vertex buffer"),
       lightGPUManager: new BufferToGPUBuffer<Float32Array<ArrayBuffer>>(this.scene.lightManager, device, "light buffer"),
-      lightTreeGPUManager: new BufferToRGBA32<Uint32Array<ArrayBuffer>>(this.scene.lightTreeManager, device, "uint", "light tree buffer"),
+      lightTreeGPUManager: new BufferToRGBA<Uint32Array<ArrayBuffer>>(this.scene.lightTreeManager, device, "uint", "light tree buffer"),
     }
     // Canvas parameters and textures are set by the next frame, as a new size clears the canvas, which shows the last picture until then
     this.isSized = false;
