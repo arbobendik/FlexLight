@@ -86,7 +86,8 @@
 // from its front under the plate's light, path traced and rasterized (mode raster), not its inside drawn or its front's
 // normals taken for its back's.
 // lamplit.mjs's lamps light a floor in an edge's soft shadow and near them (arguments edge and near) by their whole cones,
-// path traced and rasterized (mode raster), and path traced a leaf whose plane cuts one (argument cut).
+// path traced and rasterized (mode raster), and path traced a leaf whose plane cuts one (argument cut); floor and leaf
+// 300 away from the origin too (arguments nearfar and cutfar).
 // A square seen in the middle of an image's last column (argument border), whose rows are white to the fourth of eight and
 // black from there, shines white in its third row on the left; on the right, in the middle of the last row, half as
 // bright, as the image repeats: a neighbour texel past the border is the first one of the same row or column.
@@ -108,7 +109,7 @@
 import { spawnSync } from "node:child_process";
 import { create, globals } from "webgpu";
 import { deviation, instanceCylinders } from "./cylinder.mjs";
-import { instanceLamplit, LAMPLIT } from "./lamplit.mjs";
+import { away, instanceLamplit, LAMPLIT, placed } from "./lamplit.mjs";
 
 // The slab's and the pane's means, against half their light, hold at 16 x 16 pixels after 16 frames, far above their
 // noise; glass keeps 64 x 64, its few black pixels the loss it guards against
@@ -382,7 +383,7 @@ if (MATERIAL === "raster") engine.renderer = "rasterizer",
   engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 1, 2), new F.Vector(1, 1, 1), 10, 0.5));
 // The wall beside the slab, which the hidden face's smooth normals tilt toward
 if (MATERIAL in LAMPLIT || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" || MATERIAL === "upright" || MATERIAL === "border")
-  engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 1;
+  engine.camera.position = new F.Vector(placed(MATERIAL), 0, away(MATERIAL)), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 1;
 else if (MATERIAL === "hidden") engine.camera.position = new F.Vector(5, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 60;
 else if (square || thin || MATERIAL === "lamp" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "cylinder" || MATERIAL === "shell") engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0),
   engine.camera.fov = twin || MATERIAL === "cylinder" || MATERIAL === "shell" ? 40 : 1;

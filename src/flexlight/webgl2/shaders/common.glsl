@@ -185,6 +185,12 @@ vec4 textureSample(uint index, vec2 uv) {
     return float_data * texel_weights.wzyx;
 }
 
+// The least a ray leaves a face at p by, where another came to it a way long: four steps of the larger of that way and p's largest
+// coordinate, by which p and the face may lie apart by rounding
+float roundingLift(vec3 p, float way) {
+    return max(max(max(abs(p.x), abs(p.y)), abs(p.z)), way) * exp2(-21.0);
+}
+
 // Simplified Moeller-Trumbore algorithm for detecting only forward facing triangles, or both sides if two_sided
 bool moellerTrumboreCull(vec3 a, vec3 b, vec3 c, Ray ray, float l, bool two_sided) {
     vec3 edge1 = b - a;
