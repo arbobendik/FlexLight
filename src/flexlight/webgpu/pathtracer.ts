@@ -415,7 +415,8 @@ export class PathTracerWGPU extends RendererWGPU {
       const compiled: typeof this.compiled = this.compiled = { device, key, pipeline: device.createComputePipelineAsync({ label: "compute pipeline",
         layout: device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayouts.computeRenderGroupLayout, bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout] }),
         compute: { module: device.createShaderModule({ code: PATHTRACER_COMPUTE_SHADER }), ...compute } }) };
-      compiled.pipeline.then((pipeline) => { compiled.ready = pipeline; });
+      compiled.pipeline.then((pipeline) => { compiled.ready = pipeline; }, (error) =>
+        console.error(`The path tracer for ${regenerates ? "one sample" : "several samples"} per pixel failed to compile, a picture already running goes on without it:`, error));
     }
     return this.compiled;
   }
