@@ -74,6 +74,8 @@
 // pane's floor (argument glasspane), the floor more than half as bright as without it, path traced. A closed box whose
 // walls emit 0.75 and mirror 0.25 (argument lamp) comes out white, 0.75 / (1 - 0.25), though each reflected ray passes a
 // black point light: the light's number, 1, is the box's, whose wall behind it the ray going on must still meet.
+// The metal's square drawing two samples per pixel in the middle third of its frames (mode samples) holds its albedo still,
+// as a frame is the mean of its samples, however many.
 import { spawnSync } from "node:child_process";
 import { create, globals } from "webgpu";
 import { deviation, instanceCylinders } from "./cylinder.mjs";
@@ -315,6 +317,8 @@ engine.renderer.renderFrame = async (...args) => {
   encoder.copyTextureToBuffer({ texture: estimate }, { buffer, bytesPerRow: row }, [SIZE, SIZE, 1]);
   device.queue.submit([encoder.finish()]);
   frame++;
+  // Two samples per pixel in the middle third of the frames
+  if (MODE === "samples") engine.config.samplesPerPixel = frame >= FRAMES / 3 && frame < 2 * FRAMES / 3 ? 2 : 1;
   await buffer.mapAsync(GPUMapMode.READ);
   const data = new Float32Array(buffer.getMappedRange());
   // And the frame's left half's mean less its right half's, of the columns more than two away from the middle
