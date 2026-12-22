@@ -112,7 +112,7 @@ const hookDevice = (d) => {
     const size = ArrayBuffer.isView(desc.size) ? Array.from(desc.size) : desc.size;
     // The rasterizer's own estimate, the last of its 2D float textures
     if (desc.format !== "rgba32float" || !Array.isArray(size)
-      || (MATERIAL === "raster" || MODE === "raster" ? size.length !== 2 : size[2] !== 3)) return createTexture({ ...desc, size });
+      || (MATERIAL === "raster" || MODE === "raster" ? size.length !== 2 : size[2] !== 2)) return createTexture({ ...desc, size });
     return estimate = createTexture({ ...desc, size, usage: desc.usage | GPUTextureUsage.COPY_SRC });
   };
   const queue = d.queue, writeBuffer = queue.writeBuffer.bind(queue), writeTexture = queue.writeTexture.bind(queue);
