@@ -103,8 +103,8 @@
 // Two samples per pixel in the edge's first third of the frames and one from then on (mode fewer): the frames draw random
 // numbers of their own, so the pixels of none of the later ones correlate with those of any earlier one, within five
 // standard errors, 1 / 64 each over the 4096 pixels, beside which the light's slope over the image is lost.
-// Every other row draws by the path tracer a page starts with; mode skyless counts only frames of the one without a sky,
-// which a scene without an environment map changes over to.
+// A scene without an environment map draws by the path tracer without a sky; in mode sky it expects one that never comes, and
+// draws by the one with it.
 import { spawnSync } from "node:child_process";
 import { create, globals } from "webgpu";
 import { deviation, instanceCylinders } from "./cylinder.mjs";
@@ -239,6 +239,7 @@ const material = MATERIAL === "mirror" ? new F.Material(new F.Vector(1, 1, 1), n
     ? Object.assign(new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0, 0, 1, 1.5), { abbeNumber: 20 })
   : new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0, 0, 1, 1.5);
 const engine = new F.FlexLight(canvas);
+if (MODE === "sky") engine.scene.expectsEnvironmentMap = true;
 Object.assign(engine.config, { temporal: true, restir: MODE === "restir" || MODE === "changed", antialiasing: undefined, samplesPerPixel: 1, maxBounces: MODE === "direct" ? 0 : 32, ...(MODE === "reprojections" && { maxReprojections: 4 }), ...(MODE === "fewer" && { samplesPerPixel: 2 }) });
 if (MATERIAL === "cylinder") await instanceCylinders(F, engine.scene);
 else if (MATERIAL in LAMPLIT) await instanceLamplit(F, engine.scene, MATERIAL);
@@ -400,10 +401,8 @@ const deviations = [];
 let outside = 0, least = Infinity, greatest = 0;
 let frame = 0, read = 0;
 const renderFrame = engine.renderer.renderFrame.bind(engine.renderer);
-// The path tracer without a sky compiles at once in its own mode, in no other
-Object.defineProperty(engine.renderer, "preparedAt", { get: () => MODE === "skyless" ? -Infinity : Infinity, set: () => {} });
 engine.renderer.renderFrame = async (...args) => {
-  if (frame === FRAMES || MODE === "skyless" && engine.renderer.engineState.sky) return;
+  if (frame === FRAMES) return;
   const result = renderFrame(...args);
   const buffer = device.createBuffer({ size: 2 * row * SIZE, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
   const encoder = device.createCommandEncoder();

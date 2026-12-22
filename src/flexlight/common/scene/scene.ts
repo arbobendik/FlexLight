@@ -113,8 +113,17 @@ export class Scene {
 
     ambientLight: Vector<3> = new Vector(0.01, 0.01, 0.01);
 
-    set environmentMap (environmentMap: EnvironmentMap) { this._environmentMapManager.environmentMap = environmentMap; }
+    // Set by a page whose environment map still loads, so that the path tracer compiles for a sky from the start
+    expectsEnvironmentMap: boolean = false;
+
+    set environmentMap (environmentMap: EnvironmentMap) {
+        this._environmentMapManager.environmentMap = environmentMap;
+        this.expectsEnvironmentMap = false;
+    }
     get environmentMap () { return this._environmentMapManager.environmentMap; }
+
+    // Whether the scene has an environment map or expects one, which the WebGPU path tracer compiles the sampling of the sky in for alone
+    get sky () { return this.expectsEnvironmentMap || this.environmentMap.imageSize.x > 1 && this.environmentMap.imageSize.y > 1; }
 
 
     private readonly pointLights: Set<PointLight> = new Set([new PointLight(new Vector(0, 0, 0), new Vector(0, 0, 0), 0, 0)]);
