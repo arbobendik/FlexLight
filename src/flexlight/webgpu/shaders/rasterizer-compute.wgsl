@@ -366,6 +366,12 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, clip_space: v
     // Rays leave on the face's side, geometry_n pointing to its back: against the smooth normal where it, by the mesh or a
     // normal map, points there too
     geometry_offset = - max(geometry_offset, roundingLift(ray.origin, hit.distance)) * sign(dot(smooth_n, geometry_n));
+    // An opaque face's normal painted into it and away from the view is that of the same facet as its opposite, by which the
+    // BSDF shades: lamps are looked for along it too, the lift staying on its side
+    if (material.transmission == 0.0f && dot(smooth_n, geometry_n) > 0.0f && dot(smooth_n, ray.unit_direction) > 0.0f) {
+        smooth_n = - smooth_n;
+        geometry_offset = - geometry_offset;
+    }
 
     let n_dot_v: f32 = abs(dot(smooth_n, - ray.unit_direction));
 
