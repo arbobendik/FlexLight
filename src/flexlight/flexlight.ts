@@ -27,13 +27,13 @@ export class FlexLight {
   private _io: WebIO;
 
   constructor (canvas: HTMLCanvasElement) {
-    this._api = "webgpu";
+    this._api = this.available("webgpu");
     this._canvas = canvas;
     this._camera = new Camera();
     this._config = new Config();
     this._scene = new Scene();
     this._io = new WebIO(canvas, this._camera);
-    this._renderer = new PathTracerWGPU(canvas, this._scene, this._camera, this._config);
+    this._renderer = new (this._api === "webgpu" ? PathTracerWGPU : PathTracerWGL2)(canvas, this._scene, this._camera, this._config);
     this._ui = new UI(this._scene, this._camera);
   }
 
@@ -47,6 +47,13 @@ export class FlexLight {
   get ui (): UI { return this._ui; }
   get io (): WebIO { return this._io; }
 
+
+  // WebGL2 draws where the browser has no WebGPU
+  private available(api: ApiType): ApiType {
+    if (api === "webgl2" || navigator.gpu) return api;
+    console.warn("This browser has no WebGPU, WebGL2 draws instead");
+    return "webgl2";
+  }
 
   private recreateRenderer(rendererType: RendererType): void {
     // Save if renderer was running
@@ -90,6 +97,7 @@ export class FlexLight {
   }
 
   set api (api: ApiType) {
+    api = this.available(api);
     if (api == this._api) return;
     this._api = api;
     // Replace canvas element
