@@ -43,7 +43,7 @@ const loadTexture = async (textureUrl: string, textureType: "normal" | "albedo" 
 const loadObj = async (model: string): Promise<Prototype> => {
     console.log('loading ' + model);
     const objPath = staticPath + 'objects/' + model + '.obj';
-    const prototype = await Prototype.fromObjStatic(objPath);
+    const prototype = await Prototype.fromObjStatic(objPath, undefined, true);
     console.log("Loaded prototype", prototype);
     return prototype;
 }
