@@ -72,6 +72,8 @@ interface EngineState {
 }
 
 const INSTANCE_UINT_SIZE: number = 9;
+// Frames the average before a change of the scene counts as
+const CHANGED_SCENE_FRAMES: number = 3;
 
 // Rasterizes a geometry buffer and shades it in a fullscreen pass, subclasses provide the shading shader
 export abstract class RendererWGL2 extends Renderer {
@@ -326,7 +328,9 @@ export abstract class RendererWGL2 extends Renderer {
     ];
     const cameraMoved: boolean = cameraState.some((value, i) => value !== this.accumulationCameraState[i]);
     this.accumulationCameraState = cameraState;
-    this.accumulationCount = (this.accumulate && this.config.temporal && !cameraMoved) ? this.accumulationCount + 1 : 0;
+    // The average of a scene that changed since goes on as one of few frames, so that its light gives way to today's
+    const mostFrames: number = this.sceneChanged() ? CHANGED_SCENE_FRAMES : Infinity;
+    this.accumulationCount = (this.accumulate && this.config.temporal && !cameraMoved) ? Math.min(this.accumulationCount + 1, mostFrames) : 0;
     // Alternate render targets, so the previous frame can be read while rendering the current one
     const target: number = this.frameCounter % 2;
 

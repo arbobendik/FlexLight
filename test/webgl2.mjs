@@ -5,7 +5,8 @@
 // center, 4 / PI * s * atan(s) for s = 2 / hypot(2, 0.25), times a half and a quarter, within 2%. In the box of
 // furnace.mjs emitting a half (argument furnace), its shading normals tilted to (0.95, 0, 0.3122499), the lossless sheet
 // returns all of it, a half, within four standard errors of each half's pixels; white diffuse on both halves (argument
-// diffuse) too. furnace.mjs's metal square, built in object space and turned by its instance's scale (1, 2, 1), its
+// diffuse) too. Black for the first half of the frames (argument changed), which then count as three beside the n white ones,
+// they show n / (n + 3) of it. furnace.mjs's metal square, built in object space and turned by its instance's scale (1, 2, 1), its
 // normals the object's (argument scaled), returns all it receives there, GGX's albedo with its rebounces, under white light of 0.9
 // within 0.5%; the rasterizer's beside one built in world space (argument rasterscaled), lit by a sphere light above,
 // the same mean: the halves' difference within four standard errors of it, which the mirror image's pairs of pixels
@@ -60,7 +61,7 @@ const HIDDEN = CASE === "hidden", SQUARE = CASE === "scaled" || CASE === "raster
   || COATED !== undefined, RASTER = CASE === "rasterscaled";
 const GLOSSY = CASE === "glossy", DISPERSIVE = CASE === "dispersive", FROSTED = CASE === "frosted", LEANING = CASE === "leaning", PLATE = CASE === "rasterleaning", MIRRORED = CASE === "mirrored" || CASE === "rastermirrored";
 const PANE = CASE === "glasspane" || CASE === "texturedpane";
-const FURNACE = CASE !== "backlit" && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !BUMP && !MIRRORED && !BORDER, [LEFT, RIGHT] = BORDER ? [1, 0.5] : PLATE || MIRRORED ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 1), 0.9 * (ANISO ?? 1)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? 0.9986 * k : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S));
+const FURNACE = CASE !== "backlit" && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !BUMP && !MIRRORED && !BORDER, [LEFT, RIGHT] = BORDER ? [1, 0.5] : PLATE || MIRRORED ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 1), 0.9 * (ANISO ?? 1)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? 0.9986 * k : CASE === "changed" ? k * FRAMES / (FRAMES + 6) : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S));
 const PAGE = `<!doctype html><style>canvas { width: ${SIZE}px; height: ${SIZE}px }</style><canvas></canvas><script type="module">
 // The drawing buffer is kept for the readback after the last frame, of the canvas WebGL2 replaces the page's with,
 // every animation frame's callbacks dropped once the renderer has rendered a fixed count, its own count, not the
@@ -73,7 +74,10 @@ HTMLCanvasElement.prototype.getContext = function (type, attributes) {
   return context;
 };
 const requestFrame = requestAnimationFrame.bind(window);
-window.requestAnimationFrame = (cb) => requestFrame((t) => (engine?.renderer.frameCounter ?? 0) < ${FRAMES} ? cb(t) : read || (read = true, done()));
+window.requestAnimationFrame = (cb) => requestFrame((t) => {
+  if (${CASE === "changed"} && engine) [...engine.scene.instances].slice(0, 2).forEach(({ material }) => material.color = new F.Vector(...Array(3).fill(Number(engine.renderer.frameCounter >= ${FRAMES / 2}))));
+  return (engine?.renderer.frameCounter ?? 0) < ${FRAMES} ? cb(t) : read || (read = true, done());
+});
 const done = () => {
   const pixels = new Uint8Array(${SIZE * SIZE * 4});
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -233,8 +237,8 @@ if (${HIDDEN}) {
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: lamp, material: material(0, 0, 0.5),
     label: "lamp" }));
 } else {
-  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: half(-3), material: material(${CASE === "diffuse" ? "1, 0" : "0, 1"}), label: "translucent" }));
-  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: half(3), material: material(${CASE === "diffuse" ? "1, 0" : "0.5, 0.5"}), label: "mix" }));
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: half(-3), material: material(${CASE === "diffuse" || CASE === "changed" ? "1, 0" : "0, 1"}), label: "translucent" }));
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: half(3), material: material(${CASE === "diffuse" || CASE === "changed" ? "1, 0" : "0.5, 0.5"}), label: "mix" }));
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: lamp, material: material(0, 0, 0.5), label: "lamp" }));
 }
 engine.scene.ambientLight = new F.Vector(${CASE === "scaled" || CASE === "cylinder" || ANISO !== undefined
