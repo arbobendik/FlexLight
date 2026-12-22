@@ -25,7 +25,7 @@
 // standard errors of its pixels, and, its wavelength stratified over each pixel's samples, the pixels' spread about it
 // under 0.01 (0.002 measured, the canvas's rounding; 0.019 to 0.031 drawn unstratified).
 // furnace.mjs's image seen at its border (argument border) shines white in its last column and half as bright in its last
-// row.
+// row. moved.mjs's square (argument moved) shines white in every column.
 // Under furnace.mjs's coats (arguments coatwhite, coatcolour, coattint and coatleaf) the square holds their values there under
 // the white light, each channel within the 8-bit canvas's rounding where that passes 0.5%. furnace.mjs's slab of rough
 // clear glass above the floor under its point light (argument glasspane) leaves the floor more than half as bright as
@@ -56,8 +56,8 @@ import { LAMPLIT } from "./lamplit.mjs";
 const [CASE = "backlit", RESTORED] = process.argv.slice(2);
 // The panes' floor, a mean against half the bare floor's, holds at 16 x 16 pixels after 128 frames, far above its noise
 const LAMP_CASE = CASE.replace(/^raster/, ""), LIT = LAMPLIT[LAMP_CASE], LOW = LIT || CASE === "glasspane" || CASE === "texturedpane";
-const BORDER = CASE === "border";
-const SIZE = LIT && CASE !== LAMP_CASE ? 256 : LOW ? 16 : 64, FRAMES = LIT ? CASE !== LAMP_CASE ? 16 : 1364 : LOW || BORDER ? 128 : 1364, S = 2 / Math.hypot(2, 0.25);
+const BORDER = CASE === "border", MOVED = CASE === "moved";
+const SIZE = LIT && CASE !== LAMP_CASE ? 256 : LOW ? 16 : 64, FRAMES = LIT ? CASE !== LAMP_CASE ? 16 : 1364 : LOW || BORDER || MOVED ? 128 : 1364, S = 2 / Math.hypot(2, 0.25);
 const ANISO = { aniso: 0.9778, anisoturned: 0.9176, anisolimit: 0.9722, sheen: 0.2671, velvet: 0.2800 }[CASE];
 // furnace.mjs's coats over the square's base, each channel's value
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712], coatleaf: [1, 1, 1] }[CASE];
@@ -69,7 +69,7 @@ const HIDDEN = CASE === "hidden", SQUARE = CASE === "scaled" || CASE === "raster
   || COATED !== undefined, RASTER = CASE === "rasterscaled";
 const GLOSSY = CASE === "glossy", DISPERSIVE = CASE === "dispersive", FROSTED = CASE === "frosted", LEANING = CASE === "leaning", PLATE = CASE === "rasterleaning", MIRRORED = CASE === "mirrored" || CASE === "rastermirrored";
 const PANE = CASE === "glasspane" || CASE === "texturedpane";
-const FURNACE = CASE !== "backlit" && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !MIRRORED && !BORDER && !GLASS, [LEFT, RIGHT] = BORDER ? [1, 0.5] : PLATE || MIRRORED ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 0.9722), 0.9 * (ANISO ?? 0.9722)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? 0.9986 * k : CASE === "changed" ? k * FRAMES / (FRAMES + 6) : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S));
+const FURNACE = CASE !== "backlit" && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !MIRRORED && !BORDER && !MOVED && !GLASS, [LEFT, RIGHT] = MOVED ? [1, 1] : BORDER ? [1, 0.5] : PLATE || MIRRORED ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 0.9722), 0.9 * (ANISO ?? 0.9722)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? 0.9986 * k : CASE === "changed" ? k * FRAMES / (FRAMES + 6) : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S));
 const PAGE = `<!doctype html><style>canvas { width: ${SIZE}px; height: ${SIZE}px }</style><canvas></canvas><script type="module">
 // The drawing buffer is kept for the readback after the last frame, of the canvas WebGL2 replaces the page's with,
 // every animation frame's callbacks dropped once the renderer has rendered a fixed count, its own count, not the
@@ -219,6 +219,8 @@ if (${HIDDEN}) {
 } else if (${LIT !== undefined}) {
   await (await import("/test/lamplit.mjs")).instanceLamplit(F, engine.scene, "${LAMP_CASE}");
   if (${CASE !== LAMP_CASE}) engine.renderer = "rasterizer";
+} else if (${MOVED}) {
+  await (await import("/test/moved.mjs")).instanceMoved(F, engine.scene);
 } else if (${CASE === "cylinder"}) {
   await (await import("/test/cylinder.mjs")).instanceCylinders(F, engine.scene);
 } else if (${COATED !== undefined}) {
@@ -314,7 +316,7 @@ const server = createServer((req, res) => {
     return;
   }
   if (req.url === "/") return res.setHeader("Content-Type", "text/html"), res.end(PAGE);
-  if (!req.url.startsWith("/public/build/") && !/^\/test\/(cylinder|lamplit)\.mjs$/.test(req.url)) return res.writeHead(404), res.end();
+  if (!req.url.startsWith("/public/build/") && !/^\/test\/(cylinder|lamplit|moved)\.mjs$/.test(req.url)) return res.writeHead(404), res.end();
   res.setHeader("Content-Type", "text/javascript");
   res.end(readFileSync(new URL(".." + req.url, import.meta.url)));
 }).listen(0, () => {
