@@ -101,6 +101,8 @@ override ANISOTROPY: bool = false;
 override COAT: bool = false;
 // Whether the scene has a dispersive material: without, dispersion compiles out
 override DISPERSION: bool = false;
+// Whether the scene has closed coloured glass, which absorbs a path's whole way through it: without, that compiles out
+override ABSORPTION: bool = false;
 // Whether the scene has a transmissive material of IOR 1: without, every occluder blocks shadow rays
 override STRAIGHT_THROUGH: bool = false;
 // Whether the scene has an environment map: without, FlexKernels reads its size as none, and the sampling of the sky compiles out
@@ -347,11 +349,13 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
 
 // Light let through along a shadow ray of length l: occluders of IOR 1 pass it straight through, layer by layer from the
 // nearest, by FlexKernels' occluderTransmittance, as flex-cuda-pt's light sampling; any other occluder blocks it. Each
-// layer lies beyond BIAS from the last, so the layers end with the length left
-fn shadowTransmittance(ray: Ray, l: f32) -> vec3<f32> {
+// layer lies beyond BIAS from the last, so the layers end with the length left. Closed glass absorbs the way through it,
+// first the one the ray starts in, by its extinction
+fn shadowTransmittance(ray: Ray, l: f32, extinction: vec3<f32>) -> vec3<f32> {
     if (!shadowTraverseInstanceBVH(ray, l, true)) {
-        return vec3<f32>(1.0f);
+        return select(vec3<f32>(1.0f), exp(- extinction * l), ABSORPTION);
     }
+    var medium: vec3<f32> = extinction;
     var transmitted: vec3<f32> = vec3<f32>(f32(STRAIGHT_THROUGH));
     var start: vec3<f32> = ray.origin;
     var left: f32 = l;
@@ -359,9 +363,16 @@ fn shadowTransmittance(ray: Ray, l: f32) -> vec3<f32> {
         let hit: Hit = traverseInstanceBVH(Ray(start, ray.unit_direction), false, left,
             Hit(vec2<f32>(0.0f, 0.0f), UINT_MAX, UINT_MAX, 0u, 0.0f));
         if (hit.instance_index == UINT_MAX) {
-            return transmitted;
+            return transmitted * select(vec3<f32>(1.0f), exp(- medium * left), ABSORPTION);
         }
         let surface: Surface = surfaceAt(hit, start, 0u);
+        if (ABSORPTION) {
+            // Closed glass lies behind its layer where the ray enters it, before it where the ray leaves; an open pane is thin
+            let own: vec3<f32> = - log(max(surface.material.absorption, vec3<f32>(BIAS)));
+            let enters: bool = dot(ray.unit_direction, surface.geometry_n) < 0.0f;
+            transmitted *= exp(- select(medium, own, surface.encloses && !enters) * hit.distance);
+            medium = select(medium, select(vec3<f32>(0.0f), own, enters), surface.encloses);
+        }
         transmitted *= occluderTransmittance(ray.unit_direction, surface.smooth_n, surface.material, 1.0f);
         start += ray.unit_direction * hit.distance;
         left -= hit.distance;
@@ -475,6 +486,8 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
     let barycentric: vec2<f32> = fract(mat3x2<f32>(t4.zw, t5.xy, t5.zw) * geometry_uvw);
     // Sample material
     var material: Material = instance_material[hit.instance_index];
+    // Closed glass encloses what absorbs, the tangent's y telling a closed mesh until the tangent is written
+    let encloses: bool = ABSORPTION && material.tangent.y > 0.0f && material.transmission > 0.0f;
     material.translucent = select(vec3<f32>(0.0f), material.translucent, TRANSLUCENT);
     material.sheen = select(vec3<f32>(0.0f), material.sheen, SHEEN);
     material.anisotropy = select(0.0f, material.anisotropy, ANISOTROPY);
@@ -508,8 +521,7 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
             let uv1: vec2<f32> = t5.xy;
             let uv2: vec2<f32> = t5.zw;
             let tbn: mat3x3<f32> = normalMapTBN(t[0], t[1], t[2], uv0, uv1, uv2, smooth_n);
-            var normal_data: vec3<f32> = normalize(textureSample(normal_texture_id, barycentric).xyz * INV_255 * 2.0f - 1.0f);
-            normal_data.y = -normal_data.y;
+            let normal_data: vec3<f32> = normalize(textureSample(normal_texture_id, barycentric).xyz * INV_255 * 2.0f - 1.0f);
             smooth_n = normalize(tangentToWorldNormalMap(normal_data, tbn));
         }
 
@@ -533,7 +545,7 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
         material.translucent);
     // Rays leave on the face's side: against the smooth normal where it, by the mesh or a normal map, points to the face's back
     return Surface(smooth_n, geometry_n, select(geometry_offset * sign(dot(smooth_n, geometry_n)), 0.0f, passes),
-        material, skip_hit, random_state, 1.0f, false, Medium(), UINT_MAX, vec3<f32>(0.0f), 0u, 0u, false);
+        material, skip_hit, random_state, 1.0f, encloses, Medium(), UINT_MAX, vec3<f32>(0.0f), 0u, 0u, false);
 }
 
 fn env_map_sample(dir: vec3<f32>) -> vec3<f32> {
@@ -565,16 +577,18 @@ fn missed(p: vec2<i32>, dom: Domain, scale: f32) -> vec3<f32> {
 }
 
 // FlexKernels' colour of a pass (w 1 initial, 0 ReSTIR's spatial, which adds the primary emission), the temporal layer
-// too; under ReSTIR the initial pass writes only primary misses (their sky), the spatial pass only hits
+// too; under ReSTIR the initial pass writes only primary misses (their sky), the spatial pass only hits, with the light
+// the initial pass kept for them
 fn addColor(p: vec2<i32>, color: vec4<f32>) {
     var dom: Domain;
     _ = currentDomain(p, &dom);
     if (RESTIR_USED && (color.w == 1.0f) != (dom.hit.instance_index == UINT_MAX)) {
+        kept_light = color.xyz;
         return;
     }
     let buffer_index: u32 = u32(p.x) + uniforms_uint.render_size.x * u32(p.y);
     let primary: Surface = surfaceAt(dom.hit, dom.x1, stream(stream(hash(uniforms_uint.frame), buffer_index), 193u));
-    var final_color: vec3<f32> = color.xyz + select(primary.material.emissive * max(sign(dot(normalize(dom.x0 - dom.x1),
+    var final_color: vec3<f32> = color.xyz + kept_light + select(primary.material.emissive * max(sign(dot(normalize(dom.x0 - dom.x1),
         primary.smooth_n)), 0.0f), vec3<f32>(0.0f), primary.skip || color.w == 1.0f);
     // Clamp color to 16 bit float
     // Maximal representable number in f16 is 65520
@@ -607,6 +621,10 @@ fn addColor(p: vec2<i32>, color: vec4<f32>) {
 // Layers 17 - 18 shifts of temporal reuse
 @group(0) @binding(17) var temporal_shifts_out: texture_storage_2d_array<rgba32uint, write>;
 @group(0) @binding(20) var temporal_shifts: texture_2d_array<u32>;
+// Layer 19, with dispersion alone: the light of a hit's initial samples that no reservoir holds, which may be negative
+@group(0) @binding(22) var kept_light_out: texture_storage_2d_array<rgba32uint, write>;
+@group(0) @binding(23) var kept_light_in: texture_2d_array<u32>;
+var<private> kept_light: vec3<f32>;
 
 // Stream compaction of the temporal and paired spatial shifts (Sec. 6.2.2), sorted into bins of equal reconnection type and replay depth
 const SHIFT_BINS: u32 = 40u;
@@ -758,6 +776,9 @@ fn pixelOf(position: vec3<f32>, previous: bool) -> vec2<f32> {
 @workgroup_size(8, 8)
 fn restir_initial(@builtin(global_invocation_id) global_invocation_id: vec3<u32>) {
     restir_initial_hook(global_invocation_id);
+    if (DISPERSION) {
+        textureStore(kept_light_out, global_invocation_id.xy, 0, vec4<u32>(bitcast<vec3<u32>>(kept_light), 0u));
+    }
 }
 
 // Temporal reuse with the shifts of the temporal round
@@ -809,6 +830,9 @@ fn restir_shift(@builtin(workgroup_id) workgroup_id: vec3<u32>, @builtin(local_i
 @compute
 @workgroup_size(8, 8)
 fn restir_spatial(@builtin(global_invocation_id) global_invocation_id: vec3<u32>) {
+    if (DISPERSION) {
+        kept_light = bitcast<vec3<f32>>(textureLoad(kept_light_in, global_invocation_id.xy, 0, 0).xyz);
+    }
     restir_spatial_hook(global_invocation_id);
 }
 
