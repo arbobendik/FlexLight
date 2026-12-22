@@ -41,10 +41,12 @@ fn compute(
     @builtin(num_workgroups) num_workgroups: vec3<u32>
 ) {
 
-    var neighs: array<vec2<i32>, 5u> = array<vec2<i32>, 5u>(
+    var neighs: array<vec2<i32>, 9u> = array<vec2<i32>, 9u>(
         vec2<i32>(0, 0),
         vec2<i32>(1, 0), vec2<i32>(-1, 0),
-        vec2<i32>(0, 1), vec2<i32>(0, -1)
+        vec2<i32>(0, 1), vec2<i32>(0, -1),
+        vec2<i32>(1, 1), vec2<i32>(-1, 1),
+        vec2<i32>(1, -1), vec2<i32>(-1, -1)
     );
     /*
     // Preload all data required for workgroup
@@ -114,6 +116,7 @@ fn compute(
     var old_coarse_count: f32 = 0.0f;
 
     var sum: f32 = 0.0f;
+    var unstable: u32 = 0u;
 
     if (is_pos) {
         for (var i: i32 = 0; i < 5; i++) {
@@ -136,7 +139,7 @@ fn compute(
 
             let old_temporal_target_i: u32 = shift_out_uint_2.x;
             let old_instance_index_i: u32 = shift_out_uint_2.y;
-            let old_fine_count_i: u32 = shift_out_uint_2.z;
+            let old_fine_count_i: u32 = shift_out_uint_2.z & 0xffffu;
             let old_coarse_count_i: u32 = shift_out_uint_2.w;
             
             // If absolute position is all zeros then there is nothing to do
@@ -163,6 +166,15 @@ fn compute(
                 sum += 1.0f;
                 // If center is a valid pixel only use center values
                 if (i == 0) {
+                    // Neighbours on any surface whose own two histories differ: chosen by the pixel's own, rare bright samples counted several times
+                    for (var j: i32 = 1; j < 9; j++) {
+                        let coord: vec2<i32> = neigh_coord + neighs[j];
+                        let neigh: vec4<u32> = textureLoad(shift_out_uint, coord, 2, 0);
+                        // A read outside the texture may return the center
+                        if (neigh.x == uniforms_uint.temporal_target && all(coord >= vec2<i32>(0)) && all(coord < vec2<i32>(uniforms_uint.render_size))) {
+                            unstable += neigh.z >> 16u;
+                        }
+                    }
                     break;
                 }
             }
@@ -205,19 +217,18 @@ fn compute(
         coarse_color_low = mix(coarse_color_low_acc, croped_cur_color, 1.0f / coarse_count);
 
 
-        let low_variance_color_length: f32 = (length(fine_color_low) + length(coarse_color_low)) * 0.5f;
-
-        // If the color is not stable enough, use the coarse color
-        if (
-            dot(normalize(fine_color_low + BIAS), normalize(coarse_color_low + BIAS)) < cos(PI * 0.125)
-            || abs(length(fine_color_low) - length(coarse_color_low)) > low_variance_color_length
-        ) {
-            // If the color is not stable enough, use the coarse color
+        // If two neighbours are not stable enough, use the coarse color, the low one kept for its neighbours to see the change too
+        if (unstable >= 2u) {
             fine_color = coarse_color;
-            fine_color_low = coarse_color_low;
             fine_count = coarse_count;
         }
     }
+
+    let low_variance_color_length: f32 = (length(fine_color_low) + length(coarse_color_low)) * 0.5f;
+    let is_unstable: bool = is_pos && (
+        dot(normalize(fine_color_low + BIAS), normalize(coarse_color_low + BIAS)) < cos(PI * 0.125)
+        || abs(length(fine_color_low) - length(coarse_color_low)) > low_variance_color_length
+    );
     
     // Write to accumulate buffer
     textureStore(accumulated_float, screen_pos, 0, vec4<f32>(rel_position_cur, 1.0f));
@@ -235,7 +246,7 @@ fn compute(
 
     textureStore(accumulated_uint, screen_pos, 2, vec4<u32>(
         (uniforms_uint.temporal_target + 1u) % uniforms_uint.temporal_max, instance_index,
-        u32(fine_count), u32(coarse_count)
+        u32(fine_count) | (u32(is_unstable) << 16u), u32(coarse_count)
     ));
 
     textureStore(canvas_in, screen_pos, vec4<f32>(fine_color.xyz, 1.0f));
