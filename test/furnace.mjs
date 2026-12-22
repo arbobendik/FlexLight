@@ -86,8 +86,8 @@
 // from its front under the plate's light, path traced and rasterized (mode raster), not its inside drawn or its front's
 // normals taken for its back's.
 // lamplit.mjs's lamps light a floor in an edge's soft shadow and near them (arguments edge and near) by their whole cones,
-// path traced and rasterized (mode raster), and path traced a leaf whose plane cuts one (argument cut); floor and leaf
-// 300 away from the origin too (arguments nearfar and cutfar).
+// path traced and rasterized (mode raster), and a leaf whose plane cuts one (argument cut); floor and leaf 300 away from
+// the origin too (arguments nearfar and cutfar); rasterized, a leaf shut off by another (arguments shut and shutfar).
 // A square seen in the middle of an image's last column (argument border), whose rows are white to the fourth of eight and
 // black from there, shines white in its third row on the left; on the right, in the middle of the last row, half as
 // bright, as the image repeats: a neighbour texel past the border is the first one of the same row or column.
