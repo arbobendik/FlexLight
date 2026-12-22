@@ -95,7 +95,8 @@
 // glasspanel), returns the same values, and a white wall lit by a lamp of 20 in the middle of such a block of IOR 1 and edge 1,
 // 2.5 away and at a cosine of 0.6 (argument glasswall), 12 / (PI * 6.25) a^0.625, with a clear open pane within the block too
 // (argument glasslayer), and through the block's side alone, an open pane that absorbs nothing (argument glassopen),
-// 12 / (PI * 6.25), within 0.5%, the frosted and ReSTIR's 2%.
+// 12 / (PI * 6.25), within 0.5%, the frosted and ReSTIR's 2%. A lamp's light starts on its surface, on average two thirds of
+// its radius nearer than its middle, and is absorbed over that much less.
 // The metal's square drawing two samples per pixel in the middle third of its frames (mode samples) holds its albedo still,
 // as a frame is the mean of its samples, however many. Black until its last frame but one and white in the last (mode
 // changed), it has its albedo in that one frame through ReSTIR, within 2%, whose black samples weigh nothing there. That one
@@ -114,10 +115,10 @@ const BUMPED = [[-1, -0.0087, 1, 1], [-0.0087, 0.0087, -1, 1], [0.0087, 1, 1, -1
 const BUMPS = BUMPED.map(([, , u, v]) => 50 * (0.36 * u * LAMP[0] - 0.48 * v * LAMP[1] + 0.8 * LAMP[2]) / (Math.PI * FAR ** 3));
 const TINT = [0.0593, 0.0498, 0.0450];
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712] };
-// The glass's value where it absorbs nothing, the way through it, its depth, 0 of a plane, what lies in or behind it, and the bounces
+// The glass's value where it absorbs nothing, the way through it, a lamp's less 2 / 3 of its radius, its depth, 0 of a plane, what lies in or behind it, and the bounces
 const FROST = MATERIAL === "glassfrosted" || MATERIAL === "glasspanel", TINTS = FROST ? [0.97, 0.84, 0.67] : [0.9, 0.5, 0.2];
 const GLASS = { glassemitter: [0.864, 0.8, 2, -0.8, 7], glassthrough: [0.864 * 0.96, 0.8, 0.8, -1, 2], glasslamp: [3.84 / (Math.PI * 1.16 ** 1.5),
-  0.5 + 1.16 ** 0.5, 2, -0.5, 1], glassfrosted: [0.4947, 4, 5, 0, 0], glasspanel: [0.4947, 0, 0, 0, 7], glasswall: [12 / (Math.PI * 6.25), 0.625, 1, 0, 7], glasslayer: [12 / (Math.PI * 6.25), 0.625, 1, 0, 7], glassopen: [12 / (Math.PI * 6.25), 0, 0, 0, 7] }[MATERIAL];
+  0.5 + 1.16 ** 0.5 - 0.02 / 3, 2, -0.5, 1], glassfrosted: [0.4947, 4 - 0.1 / 3, 5, 0, 0], glasspanel: [0.4947, 0, 0, 0, 7], glasswall: [12 / (Math.PI * 6.25), 0.625 - 0.02 / 3, 1, 0, 7], glasslayer: [12 / (Math.PI * 6.25), 0.625 - 0.02 / 3, 1, 0, 7], glassopen: [12 / (Math.PI * 6.25), 0, 0, 0, 7] }[MATERIAL];
 // The channels' values a coat or the dispersive prism meets
 const CHANNELS = MATERIAL === "dispersive" ? [1, 1, 1] : COATED[MATERIAL];
 // Through ReSTIR, whose pixels share samples, a coat row or the dispersive row is eight independent realisations: this
