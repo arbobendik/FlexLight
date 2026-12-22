@@ -7,6 +7,9 @@ import { Transform } from "./transform";
 import { PointLight } from "./point-light";
 
 const USE_BFS = false;
+// The deepest leaf the shaders' walks of the instances' BVH reach, which end once their stack holds 16 nodes: a node of
+// depth d is popped with at most its ancestors' d other children waiting and pushes two, d + 2 <= 15 above a leaf
+const MAX_DEPTH = 14;
 
 export class IndexedInstance {
     instance: Instance;
@@ -58,7 +61,7 @@ export class SceneBVH extends BVH<IndexedInstance | IndexedPointLight> {
     _instanceIDMap: Map<number, IndexedInstance> = new Map();
 
     constructor(objects: Array<IndexedInstance | IndexedPointLight>) {
-        super(objects, USE_BFS);
+        super(objects, MAX_DEPTH, USE_BFS);
         for (let object of objects) {
             if (object instanceof IndexedInstance) this._instanceIDMap.set(object.id, object); 
         }
