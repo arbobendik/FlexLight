@@ -26,7 +26,9 @@
 // Under furnace.mjs's coats (arguments coatwhite, coatcolour and coattint) the square holds their values there under
 // the white light, each channel within the 8-bit canvas's rounding where that passes 0.5%. furnace.mjs's slab of rough
 // clear glass above the floor under its point light (argument glasspane) leaves the floor more than half as bright as
-// bare; of smooth clear glass a rough roughness texture covers (argument texturedpane), the same. The page posts
+// bare; of smooth clear glass a rough roughness texture covers (argument texturedpane), the same. A point
+// light of intensity 0.7 four behind a sheet of frosted glass of roughness 0.7 and IOR 1.5 seen from the front (argument
+// frosted) shines through as path traced by WebGPU, 0.4947, within 2%, not dropped as behind the normal. The page posts
 // what it read back to the server that serves it; CHROMIUM names the browser, chromium by default.
 import { createServer } from "node:http";
 import { readFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -44,9 +46,9 @@ const ANISO = { aniso: 0.9778, anisoturned: 0.9176, anisolimit: 0.9722, sheen: 0
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712] }[CASE];
 const HIDDEN = CASE === "hidden", SQUARE = CASE === "scaled" || CASE === "rasterscaled" || ANISO !== undefined
   || COATED !== undefined, RASTER = CASE === "rasterscaled";
-const GLOSSY = CASE === "glossy", DISPERSIVE = CASE === "dispersive";
+const GLOSSY = CASE === "glossy", DISPERSIVE = CASE === "dispersive", FROSTED = CASE === "frosted";
 const PANE = CASE === "glasspane" || CASE === "texturedpane";
-const FURNACE = CASE !== "backlit" && !SQUARE && !HIDDEN && !PANE, [LEFT, RIGHT] = SQUARE ? [0.9 * (ANISO ?? 0.9722), 0.9 * (ANISO ?? 0.9722)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? 0.9986 * k : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S));
+const FURNACE = CASE !== "backlit" && !SQUARE && !HIDDEN && !PANE && !FROSTED, [LEFT, RIGHT] = FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 0.9722), 0.9 * (ANISO ?? 0.9722)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? 0.9986 * k : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S));
 const PAGE = `<!doctype html><style>canvas { width: ${SIZE}px; height: ${SIZE}px }</style><canvas></canvas><script type="module">
 // The drawing buffer is kept for the readback after the last frame, of the canvas WebGL2 replaces the page's with,
 // every animation frame's callbacks dropped once the renderer has rendered a fixed count, its own count, not the
@@ -131,6 +133,12 @@ if (${HIDDEN}) {
     await image.decode();
     pane.roughness = new F.RoughnessTexture(image);
   }
+} else if (${FROSTED}) {
+  const sheet = [[[-2, -2], [2, -2], [2, 2]], [[-2, -2], [2, 2], [-2, 2]]].flatMap((t) =>
+    [...t.flatMap(([x, y]) => [x, y, 0]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
+  engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 0, -4), new F.Vector(1, 1, 1), 0.7, 0.05));
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: sheet, material: new F.Material(
+    new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0.7, 0, 1, 1.5), label: "frosted" }));
 } else if (${CASE === "cylinder"}) {
   await (await import("/test/cylinder.mjs")).instanceCylinders(F, engine.scene);
 } else if (${COATED !== undefined}) {
