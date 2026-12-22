@@ -1,5 +1,11 @@
 // The ray, the lights and the reads of the scene's textures the path tracer and the rasterizer share, composed before
 // each, which declares the bindings they read
+// The least a ray leaves a face at p by, where another came to it a way long: four steps of the larger of that way and p's largest
+// coordinate, by which p and the face may lie apart by rounding
+fn roundingLift(p: vec3<f32>, way: f32) -> f32 {
+    return max(max(max(abs(p.x), abs(p.y)), abs(p.z)), way) * exp2(-21.0f);
+}
+
 struct Ray {
     origin: vec3<f32>,
     unit_direction: vec3<f32>,
