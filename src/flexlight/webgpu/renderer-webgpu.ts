@@ -37,7 +37,11 @@ export abstract class RendererWGPU extends Renderer {
         let device = await adapter.requestDevice(/*{requiredFeatures: ["float16"]}*//*{ requiredLimits: { maxBufferSize: 1024 * 1024 * 1024 * 4 }}*/);
         // Shaders that don't compile and every other error of the device
         device.addEventListener("uncapturederror", ({ error }) => console.error("WebGPU failed, the picture may stay black:", error.message));
-        device.lost.then(({ message, reason }) => reason !== "destroyed" && console.error("The graphics device was lost, reload the page:", message));
+        device.lost.then(({ message, reason }) => {
+            if (reason === "destroyed") return;
+            console.error("The graphics device was lost, the picture comes back once the browser gives it back, else reload the page:", message);
+            this.onDeviceLost();
+        });
         return { context, device };
     }
 

@@ -34,6 +34,8 @@ export abstract class Renderer {
     get frameTimeHistory () { return this._frameTimeHistory; }
 
     fpsLimit: number = Infinity;
+    // Set by FlexLight to put a new renderer in this one's place, called when a WebGPU device was lost
+    onDeviceLost: () => void = () => {};
 
     constructor(scene: Scene, canvas: HTMLCanvasElement, camera: Camera, config: Config) {
         this.scene = scene;

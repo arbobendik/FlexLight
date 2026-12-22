@@ -14,6 +14,9 @@ import { RasterizerWGL2 } from "./webgl2/rasterizer.js";
 import { IoType, WebIO } from "./common/io.js";
 import { UI } from "./common/ui.js";
 
+// Milliseconds after a lost WebGPU device in which another one lost isn't replaced
+const RENEWAL_INTERVAL = 60000;
+
 export class FlexLight {
   private _api: ApiType;
   private _canvas: HTMLCanvasElement;
@@ -29,6 +32,14 @@ export class FlexLight {
   // Nothing a renderer made in a lost WebGL2 context is left once the browser gives it back. One function, so a canvas listens once
   private restart = (): void => this.recreateRenderer(this._renderer.type);
 
+  // Not a second time within a minute, so that a scene that loses every device ends in the message
+  private lostAt: number = -Infinity;
+  private renewDevice = (): void => {
+    const sinceLost = performance.now() - this.lostAt;
+    this.lostAt = performance.now();
+    if (sinceLost > RENEWAL_INTERVAL) this.restart();
+  }
+
   constructor (canvas: HTMLCanvasElement) {
     this._api = this.available("webgpu");
     this._canvas = canvas;
@@ -39,6 +50,7 @@ export class FlexLight {
     this._renderer = new (this._api === "webgpu" ? PathTracerWGPU : PathTracerWGL2)(canvas, this._scene, this._camera, this._config);
     this._ui = new UI(this._scene, this._camera);
     canvas.addEventListener("webglcontextrestored", this.restart);
+    this._renderer.onDeviceLost = this.renewDevice;
   }
 
   get api (): ApiType { return this._api; }
@@ -63,6 +75,8 @@ export class FlexLight {
     // Save if renderer was running
     const wasRunning: boolean = this._renderer.halt();
     this._canvas.addEventListener("webglcontextrestored", this.restart);
+    // Nor does the loss of its device start anything, once another renderer draws
+    this._renderer.onDeviceLost = () => {};
     switch (rendererType + this._api) {
       case "pathtracerwebgl2":
         this._renderer = new PathTracerWGL2(this._canvas, this._scene, this._camera, this._config);
@@ -79,6 +93,7 @@ export class FlexLight {
       default:
         throw new Error("Renderer option" + rendererType + "on api" + this._api + "doesn't exist.");
     }
+    this._renderer.onDeviceLost = this.renewDevice;
     // Resume rendering if renderer was running before
     if (wasRunning) this._renderer.render();
   }
