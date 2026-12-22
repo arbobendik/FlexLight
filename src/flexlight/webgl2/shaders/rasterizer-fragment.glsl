@@ -261,6 +261,12 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
     // Rays leave on the face's side, geometry_n pointing to its back: against the smooth normal where it, by the mesh or a
     // normal map, points there too
     geometry_offset = - max(geometry_offset, roundingLift(ray.origin)) * sign(dot(smooth_n, geometry_n));
+    // An opaque face's normal painted into it and away from the view is that of the same facet as its opposite, by which the
+    // BSDF shades: lamps are looked for along it too, the lift staying on its side
+    if (material.transmission == 0.0 && dot(smooth_n, geometry_n) > 0.0 && dot(smooth_n, ray.unit_direction) > 0.0) {
+        smooth_n = - smooth_n;
+        geometry_offset = - geometry_offset;
+    }
 
     float n_dot_v = abs(dot(smooth_n, - ray.unit_direction));
 

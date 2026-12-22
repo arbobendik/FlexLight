@@ -663,6 +663,12 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 float facing = material.transmission > 0.0 || dot(geometry_n, ray.unit_direction) < 0.0 ? 1.0 : -1.0;
                 smooth_n *= facing;
                 geometry_n *= facing;
+                // An opaque face's normal painted into it and away from the view is that of the same facet as its opposite, by which the
+                // BSDF shades: lamps are looked for along it too, the lift staying on its side
+                if (material.transmission == 0.0 && dot(smooth_n, geometry_n) < 0.0 && dot(smooth_n, ray.unit_direction) > 0.0) {
+                    smooth_n = - smooth_n;
+                    geometry_offset = - geometry_offset;
+                }
 
                 float n_dot_v = dot(smooth_n, - ray.unit_direction);
                 vec2 eta = wavelengthEta(material, n_dot_v, wavelength);
