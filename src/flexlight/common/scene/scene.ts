@@ -91,6 +91,12 @@ export class Scene {
         return false;
     }
 
+    // Whether an instance's closed glass absorbs, which the WebGPU path tracer compiles its absorption in for alone
+    get absorption () {
+        for (const { _material: { transmission, absorption }, prototype } of this.instances) if (prototype.closed && transmission > 0 && Math.min(absorption.x, absorption.y, absorption.z) < 1) return true;
+        return false;
+    }
+
     // Whether an instance's material transmits at IOR 1, which shadow rays pass straight through, compiled in for it alone
     get straightThrough () {
         for (const instance of this.instances) if (instance._material.ior === 1 && instance._material.transmission > 0) return true;
