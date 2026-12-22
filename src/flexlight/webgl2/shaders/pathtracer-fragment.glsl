@@ -481,7 +481,6 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
     Ray ray = Ray(origin, normalize(origin - camera));
     uint random_state = init_random_state;
     bool add_ambient = false;
-    bool is_inside = false;
     // The extinction of the closed glass the path is in
     vec3 medium = vec3(0.0);
     uint i = 0u;
@@ -567,6 +566,9 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 material.tangent = transpose(access_instance_transform(hit.instance_index * 2u + 1u).rotation)
                     * radialTangent(hit.instance_index, mat3(t0.xyz, vec3(t0.w, t1.xy), vec3(t1.zw, t2.x)) * geometry_uvw);
             }
+            // Told by the face each ray meets, not kept along the path: a translucent face that transmits lets rays through by its
+            // diffuse lobe too, which counts as no way into glass
+            bool is_inside = material.transmission > 0.0 && dot(ray.unit_direction, geometry_n) > 0.0;
             // If the ray is behind a pane built as one plane, apply Beer's law for absorption to its other side.
             if (is_inside && medium == vec3(0.0)) {
                 // The amount of light transmitted is T = exp(-sigma_a * d).
@@ -709,18 +711,11 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                         bsdf_sampled.unit_direction -= 2.0 * dot(bsdf_sampled.unit_direction, geometry_n) * geometry_n;
                     }
                 }
-                // If the scattered ray is on the opposite side of the surface, we have entered or exited the medium.
-                // Translucent surfaces are thin: the diffuse lobe leaves through to the other side of the face, into no medium
-                bool through = bsdf_sampled.lobe == 0u && rgb_to_greyscale(material.translucent) > 0.0 && dot(bsdf_sampled.unit_direction, geometry_n) < 0.0;
-                if (bsdf_sampled.refracted && !through) {
-                    is_inside = !is_inside;
-                }
-
                 medium = dot(bsdf_sampled.unit_direction, geometry_n) < 0.0 ? behind : front;
                 ray.unit_direction = bsdf_sampled.unit_direction;
                 importancy_factor *= max(bsdf_sampled.throughput, vec3(0.0));
 
-                vec3 out_dir_aligned_normal = is_inside != through ? - smooth_n : smooth_n;
+                vec3 out_dir_aligned_normal = dot(bsdf_sampled.unit_direction, geometry_n) < 0.0 ? - smooth_n : smooth_n;
                 ray.origin += geometry_offset * out_dir_aligned_normal;
             }
         }
