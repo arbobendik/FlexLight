@@ -90,110 +90,108 @@ export interface BVHArrays {
 
 export abstract class BVH<T extends Triangle | IndexedInstance | IndexedPointLight> {
     root: BVHNode<T> | BVHLeaf<T>;
+    private objects: Array<T>;
+    // The objects' boxes as low and negated high, a union the least of each
+    private boxes: Float32Array;
+    // Room for the split of one node after the other
+    private readonly buckets = new Float32Array(BVH_BUCKETS * 6);
+    private readonly counts = new Uint32Array(BVH_BUCKETS);
+    private readonly side = new Float32Array(6);
+    private readonly below = new Float64Array(BVH_BUCKETS);
+    private readonly rest: Uint32Array;
 
-    constructor(objects: Array<T>, maxDepth: number, useBFS: boolean = false) {
-        this.root = useBFS ? this.subdivideTreeBFS(objects, maxDepth) : this.subdivideTreeDFS(objects, maxDepth);
+    constructor(objects: Array<T>, boxes: Float32Array, maxDepth: number, useBFS: boolean = false) {
+        this.objects = objects;
+        this.boxes = boxes;
+        const indices = Uint32Array.from(objects.keys());
+        this.rest = new Uint32Array(objects.length);
+        this.root = useBFS ? this.subdivideTreeBFS(indices, maxDepth) : this.subdivideTreeDFS(indices, maxDepth);
     }
 
     // Union of the objects' boxes
-    private tightenBounding(objects: Array<T>): Bounding {
-        const bounding: Bounding = { min: new Vector(Infinity, Infinity, Infinity), max: new Vector(-Infinity, -Infinity, -Infinity) };
-        for (const { bounding: { min, max } } of objects) for (let axis = 0; axis < 3; axis++) {
-            if (min[axis]! < bounding.min[axis]!) bounding.min[axis] = min[axis]!;
-            if (max[axis]! > bounding.max[axis]!) bounding.max[axis] = max[axis]!;
-        }
-        return bounding;
+    private tightenBounding(objects: Uint32Array): Bounding {
+        const { boxes, side } = this;
+        side.fill(Infinity);
+        for (let i = 0; i < objects.length; i++) for (let k = 0, o = objects[i]! * 6; k < 6; k++) if (boxes[o + k]! < side[k]!) side[k] = boxes[o + k]!;
+        return { min: new Vector(side[0]!, side[1]!, side[2]!), max: new Vector(-side[3]!, -side[4]!, -side[5]!) };
+    }
+
+    // Twice the centre of an object's box
+    private centre(object: number, axis: number): number {
+        return this.boxes[object * 6 + axis]! - this.boxes[object * 6 + axis + 3]!;
     }
 
     // Objects parted between buckets of their boxes' centres where the surface area heuristic is least, each side's cost
-    // its box's area times the leaves it fills; undefined where all centres are one
-    private split(objects: Array<T>): { objectsInBound0: Array<T>, objectsInBound1: Array<T>} | undefined {
-        // Boxes as low and negated high, a union the least of each
-        const boxes = new Float64Array(BVH_BUCKETS * 6), counts = new Uint32Array(BVH_BUCKETS), side = new Float64Array(6), below = new Float64Array(BVH_BUCKETS);
-        let least = Infinity, at = 0, along: ((object: T) => number) | undefined;
+    // its box's area times the leaves it fills; undefined where all centres are one or a side holds more than most
+    private split(objects: Uint32Array, most: number): { objectsInBound0: Uint32Array, objectsInBound1: Uint32Array } | undefined {
+        const { boxes, buckets, counts, side, below, rest } = this;
+        let least = Infinity, at = 0, larger = 0, along: ((object: number) => number) | undefined;
         for (let axis = 0; axis < 3; axis++) {
-            const centre = ({ bounding: { min, max } }: T): number => min[axis]! + max[axis]!;
             let low = Infinity, high = -Infinity;
-            for (const object of objects) low = Math.min(low, centre(object)), high = Math.max(high, centre(object));
+            for (let i = 0; i < objects.length; i++) {
+                const centre = this.centre(objects[i]!, axis);
+                low = Math.min(low, centre), high = Math.max(high, centre);
+            }
             if (low === high) continue;
-            const bucket = (object: T): number => Math.min(Math.trunc(BVH_BUCKETS * (centre(object) - low) / (high - low)), BVH_BUCKETS - 1);
-            boxes.fill(Infinity);
+            const bucket = (object: number): number => Math.min(Math.trunc(BVH_BUCKETS * (this.centre(object, axis) - low) / (high - low)), BVH_BUCKETS - 1);
+            buckets.fill(Infinity);
             counts.fill(0);
-            for (const object of objects) {
-                const b = bucket(object), { min, max } = object.bounding;
-                for (let k = 0; k < 3; k++) {
-                    if (min[k]! < boxes[b * 6 + k]!) boxes[b * 6 + k] = min[k]!;
-                    if (-max[k]! < boxes[b * 6 + k + 3]!) boxes[b * 6 + k + 3] = -max[k]!;
-                }
+            for (let i = 0; i < objects.length; i++) {
+                const b = bucket(objects[i]!);
+                for (let k = 0, o = objects[i]! * 6; k < 6; k++) if (boxes[o + k]! < buckets[b * 6 + k]!) buckets[b * 6 + k] = boxes[o + k]!;
                 counts[b]!++;
             }
             let count = 0;
             // Cost of the side that bucket b joins, never empty, as the outer buckets hold the outer centres
             const join = (b: number): number => {
-                for (let k = 0; k < 6; k++) side[k] = Math.min(side[k]!, boxes[b * 6 + k]!);
+                for (let k = 0; k < 6; k++) side[k] = Math.min(side[k]!, buckets[b * 6 + k]!);
                 count += counts[b]!;
                 const x = side[0]! + side[3]!, y = side[1]! + side[4]!, z = side[2]! + side[5]!;
                 return (x * y + y * z + z * x) * Math.ceil(count / BVH_MAX_INSTANCES_PER_LEAF);
             };
             side.fill(Infinity);
-            for (let b = 0; b < BVH_BUCKETS; b++) below[b] = join(b);
+            for (let b = 0; b < BVH_BUCKETS; b++) below[b] = counts[b] ? join(b) : below[b - 1]!;
             side.fill(Infinity);
             count = 0;
-            for (let b = BVH_BUCKETS - 1; b > 0; b--) {
+            for (let b = BVH_BUCKETS - 1; b > 0; b--) if (counts[b]) {
                 const total = join(b) + below[b - 1]!;
-                if (total < least) least = total, along = bucket, at = b;
+                if (total < least) least = total, along = bucket, at = b, larger = Math.max(count, objects.length - count);
             }
         }
-        if (!along) return undefined;
-        const objectsInBound0: Array<T> = [], objectsInBound1: Array<T> = [];
-        for (const object of objects) (along(object) < at ? objectsInBound0 : objectsInBound1).push(object);
-        return { objectsInBound0, objectsInBound1 };
+        if (!along || larger > most) return undefined;
+        let count0 = 0, count1 = 0;
+        for (let i = 0; i < objects.length; i++) if (along(objects[i]!) < at) objects[count0++] = objects[i]!; else rest[count1++] = objects[i]!;
+        for (let i = 0; i < count1; i++) objects[count0 + i] = rest[i]!;
+        return { objectsInBound0: objects.subarray(0, count0), objectsInBound1: objects.subarray(count0) };
     }
 
 
     // No leaf holds more than BVH_MAX_INSTANCES_PER_LEAF objects or lies below maxDepth, for as many objects as the leaves
     // there hold: a split is taken only if the leaves of the levels left below hold each of its sides, else they are
     // halved by their centres, and what the levels below a node hold is twice what they hold below its children
-    private subdivideTreeDFS(objects: Array<T>, maxDepth: number): BVHNode<T> | BVHLeaf<T> {
-        let stepDFS = (objects: Array<T>, depth: number = 0, startingId: number = 0): { node: BVHNode<T> | BVHLeaf<T>, nextId: number } => {
+    private subdivideTreeDFS(objects: Uint32Array, maxDepth: number): BVHNode<T> | BVHLeaf<T> {
+        // Ids in the order of the nodes' first visits
+        let nextId = 0;
+        const stepDFS = (objects: Uint32Array, depth: number): BVHNode<T> | BVHLeaf<T> => {
+            const id = nextId++;
             // Tighten bounding
             const bounding = this.tightenBounding(objects);
             // Base case: if there are less than BVH_MAX_INSTANCES_PER_LEAF instances, return a leaf
-            if (objects.length <= BVH_MAX_INSTANCES_PER_LEAF) return { node: new BVHLeaf(objects, bounding, startingId), nextId: startingId + 1 };
+            if (objects.length <= BVH_MAX_INSTANCES_PER_LEAF) return new BVHLeaf(Array.from(objects, (object) => this.objects[object]!), bounding, id);
             
-            const split = this.split(objects), half = Math.ceil(objects.length / 2);
-            const most = Math.min(BVH_MAX_INSTANCES_PER_LEAF * 2 ** (maxDepth - depth - 1), objects.length - 1);
-            const fits = split && Math.max(split.objectsInBound0.length, split.objectsInBound1.length) <= most;
-            const axis = BVH.longestAxis(bounding), centre = ({ bounding: { min, max } }: T): number => min[axis] + max[axis];
-            const sorted = fits ? [] : [...objects].sort((a, b) => centre(a) - centre(b));
-            const { objectsInBound0, objectsInBound1 } = fits ? split : { objectsInBound0: sorted.slice(0, half), objectsInBound1: sorted.slice(half) };
-
-            let children: Array<BVHNode<T> | BVHLeaf<T>> = [];
-            // Assign ids to children
-            let nextId = startingId + 1;
-            // Recursively subdivide bounding volumes if respective bounding volumes contain instances
-            if (objectsInBound0.length > 0) {
-                const child = stepDFS(objectsInBound0, depth + 1, nextId);
-                children.push(child.node);
-                nextId = child.nextId;
-            }
-
-            if (objectsInBound1.length > 0) {
-                const child = stepDFS(objectsInBound1, depth + 1, nextId);
-                children.push(child.node);
-                nextId = child.nextId;
-            }
-
-            return { node: new BVHNode(children, bounding, startingId), nextId: nextId };
+            const most = Math.min(BVH_MAX_INSTANCES_PER_LEAF * 2 ** (maxDepth - depth - 1), objects.length - 1), half = Math.ceil(objects.length / 2);
+            const split = this.split(objects, most), axis = BVH.longestAxis(bounding);
+            if (!split) objects.sort((a, b) => this.centre(a, axis) - this.centre(b, axis));
+            const { objectsInBound0, objectsInBound1 } = split ?? { objectsInBound0: objects.subarray(0, half), objectsInBound1: objects.subarray(half) };
+            // Recursively subdivide bounding volumes, neither empty
+            return new BVHNode([stepDFS(objectsInBound0, depth + 1), stepDFS(objectsInBound1, depth + 1)], bounding, id);
         }
-
-
-        return stepDFS(objects, 0, 0).node;
+        return stepDFS(objects, 0);
     }
 
-    private subdivideTreeBFS(objects: Array<T>, maxDepth: number = Infinity): BVHNode<T> | BVHLeaf<T> {
+    private subdivideTreeBFS(objects: Uint32Array, maxDepth: number = Infinity): BVHNode<T> | BVHLeaf<T> {
         // Helper type to track nodes that need processing
-        type QueueItem = { objects: Array<T>, depth: number, parent: BVHNode<T> | undefined };
+        type QueueItem = { objects: Uint32Array, depth: number, parent: BVHNode<T> | undefined };
         // Initialize queue with root level
         const queue: Array<QueueItem> = [{ objects, depth: 0, parent: undefined }];
         // Map to store created nodes, keyed by their id
@@ -209,9 +207,9 @@ export abstract class BVH<T extends Triangle | IndexedInstance | IndexedPointLig
             return node;
         }
 
-        const setLeaf = (objects: Array<T>, bounding: Bounding, parent: BVHNode<T> | undefined): BVHLeaf<T> => {
+        const setLeaf = (objects: Uint32Array, bounding: Bounding, parent: BVHNode<T> | undefined): BVHLeaf<T> => {
             const id = nextAvailableId++;
-            let leaf = new BVHLeaf(objects, bounding, id);
+            let leaf = new BVHLeaf(Array.from(objects, (object) => this.objects[object]!), bounding, id);
             if (parent) parent.children.push(leaf);
             nodesMap.set(id, leaf);
             return leaf;
@@ -231,7 +229,7 @@ export abstract class BVH<T extends Triangle | IndexedInstance | IndexedPointLig
             }
 
             // Try to split the node
-            const split = this.split(currentObjects);
+            const split = this.split(currentObjects, Infinity);
             // Create temporary node with empty children array
             const node = setNode(bounding, parent);
             // If split not possible, create flat tree
@@ -286,8 +284,8 @@ export abstract class BVH<T extends Triangle | IndexedInstance | IndexedPointLig
         }
     }
 
-    protected static longestAxis(bounding: Bounding): "x" | "y" | "z" {
+    protected static longestAxis(bounding: Bounding): number {
         const diff = vector_difference(bounding.max, bounding.min);
-        return diff.x > diff.y && diff.x > diff.z ? "x" : diff.y > diff.z ? "y" : "z";
+        return diff.x > diff.y && diff.x > diff.z ? 0 : diff.y > diff.z ? 1 : 2;
     }
 }
