@@ -97,6 +97,8 @@
 // (argument glasslayer), and through the block's side alone, an open pane that absorbs nothing (argument glassopen),
 // 12 / (PI * 6.25), within 0.5%, the frosted and ReSTIR's 2%. A lamp's light starts on its surface, on average two thirds of
 // its radius nearer than its middle, and is absorbed over that much less.
+// ridges.mjs's ridges (argument ridges), as triangles and as a normal map, return the same seen flat, path traced and
+// rasterized (mode raster).
 // The metal's square drawing two samples per pixel in the middle third of its frames (mode samples) holds its albedo still,
 // as a frame is the mean of its samples, however many. Black until its last frame but one and white in the last (mode
 // changed), it has its albedo in that one frame through ReSTIR, within 2%, whose black samples weigh nothing there. That one
@@ -104,6 +106,7 @@
 import { spawnSync } from "node:child_process";
 import { create, globals } from "webgpu";
 import { deviation, instanceCylinders } from "./cylinder.mjs";
+import { alike, instanceRidges, RIDGE_TEXEL } from "./ridges.mjs";
 
 // The slab's and the pane's means, against half their light, hold at 16 x 16 pixels after 16 frames, far above their
 // noise; glass keeps 64 x 64, its few black pixels the loss it guards against
@@ -376,7 +379,7 @@ else if (MATERIAL === "shell") {
   // A white sky: the walk reads texels times 255, so 1 / 255, which half floats hold to 1.5e-5
   engine.scene.environmentMap = { imageArray: new Float16Array(4 * 2 * 3).fill(1 / 255), imageSize: new F.Vector(4, 2), gamma: 1, exposure: 1 };
 }
-else engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles, material, label: "prism" })).transform.scale(new F.Vector(...SCALE));
+else if (MATERIAL !== "ridges") engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles, material, label: "prism" })).transform.scale(new F.Vector(...SCALE));
 // The raster's twin in world space, on the left
 if (twin) triangles.length = 0, [[0, 1, 2], [0, 2, 3]].forEach((t) => push(t.map((k) => metal[k].map((c, i) => c - twin * (i === 0))),
   t.map(() => [0, tilt, 0.5]))), engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles, material, label: "twin" }));
@@ -404,7 +407,7 @@ if (MATERIAL === "lit" || MATERIAL === "translucent" || MATERIAL === "glossy" ||
     material: MATERIAL === "lamp" ? new F.Material(new F.Vector(0.25, 0.25, 0.25), new F.Vector(0.75, 0.75, 0.75), 0, 1, 0)
       : new F.Material(new F.Vector(0, 0, 0), new F.Vector(1, 1, 1), 1, 0, 0, 1), label: "box" }));
 }
-engine.scene.ambientLight = GLASS || MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "bumped" || MATERIAL === "border" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
+engine.scene.ambientLight = GLASS || MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "bumped" || MATERIAL === "border" || MATERIAL === "ridges" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
 engine.camera.position = new F.Vector(0, 0.5, 3);
 engine.camera.direction = new F.Vector(0, 0.15);
 if (MODE === "raster") engine.renderer = "rasterizer";
@@ -418,6 +421,11 @@ else if (square || thin || GLASS || MATERIAL === "lamp" || MATERIAL === "leaning
   engine.camera.fov = twin || MATERIAL === "cylinder" || MATERIAL === "shell" ? 40 : 1;
 // Off the diagonal of the box's walls and the sheet, an edge its rays would slip through
 if (MATERIAL === "lamp" || MATERIAL === "leaning" || MATERIAL === "mirrored") engine.camera.position = new F.Vector(0.3, 0.1, 3);
+if (MATERIAL === "ridges") {
+  const data = Uint8ClampedArray.from({ length: 64 }, (_, i) => RIDGE_TEXEL[i % 4]);
+  document.createElement = () => ({ getContext: () => ({ drawImage: () => {}, getImageData: () => ({ data }) }) });
+  await instanceRidges(F, engine.scene, engine.camera, new F.NormalTexture({ width: 4, height: 4 }));
+}
 
 // Each frame's estimate summed per pixel, then the bounds checked over their mean
 const channels = [0, 1, 2].map(() => new Float64Array(SIZE * SIZE)), sum = new Float64Array(SIZE * SIZE);
@@ -485,6 +493,7 @@ engine.renderer.renderFrame = async (...args) => {
   if (MATERIAL === "raster") process.exit((twin ? Math.abs(difference) < 4 * differenceError : first.size > 1) ? 0 : 1);
   // The halves' means, of the columns left and right of the middle but the two next to it on either side
   const half = (x) => { const side = pixels.filter((_, p) => x * (p % SIZE + 0.5 - SIZE / 2) > 2); return side.reduce((a, b) => a + b) / side.length; };
+  if (MATERIAL === "ridges") console.log(`ridges ${half(-1).toFixed(4)}, mapped ${half(1).toFixed(4)}`), process.exit(alike(half(-1), half(1)) ? 0 : 1);
   if (backlit) console.log(`halves ${half(-1).toFixed(4)} and ${half(1).toFixed(4)} of ${BACKLIT.toFixed(4)} and half of it`),
     process.exit(Math.abs(half(-1) / BACKLIT - 1) < 0.02 && Math.abs(half(1) / BACKLIT - 0.5) < 0.01 ? 0 : 1);
   // A derived value met within four standard errors path traced, within 2% through ReSTIR
