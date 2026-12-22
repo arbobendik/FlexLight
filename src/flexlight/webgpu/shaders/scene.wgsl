@@ -164,13 +164,10 @@ fn shadowTraverseTriangleBVH(instance_index: u32, ray: Ray, l: f32, two_sided: b
     let instance_bvh_offset: u32 = instance_uint[instance_uint_offset + 1u];
     let instance_vertex_offset: u32 = instance_uint[instance_uint_offset + 2u];
 
-    var stack_index: u32 = 1u;
-    triangle_stack[0] = 0u;
+    var stack_index: u32 = 0u;
+    var node_index: u32 = 0u;
 
-    while (stack_index > 0u && stack_index < 24u) {
-        stack_index -= 1u;
-        let node_index: u32 = triangle_stack[stack_index];
-
+    while (stack_index < 24u) {
         let bvh_offset: u32 = instance_bvh_offset + node_index * BVH_TRIANGLE_SIZE;
         let vertex_offset: u32 = instance_vertex_offset + node_index * TRIANGLE_BOUNDING_VERTICES_SIZE;
 
@@ -207,10 +204,16 @@ fn shadowTraverseTriangleBVH(instance_index: u32, ray: Ray, l: f32, two_sided: b
                 stack_index += 1u;
             }
             if (min(dist0, dist1) != POW32) {
-                triangle_stack[stack_index] = near_child;
-                stack_index += 1u;
+                node_index = near_child;
+                continue;
             }
         }
+        // Go on with the last child on the stack
+        if (stack_index == 0u) {
+            break;
+        }
+        stack_index -= 1u;
+        node_index = triangle_stack[stack_index];
     }
 
     // If nothing was hit, return false (not in shadow)
@@ -220,13 +223,10 @@ fn shadowTraverseTriangleBVH(instance_index: u32, ray: Ray, l: f32, two_sided: b
 // Simplified rayTracer to only test if ray intersects anything
 fn shadowTraverseInstanceBVH(ray: Ray, l: f32, two_sided: bool) -> bool {
     // Get texture size as max iteration value
-    var stack_index: u32 = 1u;
-    instance_stack[0] = 0u;
+    var stack_index: u32 = 0u;
+    var node_index: u32 = 0u;
 
-    while (stack_index > 0u && stack_index < 16u) {
-        stack_index -= 1u;
-        let node_index: u32 = instance_stack[stack_index];
-
+    while (stack_index < 16u) {
         let bvh_offset: u32 = node_index * BVH_INSTANCE_SIZE;
         let vertex_offset: u32 = node_index * INSTANCE_BOUNDING_VERTICES_SIZE;
 
@@ -266,16 +266,22 @@ fn shadowTraverseInstanceBVH(ray: Ray, l: f32, two_sided: bool) -> bool {
                 }
             }
         } else {
-            // If node is an AABB, push children to stack, furthest first
+            // If node is an AABB, push the further child to stack and go on with the nearer one
             if (dist_far != POW32) {
                 instance_stack[stack_index] = far_child;
                 stack_index += 1u;
             }
             if (dist_near != POW32) {
-                instance_stack[stack_index] = near_child;
-                stack_index += 1u;
+                node_index = near_child;
+                continue;
             }
         }
+        // Go on with the last child on the stack
+        if (stack_index == 0u) {
+            break;
+        }
+        stack_index -= 1u;
+        node_index = instance_stack[stack_index];
     }
     // If nothing was hit, return false (not in shadow)
     return false;
