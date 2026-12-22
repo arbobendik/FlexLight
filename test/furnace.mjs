@@ -66,7 +66,10 @@
 // and, through ReSTIR, its channels' means over eight independent realisations within 2%, its single pixels above one
 // or black at one wavelength. The metal's square set to transmit, of roughness 0.5 (argument clearmetal), is opaque all
 // the same: its left half returns what its right half does, which isn't set to transmit, within 0.004. Path traced, its wavelength stratified over each pixel's samples, the pixels' spread
-// about each channel's mean stays under 0.06 (0.03 measured; 0.18 drawn unstratified). A closed slab 4 x 4 x 0.05,
+// about each channel's mean stays under 0.06 (0.03 measured; 0.18 drawn unstratified). A pane of the same glass with
+// parallel faces (argument dispersivepane) sends every wavelength on the way it came, so that the white around it stays
+// white in each pixel, each channel within 2% of one after 64 frames, path traced and through ReSTIR, without specks of
+// colour. A closed slab 4 x 4 x 0.05,
 // smooth, its corner normals the diagonals of the faces meeting there, lets light through from where rays enter it,
 // not from a start lifted past its far side: of white Translucent BSDF lit from behind by the black square emitting
 // white a quarter below it (argument slab), more than half of it; of rough clear glass of IOR 1.5 a quarter above the
@@ -386,14 +389,16 @@ else if (MATERIAL === "leaning" && MODE === "raster") {
   engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 0, 4000), new F.Vector(1, 1, 1), 2.5e7, 20));
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: plate, material: new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 1, 0, 0, 1), label: "plate" }));
 }
-else if (MATERIAL === "mirrored") {
+else if (MATERIAL === "mirrored" || MATERIAL === "dispersivepane") {
   const box = [];
   for (let k = 0; k < 3; k++) for (const s of [-1, 1]) {
     const p = (u, v) => { const q = []; q[k] = 0.5 * s; q[(k + 1) % 3] = 0.5 * u * s; q[(k + 2) % 3] = 0.5 * v; return q; }, n = [0, 1, 2].map((j) => j === k ? s : 0);
     for (const t of [[p(-1, -1), p(1, -1), p(1, 1)], [p(-1, -1), p(1, 1), p(-1, 1)]]) box.push(...t.flat(), ...n, ...n, ...n, 0, 0, 0, 0, 0, 0);
   }
-  engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 2000, 2000 * Math.sqrt(3)), new F.Vector(1, 1, 1), 2.5e7, 20));
-  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: box, material: new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 1, 0, 0, 1), label: "box" })).transform.scale(new F.Vector(-1, 1, 1));
+  if (MATERIAL === "dispersivepane") engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: box, label: "pane", material: Object.assign(
+    new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0, 0, 1, 1.5), { abbeNumber: 20 }) })).transform.scale(new F.Vector(4, 4, 0.05));
+  else engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 2000, 2000 * Math.sqrt(3)), new F.Vector(1, 1, 1), 2.5e7, 20)),
+    engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: box, material: new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 1, 0, 0, 1), label: "box" })).transform.scale(new F.Vector(-1, 1, 1));
 }
 else if (MATERIAL === "leaning") {
   const black = new F.Vector(0, 0, 0), white = new F.Vector(1, 1, 1);
@@ -470,10 +475,10 @@ if (MATERIAL === "raster") engine.renderer = "rasterizer",
 if (MATERIAL in LAMPLIT || MATERIAL === "groove" || MATERIAL === "moved" || MATERIAL === "plate" || MATERIAL in FACES || MATERIAL in BRIGHT || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" || MATERIAL === "upright" || MATERIAL === "border")
   engine.camera.position = new F.Vector(placed(MATERIAL), 0, away(MATERIAL)), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 1;
 else if (MATERIAL === "hidden") engine.camera.position = new F.Vector(5, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 60;
-else if (square || MATERIAL === "bumpwhite" || thin || GLASS || MATERIAL === "lamp" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "cylinder" || MATERIAL === "shell") engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0),
+else if (square || MATERIAL === "bumpwhite" || thin || GLASS || MATERIAL === "lamp" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "dispersivepane" || MATERIAL === "cylinder" || MATERIAL === "shell") engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0),
   engine.camera.fov = twin || MATERIAL === "cylinder" || MATERIAL === "shell" ? 40 : 1;
 // Off the diagonal of the box's walls and the sheet, an edge its rays would slip through
-if (MATERIAL === "lamp" || MATERIAL === "leaning" || MATERIAL === "mirrored") engine.camera.position = new F.Vector(0.3, 0.1, 3);
+if (MATERIAL === "lamp" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "dispersivepane") engine.camera.position = new F.Vector(0.3, 0.1, 3);
 
 // Each frame's estimate summed per pixel, then the bounds checked over their mean
 const channels = [0, 1, 2].map(() => new Float64Array(SIZE * SIZE)), sum = new Float64Array(SIZE * SIZE);
@@ -566,6 +571,10 @@ engine.renderer.renderFrame = async (...args) => {
   if (MATERIAL in FACES) console.log(`face ${mean.toFixed(4)} of ${FACES[MATERIAL].toFixed(4)}`), process.exit(Math.abs(mean / FACES[MATERIAL] - 1) < 0.03 ? 0 : 1);
   if (MATERIAL in BRIGHT) console.log(`single frames ${mean.toFixed(1)} and pictures ${still[1][1].toFixed(1)} of ${BRIGHT[MATERIAL].toFixed(1)}`),
     process.exit([mean, still[1][1]].every((v) => Math.abs(v / BRIGHT[MATERIAL] - 1) < 0.03) ? 0 : 1);
+  if (MATERIAL === "dispersivepane") {
+    const off = channels.map((c) => Math.max(...c.map((v) => Math.abs(v / FRAMES - 1))));
+    console.log(`channels' farthest pixels off white by ${off.map((o) => o.toFixed(4)).join(", ")}`), process.exit(off.every((o) => o < 0.02) ? 0 : 1);
+  }
   if (MATERIAL === "groove") process.exit(grooved(pixels, SIZE) ? 0 : 1);
   if (MATERIAL === "cylinder") console.log(`columns within ${(100 * deviation((p) => pixels[p], SIZE)).toFixed(2)}% of their mirror images`),
     process.exit(deviation((p) => pixels[p], SIZE) < 0.02 ? 0 : 1);
