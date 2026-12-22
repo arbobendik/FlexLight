@@ -121,6 +121,7 @@ interface EngineState {
   anisotropic: boolean;
   coat: boolean;
   dispersion: boolean;
+  roughGlass: boolean;
   straightThrough: boolean;
   environmentMap: EnvironmentMap | undefined;
   renderResolution: number;
@@ -146,7 +147,7 @@ export class PathTracerWGPU extends RendererWGPU {
   // View matrix and camera position of the previous frame for reprojection
   private previousView: Array<number> = new Array(16).fill(0);
   private engineState: EngineState = {
-    temporal: false, restir: false, translucent: false, sheen: false, anisotropic: false, coat: false, dispersion: false, straightThrough: false,
+    temporal: false, restir: false, translucent: false, sheen: false, anisotropic: false, coat: false, dispersion: false, roughGlass: false, straightThrough: false,
     environmentMap: undefined, renderResolution: 0, antialiasing: undefined
   };
 
@@ -406,7 +407,7 @@ export class PathTracerWGPU extends RendererWGPU {
   }
 
   private compileCompute(device: GPUDevice, bindGroupLayouts: PathTracerBindGroupLayouts): Promise<GPUComputePipeline> {
-    const compute = { entryPoint: "compute", constants: { RESTIR_USED: 0, TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) } };
+    const compute = { entryPoint: "compute", constants: { RESTIR_USED: 0, TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), ROUGH_GLASS: Number(this.engineState.roughGlass), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) } };
     const key = JSON.stringify(compute);
     if (this.compiled?.device !== device || this.compiled.key !== key) {
       this.compiled = { device, key, pipeline: device.createComputePipelineAsync({ label: "compute pipeline",
@@ -456,6 +457,7 @@ export class PathTracerWGPU extends RendererWGPU {
     this.engineState.anisotropic = this.scene.anisotropic;
     this.engineState.coat = this.scene.coat;
     this.engineState.dispersion = this.scene.dispersion;
+    this.engineState.roughGlass = this.scene.roughGlass;
     this.engineState.straightThrough = this.scene.straightThrough;
     // An environment loaded after the start is uploaded by preparing the engine again
     this.engineState.environmentMap = this.scene.environmentMap;
@@ -463,7 +465,7 @@ export class PathTracerWGPU extends RendererWGPU {
 
     const bindGroupLayouts = this.createBindGroupLayouts(device);
     const pipelines = this.createPipelines(device, bindGroupLayouts);
-    this.restir = this.engineState.restir ? new ReSTIR(device, PATHTRACER_COMPUTE_SHADER, [bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout], { TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) }) : undefined;
+    this.restir = this.engineState.restir ? new ReSTIR(device, PATHTRACER_COMPUTE_SHADER, [bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout], { TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), ROUGH_GLASS: Number(this.engineState.roughGlass), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) }) : undefined;
     // Each frame gives the render passes its attachment to write into
     const renderPassDescriptor: GPURenderPassDescriptor = { colorAttachments: [] };
     // Create uniform buffer for shader uniforms, calculate uniform buffer size
@@ -511,7 +513,7 @@ export class PathTracerWGPU extends RendererWGPU {
   ) {
     if (!this.isRunning) return;
     // Check if recompile is required
-    if (this.engineState.temporal !== this.config.temporal || this.engineState.restir !== this.config.restir || this.engineState.renderResolution !== this.config.renderResolution || this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.coat !== this.scene.coat || this.engineState.dispersion !== this.scene.dispersion || this.engineState.straightThrough !== this.scene.straightThrough || this.engineState.environmentMap !== this.scene.environmentMap) {
+    if (this.engineState.temporal !== this.config.temporal || this.engineState.restir !== this.config.restir || this.engineState.renderResolution !== this.config.renderResolution || this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.coat !== this.scene.coat || this.engineState.dispersion !== this.scene.dispersion || this.engineState.roughGlass !== this.scene.roughGlass || this.engineState.straightThrough !== this.scene.straightThrough || this.engineState.environmentMap !== this.scene.environmentMap) {
       // Unbind GPUBuffers
       Prototype.triangleManager.releaseGPUBuffer();
       Prototype.BVHManager.releaseGPUBuffer();

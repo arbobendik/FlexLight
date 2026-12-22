@@ -101,6 +101,8 @@ override ANISOTROPY: bool = false;
 override COAT: bool = false;
 // Whether the scene has a dispersive material: without, dispersion compiles out
 override DISPERSION: bool = false;
+// Whether the scene has rough glass: without, light's second meeting with it compiles out
+override ROUGH_GLASS: bool = false;
 // Whether closed coloured glass absorbs a path's whole way through it: without, only the way between its own faces
 override ABSORPTION: bool = false;
 // Whether the scene has a transmissive material of IOR 1: without, every occluder blocks shadow rays
