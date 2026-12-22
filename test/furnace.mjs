@@ -83,6 +83,8 @@
 // bumped), lit by a point light off to the side: where its v runs up the floor, where u runs left there, mirrored, and
 // where v runs down, each a third of the image, it returns the Lambert term of the normal the image's directions give in
 // the world, within 3%, path traced or rasterized (mode raster), so that a bump bulges and a dent does not.
+// An .obj file's square bears the image of a white upper and a black lower half (argument upright) the right way up, as
+// its v grows up the image, on the left; on the right, read as a file whose v grows down (vDown), upside down.
 // The metal's square drawing two samples per pixel in the middle third of its frames (mode samples) holds its albedo still,
 // as a frame is the mean of its samples, however many.
 import { spawnSync } from "node:child_process";
@@ -259,6 +261,17 @@ else if (MATERIAL === "lamp") {
     material: new F.Material(black, black, 1, 0, 0, 1), label: "aside" }));
   engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 0, -1), black, 0, 1));
 }
+else if (MATERIAL === "upright") {
+  const data = Uint8ClampedArray.from({ length: 64 }, (_, i) => i < 32 || i % 4 === 3 ? 255 : 0);
+  document.createElement = () => ({ getContext: () => ({ drawImage: () => {}, getImageData: () => ({ data }) }) });
+  for (const down of [false, true]) {
+    const [a, b] = down ? [0, 1] : [-1, 0];
+    globalThis.fetch = async () => ({ text: async () => `v ${a} -0.04 0\nv ${b} -0.04 0\nv ${b} 0.04 0\nv ${a} 0.04 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1 2/2 3/3 4/4` });
+    const square = engine.scene.instance(await F.Prototype.fromObjStatic("square.obj", undefined, down));
+    square.albedo = new F.AlbedoTexture({ width: 4, height: 4 });
+    [square.material.roughness, square.material.ior] = [1, 1];
+  }
+}
 else if (MATERIAL === "leaning" && MODE === "raster") {
   // The plate spans x and the slope [0, -s, c], its front wound along [0, c, s], its back 0.05 behind it
   const [c, s] = [Math.cos(11 * Math.PI / 180), Math.sin(11 * Math.PI / 180)], p = (u, v, d) => [u, -s * v - c * d, c * v - s * d];
@@ -344,7 +357,7 @@ if (MODE === "raster") engine.renderer = "rasterizer";
 if (MATERIAL === "raster") engine.renderer = "rasterizer",
   engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 1, 2), new F.Vector(1, 1, 1), 10, 0.5));
 // The wall beside the slab, which the hidden face's smooth normals tilt toward
-if (MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" || MATERIAL === "bumped")
+if (MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" || MATERIAL === "bumped" || MATERIAL === "upright")
   engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 1;
 else if (MATERIAL === "hidden") engine.camera.position = new F.Vector(5, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 60;
 else if (square || thin || MATERIAL === "lamp" || MATERIAL === "leaning" || MATERIAL === "cylinder" || MATERIAL === "shell") engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0),
@@ -395,6 +408,11 @@ engine.renderer.renderFrame = async (...args) => {
   if (MATERIAL === "slab" || MATERIAL === "glasspane") console.log(`${MATERIAL} ${mean.toFixed(4)}`),
     process.exit(mean > 0.5 * (MATERIAL === "slab" ? 1 : PANE) ? 0 : 1);
   if (MATERIAL === "pane") console.log(`floor ${(mean / PANE).toFixed(4)} of ${PANE.toFixed(4)}`), process.exit(Math.abs(mean / PANE - 1) < 0.03 ? 0 : 1);
+  if (MATERIAL === "upright") {
+    const [top, bottom] = [0, 1].map((row) => [0, 1].map((side) => { const px = pixels.filter((_, i) => Math.floor(i / SIZE / SIZE * 4) === 3 * row && Math.floor(i % SIZE / SIZE * 4) === 3 * side); return px.reduce((a, b) => a + b) / px.length; }));
+    console.log(`top ${top.map((m) => m.toFixed(4)).join(", ")}, bottom ${bottom.map((m) => m.toFixed(4)).join(", ")}`);
+    process.exit(top[0] > 0.9 && bottom[1] > 0.9 && top[1] < 0.1 && bottom[0] < 0.1 ? 0 : 1);
+  }
   if (MATERIAL === "bumped") {
     const thirds = [0, 1, 2].map((k) => { const px = pixels.filter((_, i) => Math.abs(i % SIZE + 0.5 - (k + 0.5) * SIZE / 3) < SIZE / 12); return px.reduce((a, b) => a + b) / px.length; });
     console.log(`thirds ${thirds.map((m) => m.toFixed(4)).join(", ")} of ${BUMPS.map((m) => m.toFixed(4)).join(", ")}`);

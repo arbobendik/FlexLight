@@ -47,7 +47,7 @@ const loadObj = async function* (model: string): AsyncGenerator<Prototype> {
     console.log('Loading ' + model);
     const objPath = staticPath + 'objects/' + model + '.obj';
     const mtlPath = staticPath + 'objects/' + model + '.mtl';
-    let prototypeGenerator = Prototype.fromObj(objPath, mtlPath);
+    let prototypeGenerator = Prototype.fromObj(objPath, mtlPath, true);
     // yield prototypeGenerator;
     for await (let prototype of prototypeGenerator) yield prototype;
 }
