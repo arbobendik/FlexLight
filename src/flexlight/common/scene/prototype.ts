@@ -84,16 +84,20 @@ export class Prototype {
         return new Prototype(objectPrototype.triangles, bvhArrays.bvh, bvhArrays.boundingVertices, bounding, objectPrototype.material, objectPrototype.label);
     }
 
-    // Construct from GLTF file
-    static async *fromGltf(gltfPath: string): AsyncGenerator<Prototype> {
-        // Parse GLTF file
-        const prototypeArrayGenerator: AsyncGenerator<ObjectPrototype> = GltfParser.parse(gltfPath);
+    // Construct prototypes from a parser's objects
+    private static async *fromObjects(prototypeArrayGenerator: AsyncGenerator<ObjectPrototype>): AsyncGenerator<Prototype> {
         // Construct prototype
         for await (const prototypeArray of prototypeArrayGenerator) {
             console.log("Object triangle count:", prototypeArray.triangles.length / TRIANGLE_SIZE);
             console.log("Object prototype material", prototypeArray.material);
             yield Prototype.fromTriangleArray(prototypeArray);
         }
+    }
+
+    // Construct from GLTF file
+    static async *fromGltf(gltfPath: string): AsyncGenerator<Prototype> {
+        // Parse GLTF file
+        yield* Prototype.fromObjects(GltfParser.parse(gltfPath));
     }
 
     // Construct from OBJ file, whose v grows up the image as the format has it, or down with vDown
@@ -104,12 +108,7 @@ export class Prototype {
         // Parse OBJ file
         const prototypeArrayGenerator: AsyncGenerator<ObjectPrototype> = ObjParser.parse(objPath, materials, true, vDown);
         console.log("Prototype array generator", prototypeArrayGenerator);
-        // Construct prototype
-        for await (const prototypeArray of prototypeArrayGenerator) {
-            console.log("Object triangle count:", prototypeArray.triangles.length / TRIANGLE_SIZE);
-            console.log("Object prototype material", prototypeArray.material);
-            yield Prototype.fromTriangleArray(prototypeArray);
-        }
+        yield* Prototype.fromObjects(prototypeArrayGenerator);
     }
 
     static async fromObjStatic(objPath: string, mtlPath: string | undefined = undefined, vDown: boolean = false): Promise<Prototype> {
