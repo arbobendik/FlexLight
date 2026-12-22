@@ -594,14 +594,43 @@ fn loadReservoir(source: texture_2d_array<u32>, p: vec2<i32>) -> Reservoir {
         select((l4.z >> 27u) << 24u, 0u, l4.z == UINT_MAX));
 }
 
-fn storeReservoir(destination: texture_storage_2d_array<rgba32uint, write>, p: vec2<i32>, r: Reservoir, x1: Hit) {
-    textureStore(destination, p, 0, vec4<u32>(r.seed, r.path, bitcast<u32>(r.w), bitcast<u32>(r.c)));
-    textureStore(destination, p, 1, vec4<u32>(bitcast<vec3<u32>>(r.f), bitcast<u32>(r.jac)));
-    textureStore(destination, p, 2, r.rc);
-    textureStore(destination, p, 3, vec4<u32>(bitcast<vec3<u32>>(r.dir), bitcast<u32>(r.radiance.x)));
-    textureStore(destination, p, 4, vec4<u32>(bitcast<vec2<u32>>(r.radiance.yz),
-        select(x1.instance_index | (extractBits(r.bounces, 24u, 5u) << 27u), UINT_MAX, x1.instance_index == UINT_MAX),
-        x1.triangle_index));
+fn reservoirLayers(r: Reservoir, x1: Hit) -> array<vec4<u32>, 5> {
+    return array<vec4<u32>, 5>(
+        vec4<u32>(r.seed, r.path, bitcast<u32>(r.w), bitcast<u32>(r.c)),
+        vec4<u32>(bitcast<vec3<u32>>(r.f), bitcast<u32>(r.jac)),
+        r.rc,
+        vec4<u32>(bitcast<vec3<u32>>(r.dir), bitcast<u32>(r.radiance.x)),
+        vec4<u32>(bitcast<vec2<u32>>(r.radiance.yz),
+            select(x1.instance_index | (extractBits(r.bounces, 24u, 5u) << 27u), UINT_MAX, x1.instance_index == UINT_MAX),
+            x1.triangle_index));
+}
+
+// FlexKernels' stores, one per texture, as Firefox lets none be written that is a function's argument
+fn storeReservoirInitial(p: vec2<i32>, r: Reservoir, x1: Hit) {
+    let layers: array<vec4<u32>, 5> = reservoirLayers(r, x1);
+    textureStore(reservoir_initial_out, p, 0, layers[0]);
+    textureStore(reservoir_initial_out, p, 1, layers[1]);
+    textureStore(reservoir_initial_out, p, 2, layers[2]);
+    textureStore(reservoir_initial_out, p, 3, layers[3]);
+    textureStore(reservoir_initial_out, p, 4, layers[4]);
+}
+
+fn storeReservoirTemporal(p: vec2<i32>, r: Reservoir, x1: Hit) {
+    let layers: array<vec4<u32>, 5> = reservoirLayers(r, x1);
+    textureStore(reservoir_temp_out, p, 0, layers[0]);
+    textureStore(reservoir_temp_out, p, 1, layers[1]);
+    textureStore(reservoir_temp_out, p, 2, layers[2]);
+    textureStore(reservoir_temp_out, p, 3, layers[3]);
+    textureStore(reservoir_temp_out, p, 4, layers[4]);
+}
+
+fn storeReservoirPrevious(p: vec2<i32>, r: Reservoir, x1: Hit) {
+    let layers: array<vec4<u32>, 5> = reservoirLayers(r, x1);
+    textureStore(reservoir_prev_out, p, 0, layers[0]);
+    textureStore(reservoir_prev_out, p, 1, layers[1]);
+    textureStore(reservoir_prev_out, p, 2, layers[2]);
+    textureStore(reservoir_prev_out, p, 3, layers[3]);
+    textureStore(reservoir_prev_out, p, 4, layers[4]);
 }
 
 // Layer 4's z: instance, bits 27-31 the transparent bounces
