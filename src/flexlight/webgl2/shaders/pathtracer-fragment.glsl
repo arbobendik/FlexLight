@@ -298,7 +298,7 @@ vec3 glassExtinction(Material material) {
 }
 
 // front and behind: the extinction on each side of the face
-SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float eta_i, float eta_o, Ray camera_ray, uint init_random_state, Facets facets, vec3 smooth_n, vec3 geometry_n, float geometry_offset, vec3 light_offset_dir) {
+SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float eta_i, float eta_o, Ray camera_ray, uint init_random_state, Facets facets, vec3 smooth_n, vec3 geometry_n, float geometry_offset, vec2 light_offset) {
     uint m = light_count + 1u;
     // If no lights, return emissive color
     if (m <= 1u) {
@@ -381,12 +381,16 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
             intensity = light_area * triangle_count * light_n_dot_ml;
         } else if (light.is_area_light == 0.0) {
             // CASE 1: Point light
-            // Yeild random vector in sphere to simulate point light volume and update state
-            light_position = light.position + light_offset_dir * light.variance;
+            // Uniform over the cone the light's sphere fills, as FlexKernels' walk samples it, as far as the sphere's centre
+            float d = distance(light.position, camera_ray.origin);
+            light_position = camera_ray.origin + d * sampleSphere(light.position, light.variance, camera_ray.origin, light_offset.x, light_offset.y);
             // Calculate light direction
             start = liftedStart(camera_ray.origin, smooth_n, geometry_n, geometry_offset, material, light_position);
             dir = light_position - start;
-            intensity = light.intensity;
+            // Radiance I / (PI R^2) times the cone's solid angle, 2 PI sin^2 / (1 + cos_theta_max), 4 PI inside, sin^2 = (R / d)^2
+            // => I / d^2 * 2 / (1 + cos_theta_max), I / d^2 * 4 / sin^2 inside
+            float sin2 = light.variance * light.variance / (d * d);
+            intensity = light.intensity * (sin2 < 1.0 ? 2.0 / (1.0 + sqrt(1.0 - sin2)) : 4.0 / sin2);
         }
 
         float len = length(dir);
@@ -481,11 +485,12 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
     // The extinction of the closed glass the path is in
     vec3 medium = vec3(0.0);
     uint i = 0u;
-    // Precalculate random sphere
-    RandomSphere light_offset_sphere = random_sphere(random_state);
-    vec3 light_offset_dir = light_offset_sphere.value;
+    // Precalculate where in their cones the point lights are sampled
+    Random light_offset_u = pcg(random_state);
+    Random light_offset_v = pcg(light_offset_u.state);
+    vec2 light_offset = vec2(light_offset_u.value, light_offset_v.value);
 
-    random_state = light_offset_sphere.state;
+    random_state = light_offset_v.state;
     bool direct_light_emission = true;
     // The sampled lobe's density of the ray leaving a vertex that sampled lights, 0 where it sampled none
     float nee_pdf = 0.0;
@@ -670,7 +675,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 bool nee = neeDecision(material, n_dot_v, eta_i, eta_o);
                 if (nee) {
                     // Do NEE
-                    SampledColor local_sampled = reservoirSample(material, front, behind, eta_i, eta_o, ray, random_state, facets, smooth_n, geometry_n, geometry_offset, light_offset_dir);
+                    SampledColor local_sampled = reservoirSample(material, front, behind, eta_i, eta_o, ray, random_state, facets, smooth_n, geometry_n, geometry_offset, light_offset);
                     random_state = local_sampled.random_state;
                     final_color += pathColor(local_sampled.color * importancy_factor, spectral_weight, wavelength);
                 } else {
