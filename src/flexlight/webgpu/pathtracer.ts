@@ -4,6 +4,7 @@ import { Scene } from "../common/scene/scene.js";
 import { Camera } from "../common/scene/camera.js";
 import { Config } from "../common/config.js";
 import { Prototype } from "../common/scene/prototype.js";
+import { EnvironmentMap } from "../common/scene/environment-map.js";
 // import { Float16Array } from "../common/buffer/float-16-array.js";
 import { BufferToGPUBuffer } from "./buffer-to-gpu/buffer-to-gpubuffer.js";
 import { BufferToRGBA16 } from "./buffer-to-gpu/buffer-to-rgba16.js";
@@ -123,6 +124,7 @@ interface EngineState {
   roughGlass: boolean;
   absorption: boolean;
   straightThrough: boolean;
+  environmentMap: EnvironmentMap | undefined;
   renderResolution: number;
   antialiasing: WebGPUAntialiasingType;
 }
@@ -152,7 +154,7 @@ export class PathTracerWGPU extends RendererWGPU {
   private framesAtRest: number = 0;
   private engineState: EngineState = {
     temporal: false, restir: false, translucent: false, sheen: false, anisotropic: false, coat: false, dispersion: false, roughGlass: false, absorption: false, straightThrough: false,
-    renderResolution: 0, antialiasing: undefined
+    environmentMap: undefined, renderResolution: 0, antialiasing: undefined
   };
 
   // Create new PathTracer from canvas and setup movement
@@ -426,6 +428,19 @@ export class PathTracerWGPU extends RendererWGPU {
     // Allow frame rendering
     this.isRunning = true;
     // Set engine state to config
+    this.engineState.temporal = this.config.temporal;
+    this.engineState.restir = this.config.restir;
+    this.engineState.translucent = this.scene.translucent;
+    this.engineState.sheen = this.scene.sheen;
+    this.engineState.anisotropic = this.scene.anisotropic;
+    this.engineState.coat = this.scene.coat;
+    this.engineState.dispersion = this.scene.dispersion;
+    this.engineState.roughGlass = this.scene.roughGlass;
+    this.engineState.absorption = this.scene.absorption;
+    this.engineState.straightThrough = this.scene.straightThrough;
+    // An environment loaded after the start is uploaded by preparing the engine again
+    this.engineState.environmentMap = this.scene.environmentMap;
+    this.engineState.renderResolution = this.config.renderResolution;
 
     const bindGroupLayouts = this.createBindGroupLayouts(device);
     const pipelines = this.createPipelines(device, bindGroupLayouts);
@@ -475,18 +490,7 @@ export class PathTracerWGPU extends RendererWGPU {
   ) {
     if (!this.isRunning) return;
     // Check if recompile is required
-    if (this.engineState.temporal !== this.config.temporal || this.engineState.restir !== this.config.restir || this.engineState.renderResolution !== this.config.renderResolution || this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.coat !== this.scene.coat || this.engineState.dispersion !== this.scene.dispersion || this.engineState.roughGlass !== this.scene.roughGlass || this.engineState.absorption !== this.scene.absorption || this.engineState.straightThrough !== this.scene.straightThrough) {
-      this.engineState.temporal = this.config.temporal;
-      this.engineState.restir = this.config.restir;
-      this.engineState.translucent = this.scene.translucent;
-      this.engineState.sheen = this.scene.sheen;
-      this.engineState.anisotropic = this.scene.anisotropic;
-      this.engineState.coat = this.scene.coat;
-      this.engineState.dispersion = this.scene.dispersion;
-      this.engineState.roughGlass = this.scene.roughGlass;
-      this.engineState.absorption = this.scene.absorption;
-      this.engineState.straightThrough = this.scene.straightThrough;
-      this.engineState.renderResolution = this.config.renderResolution;
+    if (this.engineState.temporal !== this.config.temporal || this.engineState.restir !== this.config.restir || this.engineState.renderResolution !== this.config.renderResolution || this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.coat !== this.scene.coat || this.engineState.dispersion !== this.scene.dispersion || this.engineState.roughGlass !== this.scene.roughGlass || this.engineState.absorption !== this.scene.absorption || this.engineState.straightThrough !== this.scene.straightThrough || this.engineState.environmentMap !== this.scene.environmentMap) {
       // Unbind GPUBuffers
       Prototype.triangleManager.releaseGPUBuffer();
       Prototype.BVHManager.releaseGPUBuffer();
