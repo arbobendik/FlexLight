@@ -510,7 +510,7 @@ export class PathTracerWGPU extends RendererWGPU {
     // this.#renderFrame();
     const resizeHook = this.resizeHook = () => { this.isSized = false; };
     window.addEventListener("resize", this.resizeHook);
-    const compiledPipelines = await pipelines;
+    const [compiledPipelines] = await Promise.all([pipelines, this.restir?.compiled]);
     // Halted or prepared anew while the pipelines compiled
     if (!this.isRunning || this.resizeHook !== resizeHook) return;
     this.preparedAt = performance.now();
