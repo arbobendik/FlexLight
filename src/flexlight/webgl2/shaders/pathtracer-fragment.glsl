@@ -636,6 +636,11 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 float facing = material.transmission > 0.0 || dot(geometry_n, ray.unit_direction) < 0.0 ? 1.0 : -1.0;
                 smooth_n *= facing;
                 geometry_n *= facing;
+                // A smooth normal still leaning away from the view v, as a bump's at a flat view, by its mirror image at v's
+                // horizon, n - 2 (n.v) v, on the face's side, where the light falls, as FlexKernels' facingRay takes it
+                if (material.transmission <= 0.0 && dot(smooth_n, ray.unit_direction) * dot(geometry_n, ray.unit_direction) < 0.0) {
+                    smooth_n -= 2.0 * dot(smooth_n, ray.unit_direction) * ray.unit_direction;
+                }
 
                 float n_dot_v = dot(smooth_n, - ray.unit_direction);
                 vec2 eta = wavelengthEta(material, n_dot_v, wavelength);
