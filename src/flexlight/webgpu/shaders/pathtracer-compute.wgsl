@@ -105,6 +105,8 @@ override DISPERSION: bool = false;
 override STRAIGHT_THROUGH: bool = false;
 // Whether ReSTIR reuses the initial samples: without, restir_initial writes the image itself
 override RESTIR_USED: bool = true;
+// Side of the square of pixels the 64 threads of a workgroup of compute_tiles trace, each taking the next when its path ends
+override TILE: u32;
 
 struct Intersect{
     uv: vec2<f32>,
@@ -549,6 +551,58 @@ fn env_map_sample(dir: vec3<f32>) -> vec3<f32> {
 @compute @workgroup_size(8, 8)
 fn compute(@builtin(global_invocation_id) global_invocation_id: vec3<u32>) {
     pt_initial_hook(global_invocation_id);
+}
+
+// The tile's first pixel in the image and the next to take
+var<private> tile: vec2<u32>;
+var<workgroup> next_pixel: atomic<u32>;
+
+// FlexKernels' next pixel of a thread, UINT_MAX once the tile is taken: 8 x 8 blocks row by row, their pixels row by row
+fn takeItem() -> u32 {
+    loop {
+        let n: u32 = atomicAdd(&next_pixel, 1u);
+        if (n >= TILE * TILE) {
+            return UINT_MAX;
+        }
+        let block: u32 = n >> 6u;
+        let p: vec2<u32> = tile + 8u * vec2<u32>(block % (TILE / 8u), block / (TILE / 8u)) + vec2<u32>(n & 7u, (n >> 3u) & 7u);
+        if (all(p < uniforms_uint.render_size)) {
+            return p.x + uniforms_uint.render_size.x * p.y;
+        }
+    }
+}
+
+fn itemPixel(item: u32) -> vec2<u32> {
+    return vec2<u32>(item % uniforms_uint.render_size.x, item / uniforms_uint.render_size.x);
+}
+
+fn storePathColor(item: u32, color: vec4<f32>) {
+    addColor(vec2<i32>(itemPixel(item)), vec4<f32>(color.xyz, 1.0f));
+}
+
+@compute @workgroup_size(8, 8)
+fn compute_tiles(@builtin(workgroup_id) workgroup_id: vec3<u32>) {
+    tile = workgroup_id.xy * TILE;
+    var dom: Domain;
+    var sel: Selection;
+    sel.sums = true;
+    loop {
+        sel.random_state = takeItem();
+        if (sel.random_state == UINT_MAX) {
+            return;
+        }
+        let p: vec2<i32> = vec2<i32>(itemPixel(sel.random_state));
+        _ = currentDomain(p, &dom);
+        if (dom.hit.instance_index != UINT_MAX) {
+            break;
+        }
+        storePathColor(sel.random_state, vec4<f32>(missed(p, dom, 1.0f), 1.0f));
+    }
+    // The path FlexKernels' beginPath starts: its noise address and its wavelength stratum
+    var r: Reservoir;
+    r.seed = noiseOrigin(itemPixel(sel.random_state), uniforms_uint.frame);
+    r.path = (1u << 24u) | (wavelengthStratum(sel.random_state, uniforms_uint.frame) << 25u);
+    _ = walk_regen_hook(dom, r, 1.0f, &sel);
 }
 
 // FlexKernels' light of a primary miss: the environment along the view ray, or the ambient colour
