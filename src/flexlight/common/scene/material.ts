@@ -6,64 +6,41 @@ import { Vector } from "../lib/math";
 
 
 export class Material {
-    color: Vector<3>;
-    emissive: Vector<3>;
-    roughness: number;
-    metallic: number;
-    transmission: number;
-    ior: number;
-    absorption: Vector<3>;
-    // Tint of the dielectric's reflectance at normal incidence and the factor scaling it, which change nothing at 1
-    specularTint: Vector<3>;
-    specularLevel: number;
-    // Blender's Translucent BSDF's color, which the diffuse lobe transmits to the other side, none by default
-    translucent: Vector<3>;
-    // Blender's sheen over the base, its weight times its tint, none by default, and its roughness
-    sheen: Vector<3>;
-    sheenRoughness: number;
-    // Whether the sheen is Blender's Sheen BSDF's Ashikhmin distribution over its Microfiber, the latter by default
-    velvet: boolean;
-    // Blender's coat over the base: its weight, none by default, roughness, IOR and tint, and the normal it shades by,
-    // the shading normal's at zero
-    coat: number;
-    coatRoughness: number;
-    coatIor: number;
-    coatTint: Vector<3>;
-    coatNormal: Vector<3>;
-    // Blender's Principled Anisotropic, none by default, and its rotation in turns about the normal
-    anisotropy: number;
-    anisotropicRotation: number;
-    // The tangent anisotropy turns about: Blender's default, radial about the object's z, or the UV map's
-    tangentSource: "radial" | "uv";
-    // Blender's dispersion, the reciprocal of the Abbe number, which FlexKernels' spectral walk takes, none at 0:
-    // V = (n_d - 1) / (n_F - n_C), the spread of the IOR between the F and C lines over its excess at the d line
-    // => n_F - n_C = (n_d - 1) / V = (n_d - 1) dispersion, dispersion = 1 / V
-    dispersion: number;
-
-    constructor(color: Vector<3> = new Vector(1, 1, 1), emissive: Vector<3> = new Vector(0, 0, 0), roughness: number = 0.5, metallic: number = 0, transmission: number = 0, ior: number = 1.5, absorption: Vector<3> = new Vector(1, 1, 1), specularTint: Vector<3> = new Vector(1, 1, 1), specularLevel: number = 1, translucent: Vector<3> = new Vector(0, 0, 0), sheen: Vector<3> = new Vector(0, 0, 0), sheenRoughness: number = 0.5, anisotropy: number = 0, anisotropicRotation: number = 0, tangentSource: "radial" | "uv" = "radial", velvet: boolean = false, coat: number = 0, coatRoughness: number = 0.03, coatIor: number = 1.5, coatTint: Vector<3> = new Vector(1, 1, 1), coatNormal: Vector<3> = new Vector(0, 0, 0), dispersion: number = 0) {
-        this.color = color;
-        this.emissive = emissive;
-        this.roughness = roughness;
-        this.metallic = metallic;
-        this.transmission = transmission;
-        this.ior = ior;
-        this.absorption = absorption;
-        this.specularTint = specularTint;
-        this.specularLevel = specularLevel;
-        this.translucent = translucent;
-        this.sheen = sheen;
-        this.sheenRoughness = sheenRoughness;
-        this.anisotropy = anisotropy;
-        this.anisotropicRotation = anisotropicRotation;
-        this.tangentSource = tangentSource;
-        this.velvet = velvet;
-        this.coat = coat;
-        this.coatRoughness = coatRoughness;
-        this.coatIor = coatIor;
-        this.coatTint = coatTint;
-        this.coatNormal = coatNormal;
-        this.dispersion = dispersion;
-    }
+    constructor(
+        public color: Vector<3> = new Vector(1, 1, 1),
+        public emissive: Vector<3> = new Vector(0, 0, 0),
+        public roughness: number = 0.5,
+        public metallic: number = 0,
+        public transmission: number = 0,
+        public ior: number = 1.5,
+        public absorption: Vector<3> = new Vector(1, 1, 1),
+        // Tint of the dielectric's reflectance at normal incidence and the factor scaling it, which change nothing at 1
+        public specularTint: Vector<3> = new Vector(1, 1, 1),
+        public specularLevel: number = 1,
+        // Blender's Translucent BSDF's color, which the diffuse lobe transmits to the other side, none by default
+        public translucent: Vector<3> = new Vector(0, 0, 0),
+        // Blender's sheen over the base, its weight times its tint, none by default, and its roughness
+        public sheen: Vector<3> = new Vector(0, 0, 0),
+        public sheenRoughness: number = 0.5,
+        // Blender's Principled Anisotropic, none by default, and its rotation in turns about the normal
+        public anisotropy: number = 0,
+        public anisotropicRotation: number = 0,
+        // The tangent anisotropy turns about: Blender's default, radial about the object's z, or the UV map's
+        public tangentSource: "radial" | "uv" = "radial",
+        // Whether the sheen is Blender's Sheen BSDF's Ashikhmin distribution over its Microfiber, the latter by default
+        public velvet: boolean = false,
+        // Blender's coat over the base: its weight, none by default, roughness, IOR and tint, and the normal it shades by,
+        // the shading normal's at zero
+        public coat: number = 0,
+        public coatRoughness: number = 0.03,
+        public coatIor: number = 1.5,
+        public coatTint: Vector<3> = new Vector(1, 1, 1),
+        public coatNormal: Vector<3> = new Vector(0, 0, 0),
+        // Blender's dispersion, the reciprocal of the Abbe number, which FlexKernels' spectral walk takes, none at 0:
+        // V = (n_d - 1) / (n_F - n_C), the spread of the IOR between the F and C lines over its excess at the d line
+        // => n_F - n_C = (n_d - 1) / V = (n_d - 1) dispersion, dispersion = 1 / V
+        public dispersion: number = 0
+    ) {}
 
     // The Abbe number V = 1 / dispersion, infinite for none
     set abbeNumber(abbeNumber: number) {
