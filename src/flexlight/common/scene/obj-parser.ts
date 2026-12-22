@@ -8,7 +8,7 @@ import { Parser } from "./parser";
 
 export class ObjParser extends Parser {
     // Create object from .obj file
-    static async *parse(path: string, materials: Map<string, Material>, asSeperateObjects: boolean = true): AsyncGenerator<ObjectPrototype> {
+    static async *parse(path: string, materials: Map<string, Material>, asSeperateObjects: boolean = true, vDown: boolean = false): AsyncGenerator<ObjectPrototype> {
         // Use counters to keep track of the current index of the vertices, normals and uvs
         let vertexOffset = 1;
         let normalOffset = 1;
@@ -130,8 +130,8 @@ export class ObjParser extends Parser {
                     accumulateVertices.set(vertexOffset++, [Number(words[1]!), Number(words[2]!), Number(words[3]!)]);
                     break;
                 case "vt":
-                    // push uv
-                    accumulateUvs.set(uvOffset++, [Number(words[1]), Number(words[2])]);
+                    // push uv, v from the image's first row on down
+                    accumulateUvs.set(uvOffset++, [Number(words[1]), vDown ? Number(words[2]) : 1 - Number(words[2])]);
                     break;
                 case "vn":
                     // push normal
