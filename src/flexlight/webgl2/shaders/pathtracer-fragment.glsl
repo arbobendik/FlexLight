@@ -421,9 +421,9 @@ SampledColor reservoirSample(Material material, float eta_i, float eta_o, Ray ca
         }
     }
 
-    // Translucent surfaces see light all around, the shadow ray lifted to the side of the face the light lies on
+    // Translucent and transmitting surfaces see light all around, the shadow ray leaving to the side of the face it lies on
     vec3 reservoir_point = reservoir_start + reservoir_dir;
-    vec3 lift_n = rgb_to_greyscale(material.translucent) > 0.0
+    vec3 lift_n = passesLight(material.transmission, material.translucent)
         ? smooth_n * sign(dot(geometry_n, reservoir_point - camera_ray.origin)) : smooth_n;
     // Compute quick exit criterion to potentially skip expensive shadow test, behind the normal seen from the surface, as the
     // BSDF weighs the light: seen from the lifted start, it would drop those lying less than the lift above its tangent plane
