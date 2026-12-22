@@ -122,6 +122,7 @@ export abstract class RendererWGL2 extends Renderer {
     if (!gl) throw new Error("Failed to get webgl2 context");
     // Float render targets are required for the geometry buffer and accumulation
     if (!gl.getExtension("EXT_color_buffer_float")) throw new Error("EXT_color_buffer_float not supported");
+    this.canvas.addEventListener("webglcontextlost", () => this.isRunning && console.error("The graphics device was lost, reload the page"));
     // Prepare engine
     this.prepareEngine(gl);
   }
