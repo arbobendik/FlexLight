@@ -169,9 +169,10 @@ vec4 textureSample(uint index, vec2 uv) {
         abs(difference[2].x * difference[2].y),
         abs(difference[3].x * difference[3].y)
     );
-    // Convert to index
-    uvec4 t_texel_pos_u32_x = uvec4(texel_position_u32.x, texel_position_u32.x + 1u, texel_position_u32.x, texel_position_u32.x + 1u);
-    uvec4 t_texel_pos_u32_y = uvec4(texel_position_u32.y, texel_position_u32.y, texel_position_u32.y + 1u, texel_position_u32.y + 1u);
+    // Convert to index, the neighbours of the last column and row being the first ones, as the texture repeats
+    uvec2 next_texel = uvec2(texel_position_u32.x + 1u < width ? texel_position_u32.x + 1u : 0u, texel_position_u32.y + 1u < height ? texel_position_u32.y + 1u : 0u);
+    uvec4 t_texel_pos_u32_x = uvec4(texel_position_u32.x, next_texel.x, texel_position_u32.x, next_texel.x);
+    uvec4 t_texel_pos_u32_y = uvec4(texel_position_u32.y, texel_position_u32.y, next_texel.y, next_texel.y);
     uvec4 texel_index = texture_data_offset + t_texel_pos_u32_x + t_texel_pos_u32_y * width;
     // Fetch texel and return result
     mat4 float_data = mat4(
