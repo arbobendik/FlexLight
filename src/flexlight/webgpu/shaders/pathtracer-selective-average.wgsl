@@ -80,7 +80,6 @@ fn compute(
     // Get current color and position.
     let color_cur: vec4<f32> = textureLoad(compute_out, screen_pos, 0, 0);
     let geometry_context: vec4<f32> = textureLoad(compute_out, screen_pos, 1, 0);
-    var compute_reservoir_0: vec4<f32> = textureLoad(compute_out, screen_pos, 2, 0);
     // Current instance index is stored in the last channel of position
     var abs_position_cur: vec3<f32> = geometry_context.xyz;  
 
@@ -234,7 +233,6 @@ fn compute(
     
     // Write to accumulate buffer
     textureStore(accumulated_float, screen_pos, 0, vec4<f32>(rel_position_cur, 1.0f));
-    textureStore(accumulated_float, screen_pos, 1, compute_reservoir_0);
 
 
     textureStore(accumulated_uint, screen_pos, 0, vec4<u32>(
