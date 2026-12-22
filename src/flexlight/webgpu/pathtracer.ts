@@ -455,7 +455,7 @@ export class PathTracerWGPU extends RendererWGPU {
       textureInstanceGPUManager: new BufferToGPUBuffer<Uint32Array<ArrayBuffer>>(Texture.textureInstanceBufferManager, device, "texture instance buffer"),
       textureDataGPUManager: new BufferToRGBA8<Uint8Array<ArrayBuffer>>(Texture.textureDataBufferManager, device, "uint", "texture data buffer"),
       // Environment Map GPU Manager
-      environmentMapGPUManager: new EnvironmentMapWebGPU(device, this.scene, "environment map"),
+      environmentMapGPUManager: new EnvironmentMapWebGPU(device, this.scene, "environment map", false),
       // Scene GPU Managers
       instanceUintGPUManager: new BufferToGPUBuffer<Uint32Array<ArrayBuffer>>(this.scene.instanceUintManager, device, "instance uint buffer"),
       instanceTransformGPUManager: new BufferToGPUBuffer<Float32Array<ArrayBuffer>>(this.scene.instanceTransformManager, device, "instance transform buffer"),
