@@ -32,6 +32,8 @@ SampledColor sampleLights(Material material, Ray camera_ray, uint init_random_st
     Facets facets = drawFacets(camera_ray.unit_direction, smooth_n, shaded, init_random_state);
     vec3 throughputs[6];
     float pdfs[6];
+    // A translucent or rough transmitting face takes light from behind too, by shadow rays lifted to the light's side of it
+    bool passes = passesLight(material.roughness > 0.0 ? material.transmission : 0.0, material.translucent);
 
     for (uint i = 1u; i < size; i++) {
         // Read light from storage buffer
@@ -132,16 +134,17 @@ SampledColor sampleLights(Material material, Ray camera_ray, uint init_random_st
 
         float color_intensity = rgb_to_greyscale(color_for_light);
 
-        vec3 unit_light_dir = normalize(light_dir - geometry_offset * smooth_n);
+        vec3 lift_n = passes && dot(geometry_n, light_dir) > 0.0 ? - smooth_n : smooth_n;
+        vec3 unit_light_dir = normalize(light_dir - geometry_offset * lift_n);
         // Compute quick exit criterion to potentially skip expensive shadow test
         bool show_color = color_intensity == 0.0;
-        bool show_shadow = dot(smooth_n, unit_light_dir) < 0.0;
+        bool show_shadow = dot(lift_n, unit_light_dir) < 0.0;
         // Test if in shadow
         if (show_color) {
             local_color += color_for_light;
         } else if (!show_shadow) {
             // Apply geometry offset
-            vec3 offset_target = camera_ray.origin + geometry_offset * smooth_n;
+            vec3 offset_target = camera_ray.origin + geometry_offset * lift_n;
             vec3 shadow = camera_ray.origin + light_dir - offset_target;
             Ray light_ray = Ray(offset_target, normalize(shadow));
             if (!shadowTraverseInstanceBVH(light_ray, length(shadow), true, target)) {
@@ -236,10 +239,6 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
         smooth_n = normalize(tangentToWorldNormalMap(normal_data, tbn));
     }
 
-    // Rays leave on the face's side, geometry_n pointing to its back: against the smooth normal where it, by the mesh or a
-    // normal map, points there too
-    geometry_offset = - max(geometry_offset, roundingLift(ray.origin, hit.dist)) * sign(dot(smooth_n, geometry_n));
-
     uint emissive_texture_id = access_instance_uint(hit.instance_index * INSTANCE_UINT_SIZE + 5u);
     if (emissive_texture_id != UINT_MAX) {
         material.emissive = textureSample(emissive_texture_id, barycentric).xyz * INV_255;
@@ -254,6 +253,14 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
     if (metallic_texture_id != UINT_MAX) {
         material.metallic = textureSample(metallic_texture_id, barycentric).x * INV_255;
     }
+
+    // Rays leave a translucent or rough transmitting surface from the hit, lifted by its rounding alone, not by the geometry offset
+    if (passesLight(material.roughness > 0.0 ? material.transmission : 0.0, material.translucent)) {
+        geometry_offset = 0.0;
+    }
+    // Rays leave on the face's side, geometry_n pointing to its back: against the smooth normal where it, by the mesh or a
+    // normal map, points there too
+    geometry_offset = - max(geometry_offset, roundingLift(ray.origin, hit.dist)) * sign(dot(smooth_n, geometry_n));
 
     float n_dot_v = abs(dot(smooth_n, - ray.unit_direction));
 
