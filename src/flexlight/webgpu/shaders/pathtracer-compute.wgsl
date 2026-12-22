@@ -505,8 +505,7 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
             let uv1: vec2<f32> = t5.xy;
             let uv2: vec2<f32> = t5.zw;
             let tbn: mat3x3<f32> = normalMapTBN(t[0], t[1], t[2], uv0, uv1, uv2, smooth_n);
-            var normal_data: vec3<f32> = normalize(textureSample(normal_texture_id, barycentric).xyz * INV_255 * 2.0f - 1.0f);
-            normal_data.y = -normal_data.y;
+            let normal_data: vec3<f32> = normalize(textureSample(normal_texture_id, barycentric).xyz * INV_255 * 2.0f - 1.0f);
             smooth_n = normalize(tangentToWorldNormalMap(normal_data, tbn));
         }
 
