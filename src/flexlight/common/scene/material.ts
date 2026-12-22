@@ -80,7 +80,7 @@ export class InstanceMaterial implements Material {
     private readonly _materialFloatManager: BufferManager<Float32Array>;
     readonly materialArray: TypedArrayView<Float32Array>;
 
-    constructor(materialFloatManager: BufferManager<Float32Array>, material: Material) {
+    constructor(materialFloatManager: BufferManager<Float32Array>, material: Material, closed: boolean) {
         this._materialFloatManager = materialFloatManager;
         this.materialArray = this._materialFloatManager.allocateArray([
             // Color
@@ -116,8 +116,8 @@ export class InstanceMaterial implements Material {
 
             // Anisotropy and its rotation
             material.anisotropy, material.anisotropicRotation, 0, 0,
-            // Tangent, which the hit writes, until then whether it is the UV map's over Blender's default
-            Number(material.tangentSource === "uv"), 0, 0,
+            // Tangent, which the hit writes, until then whether it is the UV map's over Blender's default and whether the mesh is closed
+            Number(material.tangentSource === "uv"), Number(closed), 0,
             // Velvet
             Number(material.velvet),
 

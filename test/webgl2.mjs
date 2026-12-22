@@ -35,7 +35,13 @@
 // frosted) shines through as path traced by WebGPU, 0.4947, within 2%, not dropped as behind the normal.
 // furnace.mjs's sheet whose shading normals lie 108 degrees off its face (argument leaning) hides the light behind it.
 // Its thin plate under a far point light, rasterized (argument rasterleaning), returns 2.5e7 cos(30 deg) / (PI * 4000^2),
-// within 0.5%, as does its box mirrored along x, path traced and rasterized (arguments mirrored and rastermirrored). The
+// within 0.5%, as does its box mirrored along x, path traced and rasterized (arguments mirrored and rastermirrored).
+// Closed glass of absorption a = (0.9, 0.5, 0.2) absorbs a path's and a light sample's whole way through it, each channel
+// within 0.5%: smooth, 1 - F_0 = 0.96, an emitter of 0.9 seen in it, 0.8 behind its face (argument glassemitter), 0.864 a^0.8,
+// and through all of 0.8 of it (argument glassthrough), 0.96 of that; a white sheet in it, 0.5 behind its face, by a lamp of
+// 10 in it, 1 beside and 0.4 above the point seen, at one bounce (argument glasslamp), 3.84 / (PI * 1.16^1.5) a^(0.5 + 1.16^0.5).
+// Of absorption (0.97, 0.84, 0.67) and frosted, the frosted sheet's lamp 4 deep in it (argument glassfrosted), 0.4947 of its
+// fourth power within 2%; the sheet itself of it, a pane built as one plane (argument glasspanel), 0.4947 as before. The
 // page posts what it read back to the server that serves it; CHROMIUM names the browser, chromium by default.
 import { createServer } from "node:http";
 import { readFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -56,11 +62,15 @@ const SIZE = LOW ? 16 : 64, FRAMES = SHEET ? 16 : LOW || BUMP ? 128 : 1364, S = 
 const ANISO = { aniso: 0.9778, anisoturned: 0.9176, anisolimit: 0.9722, sheen: 0.2671, velvet: 0.2800 }[CASE];
 // furnace.mjs's coats over the square's base, each channel's value
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712] }[CASE];
+// The glass's value where it absorbs nothing, the way through it, its depth, 0 of a plane, what lies in or behind it, and the bounces
+const TINT = CASE === "glassfrosted" || CASE === "glasspanel" ? [0.97, 0.84, 0.67] : [0.9, 0.5, 0.2];
+const GLASS = { glassemitter: [0.864, 0.8, 2, -0.8, 7], glassthrough: [0.864 * 0.96, 0.8, 0.8, -1, 2], glasslamp: [3.84 / (Math.PI * 1.16 ** 1.5),
+  0.5 + 1.16 ** 0.5, 2, -0.5, 1], glassfrosted: [0.4947, 4, 5, 0, 0], glasspanel: [0.4947, 0, 0, 0, 7] }[CASE];
 const HIDDEN = CASE === "hidden", SQUARE = CASE === "scaled" || CASE === "rasterscaled" || ANISO !== undefined
   || COATED !== undefined, RASTER = CASE === "rasterscaled";
 const GLOSSY = CASE === "glossy", DISPERSIVE = CASE === "dispersive", FROSTED = CASE === "frosted", LEANING = CASE === "leaning", PLATE = CASE === "rasterleaning", MIRRORED = CASE === "mirrored" || CASE === "rastermirrored";
 const PANE = CASE === "glasspane" || CASE === "texturedpane";
-const FURNACE = CASE !== "backlit" && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !BUMP && !MIRRORED, [LEFT, RIGHT] = PLATE || MIRRORED ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 0.9722), 0.9 * (ANISO ?? 0.9722)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? 0.9986 * k : CASE === "changed" ? k * FRAMES / (FRAMES + 6) : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S));
+const FURNACE = CASE !== "backlit" && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !BUMP && !MIRRORED && !GLASS, [LEFT, RIGHT] = PLATE || MIRRORED ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 0.9722), 0.9 * (ANISO ?? 0.9722)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? 0.9986 * k : CASE === "changed" ? k * FRAMES / (FRAMES + 6) : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S));
 const PAGE = `<!doctype html><style>canvas { width: ${SIZE}px; height: ${SIZE}px }</style><canvas></canvas><script type="module">
 // The drawing buffer is kept for the readback after the last frame, of the canvas WebGL2 replaces the page's with,
 // every animation frame's callbacks dropped once the renderer has rendered a fixed count, its own count, not the
@@ -154,6 +164,19 @@ if (${HIDDEN}) {
   engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 0, -4), new F.Vector(1, 1, 1), 0.7, 0.05));
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: sheet, material: new F.Material(
     new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0.7, 0, 1, 1.5), label: "frosted" }));
+} else if (${GLASS !== undefined}) {
+  const [, , depth, within, bounces] = ${JSON.stringify(GLASS)}, frosted = ${CASE === "glassfrosted" || CASE === "glasspanel"}, white = new F.Vector(1, 1, 1);
+  // The box of 4 x 4 x depth behind the plane z = 0, wound and smooth outward, or of no depth its front alone
+  const face = (k, s) => { const at = (a, b) => { const q = [0, 0, -depth / 2], h = [2, 2, depth / 2]; q[k] += s * h[k];
+    q[(k + 1) % 3] += a * s * h[(k + 1) % 3]; q[(k + 2) % 3] += b * h[(k + 2) % 3]; return q; }, n = [0, 1, 2].map((j) => j === k ? s : 0);
+    return [[at(-1, -1), at(1, -1), at(1, 1)], [at(-1, -1), at(1, 1), at(-1, 1)]].flatMap((t) => [...t.flat(), ...n, ...n, ...n, 0, 0, 0, 0, 0, 0]); };
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: depth ? [0, 1, 2].flatMap((k) => [...face(k, -1), ...face(k, 1)]) : face(2, 1),
+    material: new F.Material(white, new F.Vector(0, 0, 0), frosted ? 0.7 : 0, 0, 1, 1.5, new F.Vector(${TINT})), label: "glass" }));
+  if (within) engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-1, -1], [1, -1], [1, 1]], [[-1, -1], [1, 1], [-1, 1]]].flatMap((t) =>
+    [...t.flatMap(([x, y]) => [x, y, within]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]), material: ${CASE === "glasslamp" ? "material(1, 0)" : "material(0, 0, 0.9)"}, label: "within" }));
+  if (frosted) engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 0, -4), white, 0.7, 0.05));
+  if (${CASE === "glasslamp"}) engine.scene.addPointLight(new F.PointLight(new F.Vector(1, 0, -0.1), white, 10, 0.01));
+  engine.config.maxBounces = bounces;
 } else if (${LEANING}) {
   for (const [z, normal, albedo, emissive] of [[0, [0.95, 0, -0.3122499], 1, 0], [-2, [0, 0, 1], 0, 1]])
     engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-4, -4], [4, -4], [4, 4]], [[-4, -4], [4, 4], [-4, 4]]].flatMap((t) =>
@@ -280,12 +303,15 @@ const server = createServer((req, res) => {
       const [mirror, floor] = reached(value, SIZE);
       if (SHEET) console.log(`the lamp reaches ${mirror} pixels of the mirror and ${floor} of the floor`);
       if (HIDDEN || LEANING) console.log(`${HIDDEN ? "wall" : "sheet"} mean ${mean.toExponential(2)}, ${lit.filter((v) => v > 0).length} of ${lit.length} pixels lit`);
+      if (GLASS) console.log(`channels ${channels.map(([m]) => m.toFixed(4)).join(", ")} of `
+        + TINT.map((a) => (GLASS[0] * a ** GLASS[1]).toFixed(4)).join(", "));
       const within = (v, error, truth) => FURNACE && !GLOSSY ? Math.abs(v - truth) < 4 * error : Math.abs(v / truth - 1) < (SQUARE || GLOSSY || PLATE || MIRRORED ? Math.max(0.005, 0.5 / 255 / truth) : 0.02);
       finish(/SwiftShader/.test(renderer) && (SHEET ? mirror + floor === 0 : HIDDEN || LEANING ? mean < 1e-4 && lit.filter((v) => v > 0).length <= 0.01 * lit.length : CASE === "cylinder" ? deviation(value, SIZE) < 0.02 : RASTER ? Math.abs(difference) < 4 * differenceError
         : BUMP ? thirds.every((m, k) => Math.abs(m / BUMPS[k] - 1) < 0.03)
         : PANE ? mean > 0.5 * 5 * Math.SQRT1_2 / (Math.PI * 4.5)
         : DISPERSIVE ? channels.every(([m, e]) => Math.abs(m - 0.5) < 4 * e && e * SIZE < 0.01)
         : COATED ? channels.every(([m], k) => within(m, 0, 0.9 * COATED[k]))
+        : GLASS ? channels.every(([m], k) => Math.abs(m / (GLASS[0] * TINT[k] ** GLASS[1]) - 1) < (GLASS[0] === 0.4947 ? 0.02 : 0.005))
         : within(left, leftError, LEFT) && within(right, rightError, RIGHT)) ? 0 : 1);
     });
     return;
