@@ -11,49 +11,14 @@ const FRAMES: number = 8;
 
 export class TAA extends AntialiasingModule {
     readonly type: WebGPUAntialiasingType = "taa";
-    private pipeline: GPUComputePipeline;
-
     private randomVecs: Matrix<typeof FRAMES, 2>;
-    private bindGroupLayout: GPUBindGroupLayout;
-    private bindGroup: GPUBindGroup | undefined;
 
     constructor(device: GPUDevice, canvas: HTMLCanvasElement) {
-        super(device, canvas, FRAMES);
+        super(device, canvas, "taa pipeline", TAAShader, FRAMES);
         this.randomVecs = this.generateHaltonSequence(FRAMES);
-
-        this.bindGroupLayout = device.createBindGroupLayout({
-            entries: [
-                { binding: 0, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'unfilterable-float', viewDimension: '2d-array' } },
-                { binding: 1, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: 'write-only', format: 'rgba32float', viewDimension: '2d' } },
-                { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: "uniform" } }
-            ]
-        });
-
-        this.pipeline = device.createComputePipeline({
-            label: "taa pipeline",
-            layout: device.createPipelineLayout({ bindGroupLayouts: [this.bindGroupLayout] }),
-            compute: {
-                module: device.createShaderModule({ code: TAAShader }),
-                entryPoint: "compute"
-            }
-        });
-
     }
 
-    createBindGroup(textureOut: GPUTexture): void {
-        if (!this.texture) throw new Error("Texture not created. Attempting to create bind group.");
-
-        this.bindGroup = this.device.createBindGroup({
-            layout: this.bindGroupLayout,
-            entries: [
-                { binding: 0, resource: this.texture.createView({ dimension: "2d-array", arrayLayerCount: FRAMES }) },
-                { binding: 1, resource: textureOut.createView() },
-                { binding: 2, resource: { buffer: this.uniformBuffer } }
-            ]
-        });
-    }
-
-    renderFrame(commandEncoder: GPUCommandEncoder): void {
+    override renderFrame(commandEncoder: GPUCommandEncoder): void {
         this.frameIndex = (this.frameIndex + 1) % FRAMES;
         // frame_index, frames, random_vec.xy
         const taaParams = new Float32Array([
@@ -64,15 +29,7 @@ export class TAA extends AntialiasingModule {
         ]);
 
         this.device.queue.writeBuffer(this.uniformBuffer, 0, taaParams);
-
-        const computePass = commandEncoder.beginComputePass();
-        computePass.setPipeline(this.pipeline);
-        computePass.setBindGroup(0, this.bindGroup);
-
-        const workgroupsX = Math.ceil(this.canvas.width / 8);
-        const workgroupsY = Math.ceil(this.canvas.height / 8);
-        computePass.dispatchWorkgroups(workgroupsX, workgroupsY);
-        computePass.end();
+        super.renderFrame(commandEncoder);
     }
 
     jitter = (): Vector<2> => {
