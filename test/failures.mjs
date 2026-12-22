@@ -1,13 +1,14 @@
 // What the console says of a page without a picture, on stand-ins for the browser, after `bash ./build-script`: after an
 // error of the device, a path tracer that doesn't compile or a lost device it names the failure, a device given up on
-// purpose leaving no word.
+// purpose leaving no word, nor a WebGL2 context lost once its renderer has stopped. A browser without WebGPU draws by
+// WebGL2 and says so, also when a page asks for WebGPU.
 const element = () => ({ style: {}, addEventListener() {}, removeEventListener() {} });
-Object.assign(globalThis, { document: element(), addEventListener() {}, requestAnimationFrame() {},
-  WebGL2RenderingContext: {}, GPUShaderStage: {} });
+Object.assign(globalThis, { document: element(), addEventListener() {}, removeEventListener() {},
+  requestAnimationFrame() {}, WebGL2RenderingContext: {}, GPUShaderStage: {} });
 globalThis.window = globalThis;
 const { FlexLight } = await import("../public/build/flexlight/flexlight.js");
 let said;
-console.error = (...words) => said = words.join(" ");
+console.warn = console.error = (...words) => said = words.join(" ");
 const check = (name, expected) => { console.log(`${name}: ${said}`); if (said !== expected) process.exit(1); said = undefined; };
 // A renderer that asked for a device lost as given, compiling the path tracer early unless through ReSTIR
 const start = async (lost, restir = true) => {
@@ -20,6 +21,22 @@ const start = async (lost, restir = true) => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   return device;
 };
+Object.defineProperty(globalThis, "navigator", { configurable: true, value: {} });
+const engine = new FlexLight(element());
+check("no WebGPU", "This browser has no WebGPU, WebGL2 draws instead");
+engine.api = "webgpu";
+check(`webgpu asked for, ${engine.api} drawing`, "This browser has no WebGPU, WebGL2 draws instead");
+if (engine.api !== "webgl2") process.exit(1);
+// WebGL2's constants are read as zero, everything else is a function returning something
+const gl = new Proxy({}, { get: (_, name) => name === name.toUpperCase() ? 0 : () => ({}) });
+const canvas = Object.assign(new EventTarget(), { style: {}, getContext: () => gl }), drawing = new FlexLight(canvas);
+said = undefined;
+drawing.renderer.render();
+canvas.dispatchEvent(new Event("webglcontextlost"));
+check("lost context", "The graphics device was lost, reload the page");
+drawing.renderer.halt();
+canvas.dispatchEvent(new Event("webglcontextlost"));
+check("lost context after the stop", undefined);
 await start(Promise.resolve({ reason: "unknown", message: "gone" }));
 check("lost device", "The graphics device was lost, reload the page: gone");
 await start(Promise.resolve({ reason: "destroyed", message: "" }));
