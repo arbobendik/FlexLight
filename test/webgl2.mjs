@@ -28,6 +28,7 @@
 // fifth to stay within the canvas, returns the Lambert term of the image's directions in each third, within 3%.
 // furnace.mjs's image seen at its border (argument border) shines white in its last column and half as bright in its last
 // row.
+// sheet.mjs's sheet between a lamp and a mirror and a floor (arguments seam and fine) keeps every pixel black.
 // Under furnace.mjs's coats (arguments coatwhite, coatcolour and coattint) the square holds their values there under
 // the white light, each channel within the 8-bit canvas's rounding where that passes 0.5%. furnace.mjs's slab of rough
 // clear glass above the floor under its point light (argument glasspane) leaves the floor more than half as bright as
@@ -53,18 +54,19 @@ import { spawn, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deviation } from "./cylinder.mjs";
+import { CELLS, reached } from "./sheet.mjs";
 import { alike, RIDGE_TEXEL } from "./ridges.mjs";
 import { LAMPLIT } from "./lamplit.mjs";
 
 const [CASE = "backlit"] = process.argv.slice(2);
 // The panes' floor, a mean against half the bare floor's, holds at 16 x 16 pixels after 128 frames, far above its noise
-const LAMP_CASE = CASE.replace(/^raster/, ""), LIT = LAMPLIT[LAMP_CASE], LOW = LIT || CASE === "glasspane" || CASE === "texturedpane";
+const LAMP_CASE = CASE.replace(/^raster/, ""), LIT = LAMPLIT[LAMP_CASE], SHEET = CASE in CELLS, LOW = SHEET || LIT || CASE === "glasspane" || CASE === "texturedpane";
 // The bumped floor's thirds, from and to in x, the signs of u along x and v along y, and each third's value
 const BUMP = CASE === "bumped" || CASE === "rasterbumped", LAMP = [2, -1.5, 3];
 const BUMPED = [[-1, -0.0087, 1, 1], [-0.0087, 0.0087, -1, 1], [0.0087, 1, 1, -1]];
 const BUMPS = BUMPED.map(([, , u, v]) => 40 * (0.36 * u * LAMP[0] - 0.48 * v * LAMP[1] + 0.8 * LAMP[2]) / (Math.PI * Math.hypot(...LAMP) ** 3));
 const BORDER = CASE === "border", RIDGES = CASE === "ridges" || CASE === "rasterridges";
-const SIZE = LIT && CASE !== LAMP_CASE ? 256 : LOW ? 16 : 64, FRAMES = LIT ? CASE !== LAMP_CASE ? 16 : 1364 : LOW || BUMP || BORDER || RIDGES ? 128 : 1364, S = 2 / Math.hypot(2, 0.25);
+const SIZE = LIT && CASE !== LAMP_CASE ? 256 : LOW ? 16 : 64, FRAMES = SHEET ? 16 : LIT ? CASE !== LAMP_CASE ? 16 : 1364 : LOW || BUMP || BORDER || RIDGES ? 128 : 1364, S = 2 / Math.hypot(2, 0.25);
 const ANISO = { aniso: 0.9778, anisoturned: 0.9176, anisolimit: 1, sheen: 0.2671, velvet: 0.2800 }[CASE];
 // furnace.mjs's coats over the square's base, each channel's value
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712] }[CASE];
@@ -242,6 +244,8 @@ if (${HIDDEN}) {
 } else if (${LIT !== undefined}) {
   await (await import("/test/lamplit.mjs")).instanceLamplit(F, engine.scene, ${LAMP_CASE === "near"});
   if (${CASE !== LAMP_CASE}) engine.renderer = "rasterizer";
+} else if (${SHEET}) {
+  await (await import("/test/sheet.mjs")).instanceSheet(F, engine.scene, ${CELLS[CASE]});
 } else if (${CASE === "cylinder"}) {
   await (await import("/test/cylinder.mjs")).instanceCylinders(F, engine.scene);
 } else if (${COATED !== undefined}) {
@@ -330,11 +334,13 @@ const server = createServer((req, res) => {
       if (RIDGES) console.log(`ridges ${left.toFixed(4)}, mapped ${right.toFixed(4)}`);
       if (LIT) console.log(`lamplit ${mean.toFixed(4)} of ${LIT}`);
       if (PANE) console.log(`floor ${mean.toFixed(4)}`);
+      const [mirror, floor] = reached(value, SIZE);
+      if (SHEET) console.log(`the lamp reaches ${mirror} pixels of the mirror and ${floor} of the floor`);
       if (HIDDEN || LEANING) console.log(`${HIDDEN ? "wall" : "sheet"} mean ${mean.toExponential(2)}, ${lit.filter((v) => v > 0).length} of ${lit.length} pixels lit`);
       if (GLASS) console.log(`channels ${channels.map(([m]) => m.toFixed(4)).join(", ")} of `
         + TINT.map((a) => (GLASS[0] * a ** GLASS[1]).toFixed(4)).join(", "));
       const within = (v, error, truth) => FURNACE && !GLOSSY ? Math.abs(v - truth) < 4 * error : Math.abs(v / truth - 1) < (SQUARE || GLOSSY || PLATE || MIRRORED ? Math.max(0.005, 0.5 / 255 / truth) : 0.02);
-      finish(/SwiftShader/.test(renderer) && (LIT ? Math.abs(mean / LIT - 1) < 0.03 : HIDDEN || LEANING ? mean < 1e-4 && lit.filter((v) => v > 0).length <= 0.01 * lit.length : CASE === "cylinder" ? deviation(value, SIZE) < 0.02 : RASTER ? Math.abs(difference) < 4 * differenceError
+      finish(/SwiftShader/.test(renderer) && (SHEET ? mirror + floor === 0 : LIT ? Math.abs(mean / LIT - 1) < 0.03 : HIDDEN || LEANING ? mean < 1e-4 && lit.filter((v) => v > 0).length <= 0.01 * lit.length : CASE === "cylinder" ? deviation(value, SIZE) < 0.02 : RASTER ? Math.abs(difference) < 4 * differenceError
         : RIDGES ? alike(left, right) : BUMP ? thirds.every((m, k) => Math.abs(m / BUMPS[k] - 1) < 0.03)
         : PANE ? mean > 0.5 * 5 * Math.SQRT1_2 / (Math.PI * 4.5)
         : DISPERSIVE ? channels.every(([m, e]) => Math.abs(m - 0.5) < 4 * e && e * SIZE < 0.01)
@@ -345,7 +351,7 @@ const server = createServer((req, res) => {
     return;
   }
   if (req.url === "/") return res.setHeader("Content-Type", "text/html"), res.end(PAGE);
-  if (!req.url.startsWith("/public/build/") && !/^\/test\/(cylinder|lamplit|ridges)\.mjs$/.test(req.url)) return res.writeHead(404), res.end();
+  if (!req.url.startsWith("/public/build/") && !/^\/test\/(cylinder|sheet|lamplit|ridges)\.mjs$/.test(req.url)) return res.writeHead(404), res.end();
   res.setHeader("Content-Type", "text/javascript");
   res.end(readFileSync(new URL(".." + req.url, import.meta.url)));
 }).listen(0, () => {

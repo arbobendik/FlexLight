@@ -8,29 +8,23 @@ struct Intersect {
     float dist;
 };
 
-Intersect moellerTrumbore(vec3 a, vec3 b, vec3 c, Ray ray, float l) {
-    vec3 edge1 = b - a;
-    vec3 edge2 = c - a;
-    vec3 pvec = cross(ray.unit_direction, edge2);
-    float det = dot(edge1, pvec);
-    if (abs(det) < BIAS) {
+Intersect rayTriangle(vec3 a, vec3 b, vec3 c, Ray ray, mat2x3 across, float l) {
+    // The corners across the ray, which every triangle that shares them finds the same, and each edge's two products, which
+    // the triangle beyond it finds changed round: compared, not subtracted, they round alike in both
+    // => a ray along an edge or at a corner meets a triangle; all alike: no triangle, or one the ray only grazes
+    mat3 v = mat3(a - ray.origin, b - ray.origin, c - ray.origin);
+    vec3 x = across[0] * v;
+    vec3 y = across[1] * v;
+    vec3 p = x * y.zxy;
+    vec3 q = x.zxy * y;
+    if (p == q || !(all(greaterThanEqual(p, q)) || all(lessThanEqual(p, q)))) {
         return Intersect(vec2(0.0, 0.0), 0.0);
     }
-    float inv_det = 1.0 / det;
-    vec3 tvec = ray.origin - a;
-    float u = dot(tvec, pvec) * inv_det;
-    if (u < BIAS || u > 1.0) {
-        return Intersect(vec2(0.0, 0.0), 0.0);
-    }
-    vec3 qvec = cross(tvec, edge1);
-    float v = dot(ray.unit_direction, qvec) * inv_det;
-    float uv_sum = u + v;
-    if (v < BIAS || uv_sum > 1.0) {
-        return Intersect(vec2(0.0, 0.0), 0.0);
-    }
-    float s = dot(edge2, qvec) * inv_det;
+    vec3 n = cross(c - a, a - b);
+    float s = dot(v[0], n) / dot(ray.unit_direction, n);
     if (s <= l && s > BIAS) {
-        return Intersect(vec2(u, v), s);
+        vec3 e = p - q;
+        return Intersect(e.xy / (e.x + e.y + e.z), s);
     } else {
         return Intersect(vec2(0.0, 0.0), 0.0);
     }
@@ -75,6 +69,9 @@ Hit traverseTriangleBVH(uint instance_index, Ray ray, float max_len) {
         inverse_transform.rotation * (ray.origin + inverse_transform.shift),
         inverse_dir * len_factor_inv
     );
+    // Two directions across the ray, by which the triangle test projects
+    vec3 side = abs(t_ray.unit_direction.z) < 0.5 ? vec3(- t_ray.unit_direction.y, t_ray.unit_direction.x, 0.0) : vec3(0.0, - t_ray.unit_direction.z, t_ray.unit_direction.y);
+    mat2x3 across = mat2x3(side, cross(t_ray.unit_direction, side));
 
     uint triangle_instance_offset = access_instance_uint(instance_uint_offset);
     uint instance_bvh_offset = access_instance_uint(instance_uint_offset + 1u);
@@ -104,9 +101,8 @@ Hit traverseTriangleBVH(uint instance_index, Ray ray, float max_len) {
         vec4 bv4 = access_triangle_bounding_vertices(vertex_offset + 4u);
 
         if (indicator_and_children.x == 0u) {
-            // Run Moeller-Trumbore algorithm for both triangles
             // Test if ray even intersects
-            Intersect intersect0 = moellerTrumbore(bv0.xyz, vec3(bv0.w, bv1.xy), vec3(bv1.zw, bv2.x), t_ray, hit.dist * len_factor);
+            Intersect intersect0 = rayTriangle(bv0.xyz, vec3(bv0.w, bv1.xy), vec3(bv1.zw, bv2.x), t_ray, across, hit.dist * len_factor);
             if (intersect0.dist != 0.0) {
                 // Calculate intersection point
                 hit.dist = intersect0.dist * len_factor_inv;
@@ -117,7 +113,7 @@ Hit traverseTriangleBVH(uint instance_index, Ray ray, float max_len) {
 
             if (indicator_and_children.z != UINT_MAX) {
                 // Test if ray even intersects
-                Intersect intersect1 = moellerTrumbore(bv2.yzw, bv3.xyz, vec3(bv3.w, bv4.xy), t_ray, hit.dist * len_factor);
+                Intersect intersect1 = rayTriangle(bv2.yzw, bv3.xyz, vec3(bv3.w, bv4.xy), t_ray, across, hit.dist * len_factor);
                 if (intersect1.dist != 0.0) {
                     // Calculate intersection point
                     hit.dist = intersect1.dist * len_factor_inv;

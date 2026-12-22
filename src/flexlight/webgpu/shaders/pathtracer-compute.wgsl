@@ -116,29 +116,23 @@ struct Intersect{
 };
 
 
-fn moellerTrumbore(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, l: f32) -> Intersect {
-    let edge1: vec3<f32> = b - a;
-    let edge2: vec3<f32> = c - a;
-    let pvec: vec3<f32> = cross(ray.unit_direction, edge2);
-    let det: f32 = dot(edge1, pvec);
-    if(abs(det) < BIAS) {
+fn rayTriangle(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, across: mat2x3<f32>, l: f32) -> Intersect {
+    // The corners across the ray, which every triangle that shares them finds the same, and each edge's two products, which
+    // the triangle beyond it finds changed round: compared, not subtracted, they round alike in both
+    // => a ray along an edge or at a corner meets a triangle; all alike: no triangle, or one the ray only grazes
+    let v: mat3x3<f32> = mat3x3<f32>(a - ray.origin, b - ray.origin, c - ray.origin);
+    let x: vec3<f32> = across[0] * v;
+    let y: vec3<f32> = across[1] * v;
+    let p: vec3<f32> = x * y.zxy;
+    let q: vec3<f32> = x.zxy * y;
+    if (all(p == q) || !(all(p >= q) || all(p <= q))) {
         return Intersect(vec2<f32>(0.0f, 0.0f), 0.0f);
     }
-    let inv_det: f32 = 1.0f / det;
-    let tvec: vec3<f32> = ray.origin - a;
-    let u: f32 = dot(tvec, pvec) * inv_det;
-    if(u < BIAS || u > 1.0f) {
-        return Intersect(vec2<f32>(0.0f, 0.0f), 0.0f);
-    }
-    let qvec: vec3<f32> = cross(tvec, edge1);
-    let v: f32 = dot(ray.unit_direction, qvec) * inv_det;
-    let uv_sum: f32 = u + v;
-    if(v < BIAS || uv_sum > 1.0f) {
-        return Intersect(vec2<f32>(0.0f, 0.0f), 0.0f);
-    }
-    let s: f32 = dot(edge2, qvec) * inv_det;
+    let n: vec3<f32> = cross(c - a, a - b);
+    let s: f32 = dot(v[0], n) / dot(ray.unit_direction, n);
     if(s <= l && s > BIAS) {
-        return Intersect(vec2<f32>(u, v), s);
+        let e: vec3<f32> = p - q;
+        return Intersect(e.xy / (e.x + e.y + e.z), s);
     } else {
         return Intersect(vec2<f32>(0.0f, 0.0f), 0.0f);
     }
@@ -183,6 +177,9 @@ fn traverseTriangleBVH(instance_index: u32, ray: Ray, max_len: f32, skip: Hit) -
         inverse_transform.rotation * (ray.origin + inverse_transform.shift),
         inverse_dir * len_factor_inv
     );
+    // Two directions across the ray, by which the triangle test projects
+    let side: vec3<f32> = select(vec3<f32>(0.0f, - t_ray.unit_direction.z, t_ray.unit_direction.y), vec3<f32>(- t_ray.unit_direction.y, t_ray.unit_direction.x, 0.0f), abs(t_ray.unit_direction.z) < 0.5f);
+    let across: mat2x3<f32> = mat2x3<f32>(side, cross(t_ray.unit_direction, side));
 
     let triangle_instance_offset: u32 = instance_uint[instance_uint_offset];
     let instance_bvh_offset: u32 = instance_uint[instance_uint_offset + 1u];
@@ -210,9 +207,8 @@ fn traverseTriangleBVH(instance_index: u32, ray: Ray, max_len: f32, skip: Hit) -
         let bv4 = access_triangle_bounding_vertices(vertex_offset + 4u);
 
         if (indicator_and_children.x == 0u) {
-            // Run Moeller-Trumbore algorithm for both triangles
             // Test if ray even intersects
-            let intersect0: Intersect = moellerTrumbore(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, hit.distance * len_factor);
+            let intersect0: Intersect = rayTriangle(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, across, hit.distance * len_factor);
             if (intersect0.distance != 0.0 && !(instance_index == skip.instance_index
                 && triangle_instance_offset / TRIANGLE_SIZE + indicator_and_children.y == skip.triangle_index)) {
                 // Calculate intersection point
@@ -224,7 +220,7 @@ fn traverseTriangleBVH(instance_index: u32, ray: Ray, max_len: f32, skip: Hit) -
 
             if (indicator_and_children.z != UINT_MAX) {
                 // Test if ray even intersects
-                let intersect1: Intersect = moellerTrumbore(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, hit.distance * len_factor);
+                let intersect1: Intersect = rayTriangle(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, across, hit.distance * len_factor);
                 if (intersect1.distance != 0.0 && !(instance_index == skip.instance_index
                     && triangle_instance_offset / TRIANGLE_SIZE + indicator_and_children.z == skip.triangle_index)) {
                     // Calculate intersection point

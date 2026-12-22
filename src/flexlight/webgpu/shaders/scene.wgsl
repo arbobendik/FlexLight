@@ -123,27 +123,21 @@ fn rayBoundingVolume(min_corner: vec3<f32>, max_corner: vec3<f32>, ray: Ray, max
     }
 }
 
-// Simplified Moeller-Trumbore algorithm for detecting only forward facing triangles, or both sides if two_sided
-fn moellerTrumboreCull(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, l: f32, two_sided: bool) -> bool {
-    let edge1: vec3<f32> = b - a;
-    let edge2: vec3<f32> = c - a;
-    let pvec: vec3<f32> = cross(ray.unit_direction, edge2);
-    let det: f32 = dot(edge1, pvec);
-    let inv_det: f32 = 1.0f / det;
-    if(select(det, abs(det), two_sided) < BIAS) {
+// Whether a ray meets a triangle from its front, or from either side if two_sided
+fn rayTriangleCull(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, across: mat2x3<f32>, l: f32, two_sided: bool) -> bool {
+    // The corners across the ray, which every triangle that shares them finds the same, and each edge's two products, which
+    // the triangle beyond it finds changed round: compared, not subtracted, they round alike in both
+    // => a ray along an edge or at a corner meets a triangle; all alike: no triangle, or one the ray only grazes
+    let v: mat3x3<f32> = mat3x3<f32>(a - ray.origin, b - ray.origin, c - ray.origin);
+    let x: vec3<f32> = across[0] * v;
+    let y: vec3<f32> = across[1] * v;
+    let p: vec3<f32> = x * y.zxy;
+    let q: vec3<f32> = x.zxy * y;
+    if (all(p == q) || !(all(p >= q) || (two_sided && all(p <= q)))) {
         return false;
     }
-    let tvec: vec3<f32> = ray.origin - a;
-    let u: f32 = dot(tvec, pvec) * inv_det;
-    if(u < BIAS || u > 1.0f) {
-        return false;
-    }
-    let qvec: vec3<f32> = cross(tvec, edge1);
-    let v: f32 = dot(ray.unit_direction, qvec) * inv_det;
-    if(v < BIAS || u + v > 1.0f) {
-        return false;
-    }
-    let s: f32 = dot(edge2, qvec) * inv_det;
+    let n: vec3<f32> = cross(c - a, a - b);
+    let s: f32 = dot(v[0], n) / dot(ray.unit_direction, n);
     return (s <= l && s > BIAS);
 }
 
@@ -159,6 +153,9 @@ fn shadowTraverseTriangleBVH(instance_index: u32, ray: Ray, l: f32, two_sided: b
         inverse_transform.rotation * (ray.origin + inverse_transform.shift),
         normalize(inverse_dir)
     );
+    // Two directions across the ray, by which the triangle test projects
+    let side: vec3<f32> = select(vec3<f32>(0.0f, - t_ray.unit_direction.z, t_ray.unit_direction.y), vec3<f32>(- t_ray.unit_direction.y, t_ray.unit_direction.x, 0.0f), abs(t_ray.unit_direction.z) < 0.5f);
+    let across: mat2x3<f32> = mat2x3<f32>(side, cross(t_ray.unit_direction, side));
     let max_len: f32 = length(inverse_dir) * l;
 
     let instance_bvh_offset: u32 = instance_uint[instance_uint_offset + 1u];
@@ -181,14 +178,14 @@ fn shadowTraverseTriangleBVH(instance_index: u32, ray: Ray, l: f32, two_sided: b
         let bv2 = access_triangle_bounding_vertices(vertex_offset + 2u);
 
         if (indicator_and_children.x == 0u) {
-            if (moellerTrumboreCull(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, max_len, two_sided)) {
+            if (rayTriangleCull(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, across, max_len, two_sided)) {
                 return true;
             }
 
             if (indicator_and_children.z != UINT_MAX) {
                 let bv3 = access_triangle_bounding_vertices(vertex_offset + 3u);
                 let bv4 = access_triangle_bounding_vertices(vertex_offset + 4u);
-                if (moellerTrumboreCull(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, max_len, two_sided)) {
+                if (rayTriangleCull(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, across, max_len, two_sided)) {
                     return true;
                 }
             }
