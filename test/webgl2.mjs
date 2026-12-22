@@ -6,13 +6,13 @@
 // furnace.mjs emitting a half (argument furnace), its shading normals tilted to (0.95, 0, 0.3122499), the lossless sheet
 // returns all of it, a half, within four standard errors of each half's pixels; white diffuse on both halves (argument
 // diffuse) too. furnace.mjs's metal square, built in object space and turned by its instance's scale (1, 2, 1), its
-// normals the object's (argument scaled), holds GGX's albedo with its rebounces there, 0.9722, under white light of 0.9
+// normals the object's (argument scaled), returns all it receives there, GGX's albedo with its rebounces, under white light of 0.9
 // within 0.5%; the rasterizer's beside one built in world space (argument rasterscaled), lit by a sphere light above,
 // the same mean: the halves' difference within four standard errors of it, which the mirror image's pairs of pixels
 // give. Of anisotropy 1 about Blender's default tangent (argument aniso), its bounds moved by furnace.mjs's triangle of
 // no area at x = 10, the square holds the albedo of the roughnesses along the view and across, 0.9778, under the white
 // light within 0.5%; turned a quarter (argument anisoturned), 0.9176; of anisotropy 1e-6 (argument anisolimit), the
-// isotropic 0.9722; a white sheen of roughness 0.5 over black (argument sheen), furnace.mjs's 0.2671, and as velvet
+// isotropic one's all; a white sheen of roughness 0.5 over black (argument sheen), furnace.mjs's 0.2671, and as velvet
 // (argument velvet) its 0.2800, within the 8-bit canvas's rounding where that passes 0.5%, as the square's pixels share
 // it. After 1364 frames; it fails unless the renderer is SwiftShader. cylinder.mjs' cylinders (argument cylinder),
 // under the white light. furnace.mjs's closed slab whose hidden face alone emits (argument hidden) leaves the wall it
@@ -23,6 +23,8 @@
 // path draws, the channels' weights each integrating to one over the spectrum: each channel's mean a half within four
 // standard errors of its pixels, and, its wavelength stratified over each pixel's samples, the pixels' spread about it
 // under 0.01 (0.002 measured, the canvas's rounding; 0.019 to 0.031 drawn unstratified).
+// furnace.mjs's floor under a normal map of one tilt (argument bumped, rasterized: rasterbumped), its light dimmed by a
+// fifth to stay within the canvas, returns the Lambert term of the image's directions in each third, within 3%.
 // Under furnace.mjs's coats (arguments coatwhite, coatcolour and coattint) the square holds their values there under
 // the white light, each channel within the 8-bit canvas's rounding where that passes 0.5%. furnace.mjs's slab of rough
 // clear glass above the floor under its point light (argument glasspane) leaves the floor more than half as bright as
@@ -43,15 +45,19 @@ import { deviation } from "./cylinder.mjs";
 const [CASE = "backlit"] = process.argv.slice(2);
 // The panes' floor, a mean against half the bare floor's, holds at 16 x 16 pixels after 128 frames, far above its noise
 const LOW = CASE === "glasspane" || CASE === "texturedpane";
-const SIZE = LOW ? 16 : 64, FRAMES = LOW ? 128 : 1364, S = 2 / Math.hypot(2, 0.25);
-const ANISO = { aniso: 0.9778, anisoturned: 0.9176, anisolimit: 0.9722, sheen: 0.2671, velvet: 0.2800 }[CASE];
+// The bumped floor's thirds, from and to in x, the signs of u along x and v along y, and each third's value
+const BUMP = CASE === "bumped" || CASE === "rasterbumped", LAMP = [2, -1.5, 3];
+const BUMPED = [[-1, -0.0087, 1, 1], [-0.0087, 0.0087, -1, 1], [0.0087, 1, 1, -1]];
+const BUMPS = BUMPED.map(([, , u, v]) => 40 * (0.36 * u * LAMP[0] - 0.48 * v * LAMP[1] + 0.8 * LAMP[2]) / (Math.PI * Math.hypot(...LAMP) ** 3));
+const SIZE = LOW ? 16 : 64, FRAMES = LOW || BUMP ? 128 : 1364, S = 2 / Math.hypot(2, 0.25);
+const ANISO = { aniso: 0.9778, anisoturned: 0.9176, anisolimit: 1, sheen: 0.2671, velvet: 0.2800 }[CASE];
 // furnace.mjs's coats over the square's base, each channel's value
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712] }[CASE];
 const HIDDEN = CASE === "hidden", SQUARE = CASE === "scaled" || CASE === "rasterscaled" || ANISO !== undefined
   || COATED !== undefined, RASTER = CASE === "rasterscaled";
 const GLOSSY = CASE === "glossy", DISPERSIVE = CASE === "dispersive", FROSTED = CASE === "frosted", LEANING = CASE === "leaning", PLATE = CASE === "rasterleaning";
 const PANE = CASE === "glasspane" || CASE === "texturedpane";
-const FURNACE = CASE !== "backlit" && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE, [LEFT, RIGHT] = PLATE ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 0.9722), 0.9 * (ANISO ?? 0.9722)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? 0.9986 * k : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S));
+const FURNACE = CASE !== "backlit" && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !BUMP, [LEFT, RIGHT] = PLATE ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 1), 0.9 * (ANISO ?? 1)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? 0.9986 * k : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S));
 const PAGE = `<!doctype html><style>canvas { width: ${SIZE}px; height: ${SIZE}px }</style><canvas></canvas><script type="module">
 // The drawing buffer is kept for the readback after the last frame, of the canvas WebGL2 replaces the page's with,
 // every animation frame's callbacks dropped once the renderer has rendered a fixed count, its own count, not the
@@ -155,6 +161,23 @@ if (${HIDDEN}) {
   engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 0, 4000), new F.Vector(1, 1, 1), 2.5e7, 20));
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: plate, material: material(1, 0), label: "plate" }));
   engine.renderer = "rasterizer";
+} else if (${BUMP}) {
+  const texels = document.createElement("canvas");
+  texels.width = texels.height = 4;
+  const context = texels.getContext("2d");
+  context.fillStyle = "rgb(173, 189, 230)";
+  context.fillRect(0, 0, 4, 4);
+  const image = new Image();
+  image.src = texels.toDataURL();
+  await image.decode();
+  // From x = a to b, u and v each running over the middle of the texels, along x by signs u and along y by v
+  for (const [a, b, u, v] of ${JSON.stringify(BUMPED)}) {
+    const q = [[a, -1], [b, -1], [b, 1], [a, 1]], uv = ([x, y]) => [0.5 + u * (x === b ? 0.2 : -0.2), 0.5 + 0.2 * v * y];
+    engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[0, 1, 2], [0, 2, 3]].flatMap((t) => [...t.flatMap((k) => [...q[k], 0]),
+      0, 0, 1, 0, 0, 1, 0, 0, 1, ...t.flatMap((k) => uv(q[k]))]), material: material(1, 0), label: "floor" })).normal = new F.NormalTexture(image);
+  }
+  engine.scene.addPointLight(new F.PointLight(new F.Vector(${LAMP}), new F.Vector(1, 1, 1), 40, 0.01));
+  if (${CASE === "rasterbumped"}) engine.renderer = "rasterizer";
 } else if (${CASE === "cylinder"}) {
   await (await import("/test/cylinder.mjs")).instanceCylinders(F, engine.scene);
 } else if (${COATED !== undefined}) {
@@ -234,10 +257,13 @@ const server = createServer((req, res) => {
         + " of 0.5");
       if (COATED) console.log(`channels ${channels.map(([m]) => m.toFixed(4)).join(", ")} of `
         + COATED.map((c) => (0.9 * c).toFixed(4)).join(", "));
+      const thirds = [0, 1, 2].map((k) => { const v = lit.filter((_, p) => Math.abs(p % SIZE + 0.5 - (k + 0.5) * SIZE / 3) < SIZE / 12); return v.reduce((a, b) => a + b) / v.length; });
+      if (BUMP) console.log(`thirds ${thirds.map((m) => m.toFixed(4)).join(", ")} of ${BUMPS.map((m) => m.toFixed(4)).join(", ")}`);
       if (PANE) console.log(`floor ${mean.toFixed(4)}`);
       if (HIDDEN || LEANING) console.log(`${HIDDEN ? "wall" : "sheet"} mean ${mean.toExponential(2)}, ${lit.filter((v) => v > 0).length} of ${lit.length} pixels lit`);
       const within = (v, error, truth) => FURNACE && !GLOSSY ? Math.abs(v - truth) < 4 * error : Math.abs(v / truth - 1) < (SQUARE || GLOSSY || PLATE ? Math.max(0.005, 0.5 / 255 / truth) : 0.02);
       finish(/SwiftShader/.test(renderer) && (HIDDEN || LEANING ? mean < 1e-4 && lit.filter((v) => v > 0).length <= 0.01 * lit.length : CASE === "cylinder" ? deviation(value, SIZE) < 0.02 : RASTER ? Math.abs(difference) < 4 * differenceError
+        : BUMP ? thirds.every((m, k) => Math.abs(m / BUMPS[k] - 1) < 0.03)
         : PANE ? mean > 0.5 * 5 * Math.SQRT1_2 / (Math.PI * 4.5)
         : DISPERSIVE ? channels.every(([m, e]) => Math.abs(m - 0.5) < 4 * e && e * SIZE < 0.01)
         : COATED ? channels.every(([m], k) => within(m, 0, 0.9 * COATED[k]))
