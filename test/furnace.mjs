@@ -75,7 +75,7 @@
 // walls emit 0.75 and mirror 0.25 (argument lamp) comes out white, 0.75 / (1 - 0.25), though each reflected ray passes a
 // black point light: the light's number, 1, is the box's, whose wall behind it the ray going on must still meet.
 // The metal's square drawing two samples per pixel in the middle third of its frames (mode samples) holds its albedo still,
-// the frames drawn while the other entry point compiles, at least one, left out.
+// the frames still drawn by one while the other entry point compiles left out.
 import { spawnSync } from "node:child_process";
 import { create, globals } from "webgpu";
 import { deviation, instanceCylinders } from "./cylinder.mjs";
@@ -316,11 +316,11 @@ if (MATERIAL === "lamp") engine.camera.position = new F.Vector(0.3, 0.1, 3);
 // Each frame's estimate summed per pixel, then the bounds checked over their mean
 const channels = [0, 1, 2].map(() => new Float64Array(SIZE * SIZE)), sum = new Float64Array(SIZE * SIZE);
 const row = Math.ceil(SIZE * 16 / 256) * 256, first = new Set(), differences = [];
-let frame = 0, read = 0, waited = 0;
+let frame = 0, read = 0;
 const renderFrame = engine.renderer.renderFrame.bind(engine.renderer);
 engine.renderer.renderFrame = async (...args) => {
   if (frame === FRAMES) return;
-  if (MODE === "samples" && engine.renderer.engineState.regenerates !== (engine.config.samplesPerPixel === 1)) return waited++, renderFrame(...args);
+  if (MODE === "samples" && engine.renderer.engineState.regenerates && engine.config.samplesPerPixel !== 1) return renderFrame(...args);
   const result = renderFrame(...args);
   const buffer = device.createBuffer({ size: row * SIZE, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
   const encoder = device.createCommandEncoder();
@@ -372,7 +372,7 @@ engine.renderer.renderFrame = async (...args) => {
     return [m, Math.sqrt(px.reduce((a, v) => a + (v - m) ** 2, 0) / px.length / px.length)]; });
   if (CHANNELS || MATERIAL === "tint") console.log(
     `channels ${tinted.map(([m]) => m.toFixed(4)).join(", ")} of ${(CHANNELS ?? TINT).join(", ")}`);
-  process.exit((MATERIAL === "metal" ? meets(mean, error, METAL) && first.size > 1 && (MODE !== "samples" || waited > 0)
+  process.exit((MATERIAL === "metal" ? meets(mean, error, METAL) && first.size > 1
     : MATERIAL === "dielectric" ? meets(mean, error, DIELECTRIC)
     : MATERIAL === "glossy" ? (MODE === "restir" ? Math.abs(mean / GLOSSY - 1) < 0.002 : Math.abs(mean - GLOSSY) < 4 * error)
       && mean <= 1 + 4 * error

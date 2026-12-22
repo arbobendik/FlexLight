@@ -45,6 +45,8 @@ import PathtracerCanvasShader from './shaders/canvas.wgsl';
 const PATHTRACER_COMPUTE_SHADER = FlexKernelsShader + SceneSource + PathtracerComputeSource;
 // Side of a tile of compute_tiles in pixels, whose 64 threads take its pixels one by one
 const TILE = 32;
+// Whether one sample per pixel draws by compute_tiles: off, as too few tiles to fill the GPU take longer than compute, at 640 x 360 already
+const REGENERATES = false;
 
 
 interface PathTracerPipelines {
@@ -169,7 +171,7 @@ export class PathTracerWGPU extends RendererWGPU {
     if (!this.references) return;
     const references = await this.requestWebGPUReferences();
     if (this.references !== undefined && !this.config.restir) {
-      this.engineState.regenerates = this.config.samplesPerPixel === 1;
+      this.engineState.regenerates = REGENERATES && this.config.samplesPerPixel === 1;
       this.compileCompute(references.device, this.createBindGroupLayouts(references.device));
     }
     return references;
@@ -461,7 +463,7 @@ export class PathTracerWGPU extends RendererWGPU {
     this.engineState.dispersion = this.scene.dispersion;
     this.engineState.straightThrough = this.scene.straightThrough;
     // FlexKernels goes on with the next pixel at one sample per pixel only, ReSTIR has its own passes
-    this.engineState.regenerates = !this.config.restir && this.config.samplesPerPixel === 1;
+    this.engineState.regenerates = REGENERATES && !this.config.restir && this.config.samplesPerPixel === 1;
     // An environment loaded after the start is uploaded by preparing the engine again
     this.engineState.environmentMap = this.scene.environmentMap;
     this.engineState.renderResolution = this.config.renderResolution;
@@ -539,7 +541,7 @@ export class PathTracerWGPU extends RendererWGPU {
       return;
     }
     // One sample per pixel and more take different entry points: the other one compiles while the one in use draws on
-    const regenerates = !this.config.restir && this.config.samplesPerPixel === 1;
+    const regenerates = REGENERATES && !this.config.restir && this.config.samplesPerPixel === 1;
     if (this.engineState.regenerates !== regenerates) {
       const { ready } = this.compileCompute(device, bindGroupLayouts, regenerates);
       if (ready) {
