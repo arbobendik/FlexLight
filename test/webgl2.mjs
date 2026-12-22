@@ -25,6 +25,8 @@
 // under 0.01 (0.002 measured, the canvas's rounding; 0.019 to 0.031 drawn unstratified).
 // furnace.mjs's floor under a normal map of one tilt (argument bumped, rasterized: rasterbumped), its light dimmed by a
 // fifth to stay within the canvas, returns the Lambert term of the image's directions in each third, within 3%.
+// furnace.mjs's image seen at its border (argument border) shines white in its last column and half as bright in its last
+// row.
 // Under furnace.mjs's coats (arguments coatwhite, coatcolour and coattint) the square holds their values there under
 // the white light, each channel within the 8-bit canvas's rounding where that passes 0.5%. furnace.mjs's slab of rough
 // clear glass above the floor under its point light (argument glasspane) leaves the floor more than half as bright as
@@ -49,7 +51,8 @@ const LOW = CASE === "glasspane" || CASE === "texturedpane";
 const BUMP = CASE === "bumped" || CASE === "rasterbumped", LAMP = [2, -1.5, 3];
 const BUMPED = [[-1, -0.0087, 1, 1], [-0.0087, 0.0087, -1, 1], [0.0087, 1, 1, -1]];
 const BUMPS = BUMPED.map(([, , u, v]) => 40 * (0.36 * u * LAMP[0] - 0.48 * v * LAMP[1] + 0.8 * LAMP[2]) / (Math.PI * Math.hypot(...LAMP) ** 3));
-const SIZE = LOW ? 16 : 64, FRAMES = LOW || BUMP ? 128 : 1364, S = 2 / Math.hypot(2, 0.25);
+const BORDER = CASE === "border";
+const SIZE = LOW ? 16 : 64, FRAMES = LOW || BUMP || BORDER ? 128 : 1364, S = 2 / Math.hypot(2, 0.25);
 const ANISO = { aniso: 0.9778, anisoturned: 0.9176, anisolimit: 1, sheen: 0.2671, velvet: 0.2800 }[CASE];
 // furnace.mjs's coats over the square's base, each channel's value
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712] }[CASE];
@@ -57,7 +60,7 @@ const HIDDEN = CASE === "hidden", SQUARE = CASE === "scaled" || CASE === "raster
   || COATED !== undefined, RASTER = CASE === "rasterscaled";
 const GLOSSY = CASE === "glossy", DISPERSIVE = CASE === "dispersive", FROSTED = CASE === "frosted", LEANING = CASE === "leaning", PLATE = CASE === "rasterleaning", MIRRORED = CASE === "mirrored" || CASE === "rastermirrored";
 const PANE = CASE === "glasspane" || CASE === "texturedpane";
-const FURNACE = CASE !== "backlit" && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !BUMP && !MIRRORED, [LEFT, RIGHT] = PLATE || MIRRORED ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 1), 0.9 * (ANISO ?? 1)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? 0.9986 * k : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S));
+const FURNACE = CASE !== "backlit" && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !BUMP && !MIRRORED && !BORDER, [LEFT, RIGHT] = BORDER ? [1, 0.5] : PLATE || MIRRORED ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 1), 0.9 * (ANISO ?? 1)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? 0.9986 * k : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S));
 const PAGE = `<!doctype html><style>canvas { width: ${SIZE}px; height: ${SIZE}px }</style><canvas></canvas><script type="module">
 // The drawing buffer is kept for the readback after the last frame, of the canvas WebGL2 replaces the page's with,
 // every animation frame's callbacks dropped once the renderer has rendered a fixed count, its own count, not the
@@ -161,6 +164,18 @@ if (${HIDDEN}) {
   engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 0, 4000), new F.Vector(1, 1, 1), 2.5e7, 20));
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: plate, material: material(1, 0), label: "plate" }));
   engine.renderer = "rasterizer";
+} else if (${BORDER}) {
+  const texels = document.createElement("canvas");
+  texels.width = texels.height = 8;
+  const context = texels.getContext("2d");
+  for (const [colour, y] of [["white", 0], ["black", 4]]) context.fillStyle = colour, context.fillRect(0, y, 8, 4);
+  const image = new Image();
+  image.src = texels.toDataURL();
+  await image.decode();
+  for (const [x, u, v] of [[-1, 7.5, 2.5], [0, 4.5, 7.5]])
+    engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[0, -1], [1, -1], [1, 1]], [[0, -1], [1, 1], [0, 1]]].flatMap((t) =>
+      [...t.flatMap(([a, y]) => [x + a, y, 0]), 0, 0, 1, 0, 0, 1, 0, 0, 1, ...t.flatMap(() => [u / 8, v / 8])]), material: material(0, 0, 1), label: "tile" }))
+      .emissive = new F.EmissiveTexture(image);
 } else if (${BUMP}) {
   const texels = document.createElement("canvas");
   texels.width = texels.height = 4;

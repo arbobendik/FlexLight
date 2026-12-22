@@ -83,9 +83,10 @@ fn textureSample(index: u32, uv: vec2<f32>) -> vec4<f32> {
         abs(difference[2].x * difference[2].y),
         abs(difference[3].x * difference[3].y),
     );
-    // Convert to index
-    let t_texel_pos_u32_x: vec4<u32> = vec4<u32>(texel_position_u32.x, texel_position_u32.x + 1u, texel_position_u32.x, texel_position_u32.x + 1u);
-    let t_texel_pos_u32_y: vec4<u32> = vec4<u32>(texel_position_u32.y, texel_position_u32.y, texel_position_u32.y + 1u, texel_position_u32.y + 1u);
+    // Convert to index, the neighbours of the last column and row being the first ones, as the texture repeats
+    let next_texel: vec2<u32> = select(texel_position_u32 + 1u, vec2<u32>(0u), texel_position_u32 + 1u >= vec2<u32>(width, height));
+    let t_texel_pos_u32_x: vec4<u32> = vec4<u32>(texel_position_u32.x, next_texel.x, texel_position_u32.x, next_texel.x);
+    let t_texel_pos_u32_y: vec4<u32> = vec4<u32>(texel_position_u32.y, texel_position_u32.y, next_texel.y, next_texel.y);
     let texel_index: vec4<u32> = texture_data_offset + t_texel_pos_u32_x + t_texel_pos_u32_y * width;
     // Fetch texel and return result
     let uint_data_00: vec4<u32> = access_texture_data(texel_index.x);
