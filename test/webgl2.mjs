@@ -33,7 +33,7 @@
 // light of intensity 0.7 four behind a sheet of frosted glass of roughness 0.7 and IOR 1.5 seen from the front (argument
 // frosted) shines through as path traced by WebGPU, 0.4947, within 2%, not dropped as behind the normal.
 // lamplit.mjs's lamps light a floor in an edge's soft shadow and near them (arguments edge, near, rasteredge and
-// rasternear) by their whole cones, a single frame's noise averaged over 256 x 256 pixels in the rasterizer.
+// rasternear), and a leaf whose plane cuts one path traced (argument cut), by their whole cones, a single frame's noise averaged over 256 x 256 pixels in the rasterizer.
 // furnace.mjs's sheet whose shading normals lie 108 degrees off its face (argument leaning) hides the light behind it.
 // Its thin plate under a far point light, rasterized (argument rasterleaning), returns 2.5e7 cos(30 deg) / (PI * 4000^2),
 // within 0.5%, as does its box mirrored along x, path traced and rasterized (arguments mirrored and rastermirrored).
@@ -210,7 +210,7 @@ if (${HIDDEN}) {
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: box, material: material(1, 0), label: "mirrored" })).transform.scale(new F.Vector(-1, 1, 1));
   if (${CASE === "rastermirrored"}) engine.renderer = "rasterizer";
 } else if (${LIT !== undefined}) {
-  await (await import("/test/lamplit.mjs")).instanceLamplit(F, engine.scene, ${LAMP_CASE === "near"});
+  await (await import("/test/lamplit.mjs")).instanceLamplit(F, engine.scene, "${LAMP_CASE}");
   if (${CASE !== LAMP_CASE}) engine.renderer = "rasterizer";
 } else if (${CASE === "cylinder"}) {
   await (await import("/test/cylinder.mjs")).instanceCylinders(F, engine.scene);
