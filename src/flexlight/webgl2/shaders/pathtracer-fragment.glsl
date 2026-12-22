@@ -470,7 +470,9 @@ vec3 env_map_sample(vec3 dir) {
 
     s = s / (2.0 * PI);
     vec2 tex_coord = vec2(s, ((asin(dir.y) * -2.0 / PI) + 1.0) * 0.5);
-    return textureLod(environment_map, tex_coord, 0.0).xyz * 255.0;
+    vec4 texel = textureLod(environment_map, tex_coord, 0.0);
+    // The last channel holds the map's scale
+    return texel.xyz * texel.w * 255.0;
 }
 
 // pixel and n, the pixel and its sample n = frame * samples + i, over which FlexKernels stratifies the wavelength

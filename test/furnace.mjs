@@ -115,8 +115,9 @@
 // numbers of their own, so the pixels of none of the later ones correlate with those of any earlier one, within five
 // standard errors, 1 / 64 each over the 4096 pixels, beside which the light's slope over the image is lost.
 // moved.mjs's square shines white in every pixel (argument moved).
-// A white floor under a black .hdr sky of 64 x 32 whose one texel of 1000 stands over it (argument sun) returns that
-// texel's light whole, integrated over its filtered pixel's solid angle and cosine, within 2%: no sky is cut unasked.
+// A floor of albedo 0.01 under a black .hdr sky of 64 x 32 whose one texel of 128000, twice what half floats hold,
+// stands over it (argument sun) returns a hundredth of that texel's light whole, integrated over its filtered pixel's
+// solid angle and cosine, within 2%: no sky is cut unasked.
 // Mode lost counts the frames after the device was lost at the eighth, which a new renderer on a new device draws.
 // A scene without an environment map draws by the path tracer without a sky; in mode sky it expects one that never comes, and
 // draws by the one with it.
@@ -142,10 +143,10 @@ const GLASS = { glassemitter: [0.864, 0.8, 2, -0.8, 7], glassthrough: [0.864 * 0
 // The channels' values a coat or the dispersive prism meets
 const CHANNELS = MATERIAL === "dispersive" ? [1, 1, 1] : COATED[MATERIAL];
 // The texel of the sky's sun, its left upper corner straight above the floor, and what the floor returns of it: radiance
-// 255 * 1000 / PI times the integral of the texel's linear filter, a tent a texel wide each way, by midpoint quadrature
+// 255 * 128000 * 0.01 / PI times the integral of the texel's linear filter, a tent a texel wide each way, by midpoint quadrature
 // over longitude 2 PI u and polar angle PI v, the solid angle 2 PI^2 sin(PI v) du dv, the cosine sin(PI v) sin(2 PI u)
 const SUN = [16, 16], TENT = Array.from({ length: 400 }, (_, i) => (i + 0.5) / 200 - 1);
-const SUNLIT = 255e3 / Math.PI * TENT.reduce((a, x) => a + TENT.reduce((b, y) => b + (1 - Math.abs(x)) * (1 - Math.abs(y))
+const SUNLIT = 255 * 1280 / Math.PI * TENT.reduce((a, x) => a + TENT.reduce((b, y) => b + (1 - Math.abs(x)) * (1 - Math.abs(y))
   * Math.sin(Math.PI * (SUN[1] + 0.5 + y) / 32) ** 2 * Math.sin(2 * Math.PI * (SUN[0] + 0.5 + x) / 64), 0), 0) / 200 ** 2 * 2 * Math.PI ** 2 / 64 / 32;
 // Through ReSTIR, whose pixels share samples, a coat row or the dispersive row is eight independent realisations: this
 // file run again with each index as a third argument, which seeds the pairings and starts the frame counter apart, each
@@ -295,12 +296,12 @@ else if (MATERIAL in LAMPLIT) await instanceLamplit(F, engine.scene, MATERIAL);
 else if (MATERIAL in FACES) await instanceFace(F, engine.scene, MATERIAL);
 else if (MATERIAL in BRIGHT) await instanceBright(F, engine.scene, MATERIAL);
 else if (MATERIAL === "sun") {
-  // Radiance RGBE: 250 * 2^(138 - 136) = 1000, each scanline four runs, a byte's, of red, green, blue and the exponent
-  const run = (n, v) => [128 + n, v], scanline = (y) => [2, 2, 0, 64, ...[250, 250, 250, 138].flatMap((v) => y === SUN[1] ? [...run(SUN[0], 0), ...run(1, v), ...run(63 - SUN[0], 0)] : run(64, 0))];
+  // Radiance RGBE: 250 * 2^(145 - 136) = 128000, each scanline four runs, a byte's, of red, green, blue and the exponent
+  const run = (n, v) => [128 + n, v], scanline = (y) => [2, 2, 0, 64, ...[250, 250, 250, 145].flatMap((v) => y === SUN[1] ? [...run(SUN[0], 0), ...run(1, v), ...run(63 - SUN[0], 0)] : run(64, 0))];
   const file = [...Buffer.from("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 32 +X 64\n"), ...Array.from({ length: 32 }, (_, y) => scanline(y)).flat()];
   engine.scene.environmentMap = new F.EnvironmentMap(new DataView(Uint8Array.from(file).buffer));
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-1, -1], [1, -1], [1, 1]], [[-1, -1], [1, 1], [-1, 1]]].flatMap((t) =>
-    [...t.flatMap(([x, y]) => [x, y, 0]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]), material: new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 1, 0, 0, 1), label: "floor" }));
+    [...t.flatMap(([x, y]) => [x, y, 0]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]), material: new F.Material(new F.Vector(0.01, 0.01, 0.01), new F.Vector(0, 0, 0), 1, 0, 0, 1), label: "floor" }));
 }
 else if (MATERIAL === "pane") {
   const n = [Math.sin(37 * Math.PI / 180), 0, Math.cos(37 * Math.PI / 180)], black = new F.Vector(0, 0, 0), white = new F.Vector(1, 1, 1);
