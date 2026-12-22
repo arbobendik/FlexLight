@@ -33,7 +33,7 @@
 // light of intensity 0.7 four behind a sheet of frosted glass of roughness 0.7 and IOR 1.5 seen from the front (argument
 // frosted) shines through as path traced by WebGPU, 0.4947, within 2%, not dropped as behind the normal.
 // lamplit.mjs's lamps light a floor in an edge's soft shadow and near them (arguments edge, near, rasteredge and
-// rasternear), and a leaf whose plane cuts one path traced (argument cut), by their whole cones, a single frame's noise averaged over 256 x 256 pixels in the rasterizer.
+// rasternear), and a leaf whose plane cuts one path traced (argument cut), by their whole cones, 300 away from the origin too (arguments nearfar, rasternearfar and cutfar), a single frame's noise averaged over 256 x 256 pixels in the rasterizer.
 // A row whose graphics context is lost at frame 64 and given back (second argument restored) holds the same value, drawn anew.
 // furnace.mjs's sheet whose shading normals lie 108 degrees off its face (argument leaning) hides the light behind it.
 // Its thin plate under a far point light, rasterized (argument rasterleaning), returns 2.5e7 cos(30 deg) / (PI * 4000^2),
@@ -55,7 +55,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deviation } from "./cylinder.mjs";
-import { LAMPLIT } from "./lamplit.mjs";
+import { LAMPLIT, placed } from "./lamplit.mjs";
 
 const [CASE = "backlit", RESTORED] = process.argv.slice(2);
 // The panes' floor, a mean against half the bare floor's, holds at 16 x 16 pixels after 128 frames, far above its noise
@@ -270,7 +270,7 @@ if (${HIDDEN}) {
 }
 engine.scene.ambientLight = new F.Vector(${LEAFBOX || CASE === "scaled" || CASE === "cylinder" || ANISO !== undefined
   || COATED !== undefined ? "0.9, 0.9, 0.9" : "0, 0, 0"});
-engine.camera.position = new F.Vector(${HIDDEN ? "5, 0, 3" : LEANING || MIRRORED ? "0.3, 0.1, 3" : "0, 0, 3"});
+engine.camera.position = new F.Vector(${HIDDEN ? "5, 0, 3" : LEANING || MIRRORED ? "0.3, 0.1, 3" : placed(LAMP_CASE) + ", 0, 3"});
 engine.camera.direction = new F.Vector(0, 0);
 engine.camera.fov = ${HIDDEN ? 60 : RASTER || CASE === "cylinder" ? 40 : 1};
 engine.renderer.render();

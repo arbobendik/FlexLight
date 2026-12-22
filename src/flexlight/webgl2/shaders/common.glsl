@@ -185,6 +185,13 @@ vec4 textureSample(uint index, vec2 uv) {
     return float_data * texel_weights.wzyx;
 }
 
+// The least a ray leaves a face at p by: four steps of the largest coordinate, by which p and the face may lie apart, once
+// that passes BIAS, by which rays leave out their own face nearer to the origin
+float roundingLift(vec3 p) {
+    float steps = max(max(abs(p.x), abs(p.y)), abs(p.z)) * exp2(-21.0);
+    return steps > BIAS ? steps : 0.0;
+}
+
 // Simplified Moeller-Trumbore algorithm for detecting only forward facing triangles, or both sides if two_sided
 bool moellerTrumboreCull(vec3 a, vec3 b, vec3 c, Ray ray, float l, bool two_sided) {
     vec3 edge1 = b - a;
