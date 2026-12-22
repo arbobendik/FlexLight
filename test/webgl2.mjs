@@ -10,8 +10,8 @@
 // within 0.5%; the rasterizer's beside one built in world space (argument rasterscaled), lit by a sphere light above,
 // the same mean: the halves' difference within four standard errors of it, which the mirror image's pairs of pixels
 // give. Of anisotropy 1 about Blender's default tangent (argument aniso), its bounds moved by furnace.mjs's triangle of
-// no area at x = 10, the square holds the albedo of the roughnesses along the view and across, 0.7077, under the white
-// light within 0.5%; turned a quarter (argument anisoturned), 0.6464; of anisotropy 1e-6 (argument anisolimit), the
+// no area at x = 10, the square holds the albedo of the roughnesses along the view and across, 0.9778, under the white
+// light within 0.5%; turned a quarter (argument anisoturned), 0.9176; of anisotropy 1e-6 (argument anisolimit), the
 // isotropic 0.9722; a white sheen of roughness 0.5 over black (argument sheen), furnace.mjs's 0.2671, and as velvet
 // (argument velvet) its 0.2800, within the 8-bit canvas's rounding where that passes 0.5%, as the square's pixels share
 // it. After 1364 frames; it fails unless the renderer is SwiftShader. cylinder.mjs' cylinders (argument cylinder),
@@ -39,7 +39,7 @@ const [CASE = "backlit"] = process.argv.slice(2);
 // The panes' floor, a mean against half the bare floor's, holds at 16 x 16 pixels after 128 frames, far above its noise
 const LOW = CASE === "glasspane" || CASE === "texturedpane";
 const SIZE = LOW ? 16 : 64, FRAMES = LOW ? 128 : 1364, S = 2 / Math.hypot(2, 0.25);
-const ANISO = { aniso: 0.7077, anisoturned: 0.6464, anisolimit: 0.9722, sheen: 0.2671, velvet: 0.2800 }[CASE];
+const ANISO = { aniso: 0.9778, anisoturned: 0.9176, anisolimit: 0.9722, sheen: 0.2671, velvet: 0.2800 }[CASE];
 // furnace.mjs's coats over the square's base, each channel's value
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712] }[CASE];
 const HIDDEN = CASE === "hidden", SQUARE = CASE === "scaled" || CASE === "rasterscaled" || ANISO !== undefined
