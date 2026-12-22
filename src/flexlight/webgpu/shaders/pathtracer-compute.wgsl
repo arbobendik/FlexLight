@@ -157,13 +157,12 @@ fn traverseTriangleBVH(instance_index: u32, ray: Ray, max_len: f32, skip: Hit) -
     // Hit object
     // First element of vector is current closest intersection point
     var hit: Hit = Hit(vec2<f32>(0.0f, 0.0f), UINT_MAX, UINT_MAX, 0u, max_len);
-    // Stack for BVH traversal
-    var stack = array<u32, 24>();
     var stack_index: u32 = 1u;
+    triangle_stack[0] = 0u;
 
     while (stack_index > 0u && stack_index < 24u) {
         stack_index -= 1u;
-        var node_index: u32 = stack[stack_index];
+        var node_index: u32 = triangle_stack[stack_index];
 
         let bvh_offset: u32 = instance_bvh_offset + node_index * BVH_TRIANGLE_SIZE;
         let vertex_offset: u32 = instance_vertex_offset + node_index * TRIANGLE_BOUNDING_VERTICES_SIZE;
@@ -214,12 +213,12 @@ fn traverseTriangleBVH(instance_index: u32, ray: Ray, max_len: f32, skip: Hit) -
 
             // If node is an AABB, push children to stack, furthest first
             if (max(dist0, dist1) != POW32) {
-                stack[stack_index] = far_child;
+                triangle_stack[stack_index] = far_child;
                 // distance_stack[stack_index] = max(dist0, dist1);
                 stack_index += 1u;
             }
             if (min(dist0, dist1) != POW32) {
-                stack[stack_index] = near_child;
+                triangle_stack[stack_index] = near_child;
                 // distance_stack[stack_index] = min(dist0, dist1);
                 stack_index += 1u;
             }
@@ -235,13 +234,12 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
     // Hit object
     // Maximal distance a triangle can be away from the ray origin is max_len at initialisation
     var hit: Hit = Hit(vec2<f32>(0.0f, 0.0f), UINT_MAX, UINT_MAX, 0u, max_len);
-    // Stack for BVH traversal
-    var stack = array<u32, 16>();
     var stack_index: u32 = 1u;
+    instance_stack[0] = 0u;
 
     while (stack_index > 0u && stack_index < 16u) {
         stack_index -= 1u;
-        var node_index: u32 = stack[stack_index];
+        var node_index: u32 = instance_stack[stack_index];
         let bvh_offset: u32 = node_index * BVH_INSTANCE_SIZE;
         let vertex_offset: u32 = node_index * INSTANCE_BOUNDING_VERTICES_SIZE;
 
@@ -300,12 +298,12 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
         } else {
             // If node is an AABB, push children to stack, furthest first
             if (dist_far != POW32) {
-                stack[stack_index] = far_child;
+                instance_stack[stack_index] = far_child;
                 // distance_stack[stack_index] = dist_far;
                 stack_index += 1u;
             }
             if (dist_near != POW32) {
-                stack[stack_index] = near_child;
+                instance_stack[stack_index] = near_child;
                 // distance_stack[stack_index] = dist_near;
                 stack_index += 1u;
             }
