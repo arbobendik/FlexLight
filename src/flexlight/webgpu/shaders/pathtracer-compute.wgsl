@@ -101,6 +101,8 @@ override ANISOTROPY: bool = false;
 override COAT: bool = false;
 // Whether the scene has a dispersive material: without, dispersion compiles out
 override DISPERSION: bool = false;
+// Whether the scene has closed absorbing glass: without, its absorption all the way through it compiles out
+override ABSORPTION: bool = false;
 // Whether the scene has a transmissive material of IOR 1: without, every occluder blocks shadow rays
 override STRAIGHT_THROUGH: bool = false;
 // Whether ReSTIR reuses the initial samples: without, restir_initial writes the image itself
@@ -338,10 +340,12 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
 // Light let through along a shadow ray of length l: occluders of IOR 1 pass it straight through, layer by layer from the
 // nearest, by FlexKernels' occluderTransmittance, as flex-cuda-pt's light sampling; any other occluder blocks it. Each
 // layer lies beyond BIAS from the last, so the layers end with the length left
-fn shadowTransmittance(ray: Ray, l: f32) -> vec3<f32> {
+// Closed glass absorbs its way through it, first the one of this extinction the ray starts in
+fn shadowTransmittance(ray: Ray, l: f32, extinction: vec3<f32>) -> vec3<f32> {
     if (!shadowTraverseInstanceBVH(ray, l, true)) {
-        return vec3<f32>(1.0f);
+        return select(vec3<f32>(1.0f), exp(- extinction * l), ABSORPTION);
     }
+    var medium: vec3<f32> = extinction;
     var transmitted: vec3<f32> = vec3<f32>(f32(STRAIGHT_THROUGH));
     var start: vec3<f32> = ray.origin;
     var left: f32 = l;
@@ -349,9 +353,16 @@ fn shadowTransmittance(ray: Ray, l: f32) -> vec3<f32> {
         let hit: Hit = traverseInstanceBVH(Ray(start, ray.unit_direction), false, left,
             Hit(vec2<f32>(0.0f, 0.0f), UINT_MAX, UINT_MAX, 0u, 0.0f));
         if (hit.instance_index == UINT_MAX) {
-            return transmitted;
+            return transmitted * select(vec3<f32>(1.0f), exp(- medium * left), ABSORPTION);
         }
         let surface: Surface = surfaceAt(hit, start, 0u);
+        if (ABSORPTION && surface.encloses) {
+            // Entered, its glass lies behind the layer; left, it ended there
+            let own: vec3<f32> = - log(max(surface.material.absorption, vec3<f32>(BIAS)));
+            let enters: bool = dot(ray.unit_direction, surface.geometry_n) < 0.0f;
+            transmitted *= exp(- select(own, medium, enters) * hit.distance);
+            medium = select(vec3<f32>(0.0f), own, enters);
+        }
         transmitted *= occluderTransmittance(ray.unit_direction, surface.smooth_n, surface.material, 1.0f);
         start += ray.unit_direction * hit.distance;
         left -= hit.distance;
@@ -465,6 +476,8 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
     let barycentric: vec2<f32> = fract(mat3x2<f32>(t4.zw, t5.xy, t5.zw) * geometry_uvw);
     // Sample material
     var material: Material = instance_material[hit.instance_index];
+    // Closed glass encloses what absorbs
+    let encloses: bool = material.tangent.y > 0.0f && material.transmission > 0.0f;
     material.translucent = select(vec3<f32>(0.0f), material.translucent, TRANSLUCENT);
     material.sheen = select(vec3<f32>(0.0f), material.sheen, SHEEN);
     material.anisotropy = select(0.0f, material.anisotropy, ANISOTROPY);
@@ -522,7 +535,7 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
         material.translucent);
     // Rays leave on the face's side: against the smooth normal where it, by the mesh or a normal map, points to the face's back
     return Surface(smooth_n, geometry_n, select(geometry_offset * sign(dot(smooth_n, geometry_n)), 0.0f, passes),
-        material, skip_hit, random_state, 1.0f, false, Medium(), UINT_MAX, vec3<f32>(0.0f), 0u, 0u, false);
+        material, skip_hit, random_state, 1.0f, encloses, Medium(), UINT_MAX, vec3<f32>(0.0f), 0u, 0u, false);
 }
 
 fn env_map_sample(dir: vec3<f32>) -> vec3<f32> {
