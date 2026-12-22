@@ -2,7 +2,9 @@
 // read and lies no deeper than their walks' stacks reach, 14 for the instances' BVH and 22 for a triangle BVH, and the
 // leaves hold every object once. On objects each 13 times as far away as the last (argument instances) and triangles
 // each twice as far (argument triangles), which a split parts one at a time, and beside each a thousand of them at one
-// place, which no split parts
+// place, which no split parts. And of triangles from millimetres to kilometres from the origin, flat ones too (argument
+// margins), every box as the shaders read it, a node's and the prototype's, holds the corners as they read them with room
+// about them, a thousand roundings of a 32-bit float, as one alone may lose a ray that passes a corner on the box's rim
 globalThis.window = globalThis;
 globalThis.addEventListener = () => {};
 globalThis.WebGL2RenderingContext = globalThis.WebGLRenderingContext = new Proxy({}, { get: () => 0 });
@@ -26,6 +28,18 @@ if (INSTANCES) {
   bvh = scene.instanceBVHManager.bufferView;
 } else {
   bvh = (await prototype(at.flatMap(triangle))).bvh;
+}
+if (process.argv[2] === "margins") {
+  const spread = (k) => (k % 2 ? 1 : -1) * 10 ** (k % 60 / 10 - 3), all = Array.from({ length: 6000 }, (_, i) => triangle(1).map((x, k) => k > 8 ? x
+    : i % 3 === k % 3 ? spread(i) : spread(i * 7 + (k % 3) * 11) * (1 + 0.1 * Math.sin(i + k)))).flat();
+  const { bvh, boundingVertices: v, bounding } = await prototype(all);
+  let boxes = 0, tight = 0;
+  const holds = (low, high, corners) => { boxes++; tight += [0, 1, 2].some((axis) => { const x = corners.map((c) => c[axis]), least = Math.min(...x), most = Math.max(...x);
+    return !(least - low[axis] > Math.abs(least) * 2 ** -14 && high[axis] - most > Math.abs(most) * 2 ** -14); }); };
+  const below = (node) => { const [inner, ...children] = bvh.slice(node * 4, node * 4 + 3), at = (i, n) => Array.from(v.slice(node * 20 + i, node * 20 + i + n));
+    return children.flatMap((child, k) => { if (child >= LIGHT) return []; if (!inner) return [0, 3, 6].map((i) => at(9 * k + i, 3)); const corners = below(child); holds(at(6 * k, 3), at(6 * k + 3, 3), corners); return corners; }); };
+  holds([...bounding.min], [...bounding.max], below(0));
+  console.log(`margins: ${tight} of ${boxes} boxes without room about their corners`), process.exit(tight ? 1 : 0);
 }
 const seen = Array(at.length).fill(0);
 let deepest = 0;

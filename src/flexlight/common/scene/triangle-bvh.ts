@@ -8,7 +8,9 @@ const USE_BFS = false;
 // The deepest leaf the shaders' walks of a triangle BVH reach, which end once their stack holds 24 nodes: a node of
 // depth d is popped with at most its ancestors' d other children waiting and pushes two, d + 2 <= 23 above a leaf
 const MAX_DEPTH = 22;
+// A box's margin, a 1024th of its coordinate from 1 on: a half float's step at least, as boxes and corners are stored in those
 const BIASFP16 = 0.0009765625;
+const margin = (x: number): number => BIASFP16 * Math.max(1, Math.abs(x));
 
 
 // Triangle BVH class for constructing static BVHs for triangle meshes
@@ -20,8 +22,9 @@ export class TriangleBVH extends BVH<number> {
         const boxes = new Float32Array(corners.length / 9 * 6);
         for (let i = 0, j = 0; i < corners.length; i += 9, j += 6) for (let axis = 0; axis < 3; axis++) {
             const a = corners[i + axis]!, b = corners[i + axis + 3]!, c = corners[i + axis + 6]!;
-            boxes[j + axis] = Math.min(a, b, c) - BIASFP16;
-            boxes[j + axis + 3] = -(Math.max(a, b, c) + BIASFP16);
+            const low = Math.min(a, b, c), high = Math.max(a, b, c);
+            boxes[j + axis] = low - margin(low);
+            boxes[j + axis + 3] = -(high + margin(high));
         }
         super(Array.from({ length: corners.length / 9 }, (_, i) => i), boxes, MAX_DEPTH, USE_BFS);
         this.corners = corners;
