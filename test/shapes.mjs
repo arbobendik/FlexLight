@@ -5,9 +5,9 @@ const vector = (F, v) => new F.Vector(v, v, v);
 const matte = (F, albedo, emissive = 0) => new F.Material(vector(F, albedo), vector(F, emissive), 1, 0, 0, 1);
 const instance = async (F, scene, triangles, material) => scene.instance(await F.Prototype.fromTriangleArray({ triangles, material, label: "shape" }));
 
-// The square of side 2h about (0, 0, z), of normal n
-export const square = (h, z, n = [0, 0, 1]) => [[[-h, -h], [h, -h], [h, h]], [[-h, -h], [h, h], [-h, h]]]
-  .flatMap((t) => flat(t.map((p) => [...p, z]), n));
+// The square of side 2h about (x, y, z), of normal n
+export const square = (h, z, n = [0, 0, 1], [x, y] = [0, 0]) => [[[-h, -h], [h, -h], [h, h]], [[-h, -h], [h, h], [-h, h]]]
+  .flatMap((t) => flat(t.map(([u, v]) => [u + x, v + y, z]), n));
 
 // A closed slab 4 x 4 x 0.05 about z = c, smooth, its corner normals the diagonals of the faces meeting there, the face
 // toward +z last

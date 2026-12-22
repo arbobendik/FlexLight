@@ -100,19 +100,13 @@ const done = () => {
   fetch("/result", { method: "POST", body: JSON.stringify({ pixels: Array.from(pixels), renderer: gl.getParameter(0x9246) }) });
 };
 const F = await import("/public/build/flexlight/flexlight.js");
+const shapes = await import("/test/shapes.mjs");
 // The sheet in the plane z = 0, its halves x < 0 and x > 0, smooth along n, positions, normals and uvs per triangle
 const n = ${FURNACE ? "[0.95, 0, 0.3122499]" : "[0, 0, 1]"};
 const half = (x) => [[[0, -3, 0], [x, -3, 0], [x, 3, 0]], [[0, -3, 0], [x, 3, 0], [0, 3, 0]]].flatMap((t) =>
   [...(x > 0 ? t : [t[0], t[2], t[1]]).flat(), ...n, ...n, ...n, 0, 0, 0, 0, 0, 0]);
-// The box of furnace.mjs, its faces wound and smooth along the inward normal, or the square
-const box = [];
-for (let k = 0; k < 3; k++) for (const s of [-1, 1]) {
-  const at = (a, b) => [0, 1, 2].map((j) => j === k ? 4 * s : j === (k + 1) % 3 ? -4 * a * s : 4 * b);
-  const n = [0, 1, 2].map((j) => j === k ? -s : 0), q = [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)];
-  for (const t of [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]) box.push(...t.flat(), ...n, ...n, ...n, 0, 0, 0, 0, 0, 0);
-}
-const lamp = ${FURNACE} ? box : [[[-2, -2], [2, -2], [2, 2]], [[-2, -2], [2, 2], [-2, 2]]]
-  .flatMap((t) => [...t.flatMap(([x, y]) => [x, y, -0.25]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
+// The box of furnace.mjs or the square
+const lamp = ${FURNACE} ? shapes.room() : shapes.square(2, -0.25);
 const material = (albedo, translucent, emissive = 0) => new F.Material(new F.Vector(albedo, albedo, albedo),
   new F.Vector(emissive, emissive, emissive), 1, 0, 0, 1, undefined, undefined, undefined, new F.Vector(translucent, translucent, translucent));
 engine = new F.FlexLight(document.querySelector("canvas"));
@@ -123,34 +117,9 @@ const tilt = Math.sqrt(3) / 2, corners = [[-0.5, -0.5, tilt], [0.5, -0.5, tilt],
 const square = (shift, k) => { const o = [0, tilt, 0.5].map((c, i) => c * k[i]), l = Math.hypot(...o);
   return [[0, 1, 2], [0, 2, 3]].flatMap((t) => [...t.flatMap((j) => corners[j].map((c, i) => (c + shift * (i === 0)) / k[i])), ...t.flatMap(() => o.map((c) => c / l)), 0, 0, 0, 0, 0, 0]); };
 if (${HIDDEN}) {
-  const lit = [], dark = [];
-  for (let k = 0; k < 3; k++) for (const s of [-1, 1]) {
-    const h = [2, 2, 0.025], p = (u, v) => { const q = [0, 0, 1]; q[k] += s * h[k]; q[(k + 1) % 3] += u * h[(k + 1) % 3]; q[(k + 2) % 3] += v * h[(k + 2) % 3]; return q; };
-    const q = [p(-1, -1), p(1, -1), p(1, 1), p(-1, 1)], n = (c) => [Math.sign(c[0]), Math.sign(c[1]), Math.sign(c[2] - 1)].map((x) => x / Math.sqrt(3));
-    for (const t of s > 0 ? [[0, 1, 2], [0, 2, 3]] : [[0, 2, 1], [0, 3, 2]]) (k === 2 && s > 0 ? lit : dark).push(...t.flatMap((i) => q[i]), ...t.flatMap((i) => n(q[i])), 0, 0, 0, 0, 0, 0);
-  }
-  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: lit, material: material(0, 0, 1), label: "hidden" }));
-  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: dark, material: material(0, 0), label: "slab" }));
-  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-10, -10], [10, -10], [10, 10]], [[-10, -10], [10, 10], [-10, 10]]].flatMap((t) =>
-    [...t.flatMap(([x, y]) => [x, y, 0]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]), material: material(1, 0), label: "wall" }));
+  await shapes.instanceHidden(F, engine.scene);
 } else if (${PANE}) {
-  // A closed slab 4 x 4 x 0.05 about z = c, smooth, its corner normals the diagonals of the faces meeting there
-  const slab = (c) => { const out = [];
-    for (let k = 0; k < 3; k++) for (const s of [-1, 1]) {
-      const h = [2, 2, 0.025], p = (u, v) => { const q = [0, 0, c]; q[k] += s * h[k];
-        q[(k + 1) % 3] += u * h[(k + 1) % 3]; q[(k + 2) % 3] += v * h[(k + 2) % 3]; return q; };
-      const q = [p(-1, -1), p(1, -1), p(1, 1), p(-1, 1)];
-      const n = (x) => [Math.sign(x[0]), Math.sign(x[1]), Math.sign(x[2] - c)].map((y) => y / Math.sqrt(3));
-      for (const t of s > 0 ? [[0, 1, 2], [0, 2, 3]] : [[0, 2, 1], [0, 3, 2]])
-        out.push(...t.flatMap((i) => q[i]), ...t.flatMap((i) => n(q[i])), 0, 0, 0, 0, 0, 0);
-    } return out; };
-  const floor = [[[-10, -10], [10, -10], [10, 10]], [[-10, -10], [10, 10], [-10, 10]]].flatMap((t) =>
-    [...t.flatMap(([x, y]) => [x, y, 0]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
-  engine.scene.addPointLight(new F.PointLight(new F.Vector(1.5, 0, 1.5), new F.Vector(1, 1, 1), 5, 0.1));
-  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: floor, material: material(1, 0),
-    label: "floor" }));
-  const pane = engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: slab(0.25), material: new F.Material(
-    new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), ${CASE === "texturedpane" ? 0 : 0.5}, 0, 1, 1.5), label: "pane" }));
+  const pane = await shapes.instanceGlasspane(F, engine.scene, ${CASE === "texturedpane" ? 0 : 0.5});
   // Smooth glass made rough by its roughness texture, a texel of a half, which the rule reads after the texture
   if (${CASE === "texturedpane"}) {
     const texel = document.createElement("canvas");
@@ -164,10 +133,8 @@ if (${HIDDEN}) {
     pane.roughness = new F.RoughnessTexture(image);
   }
 } else if (${FROSTED}) {
-  const sheet = [[[-2, -2], [2, -2], [2, 2]], [[-2, -2], [2, 2], [-2, 2]]].flatMap((t) =>
-    [...t.flatMap(([x, y]) => [x, y, 0]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
   engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 0, -4), new F.Vector(1, 1, 1), 0.7, 0.05));
-  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: sheet, material: new F.Material(
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: shapes.square(2, 0), material: new F.Material(
     new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0.7, 0, 1, 1.5), label: "frosted" }));
 } else if (${GLASS !== undefined}) {
   const [, , depth, within, bounces] = ${JSON.stringify(GLASS)}, frosted = ${CASE === "glassfrosted" || CASE === "glasspanel"}, white = new F.Vector(1, 1, 1);
@@ -177,23 +144,14 @@ if (${HIDDEN}) {
     return [[at(-1, -1), at(1, -1), at(1, 1)], [at(-1, -1), at(1, 1), at(-1, 1)]].flatMap((t) => [...t.flat(), ...n, ...n, ...n, 0, 0, 0, 0, 0, 0]); };
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: depth ? [0, 1, 2].flatMap((k) => [...face(k, -1), ...face(k, 1)]) : face(2, 1),
     material: new F.Material(white, new F.Vector(0, 0, 0), frosted ? 0.7 : 0, 0, 1, 1.5, new F.Vector(${TINT})), label: "glass" }));
-  if (within) engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-1, -1], [1, -1], [1, 1]], [[-1, -1], [1, 1], [-1, 1]]].flatMap((t) =>
-    [...t.flatMap(([x, y]) => [x + 0.3, y + 0.1, within]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]), material: ${CASE === "glasslamp" ? "material(1, 0)" : "material(0, 0, 0.9)"}, label: "within" }));
+  if (within) engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: shapes.square(1, within, [0, 0, 1], [0.3, 0.1]), material: ${CASE === "glasslamp" ? "material(1, 0)" : "material(0, 0, 0.9)"}, label: "within" }));
   if (frosted) engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 0, -4), white, 0.7, 0.05));
   if (${CASE === "glasslamp"}) engine.scene.addPointLight(new F.PointLight(new F.Vector(1, 0, -0.1), white, 10, 0.01));
   engine.config.maxBounces = bounces;
 } else if (${LEANING}) {
-  for (const [z, normal, albedo, emissive] of [[0, [0.95, 0, -0.3122499], 1, 0], [-2, [0, 0, 1], 0, 1]])
-    engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-4, -4], [4, -4], [4, 4]], [[-4, -4], [4, 4], [-4, 4]]].flatMap((t) =>
-      [...t.flatMap(([x, y]) => [x, y, z]), ...normal, ...normal, ...normal, 0, 0, 0, 0, 0, 0]), material: material(albedo, 0, emissive), label: "sheet" }));
+  await shapes.instanceLeaning(F, engine.scene);
 } else if (${PLATE}) {
-  // The plate spans x and the slope [0, -s, c], its front wound along [0, c, s], its back 0.05 behind it
-  const [c, s] = [Math.cos(11 * Math.PI / 180), Math.sin(11 * Math.PI / 180)], p = (u, v, d) => [u, -s * v - c * d, c * v - s * d];
-  const front = [[-2, 2], [2, 2], [2, -2], [-2, 2], [2, -2], [-2, -2]], plate = [[0, 1, 2], [3, 4, 5]].flatMap((t) =>
-    [...t.flatMap((i) => p(...front[i], 0)), ...t.flatMap(() => [0, -0.5, Math.sqrt(3) / 2]), 0, 0, 0, 0, 0, 0,
-      ...t.reverse().flatMap((i) => p(...front[i], 0.05)), ...t.flatMap(() => [0, -c, -s]), 0, 0, 0, 0, 0, 0]);
-  engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 0, 4000), new F.Vector(1, 1, 1), 2.5e7, 20));
-  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: plate, material: material(1, 0), label: "plate" }));
+  await shapes.instancePlate(F, engine.scene);
   engine.renderer = "rasterizer";
 } else if (${BORDER}) {
   const texels = document.createElement("canvas");
@@ -203,18 +161,9 @@ if (${HIDDEN}) {
   const image = new Image();
   image.src = texels.toDataURL();
   await image.decode();
-  for (const [x, u, v] of [[-1, 7.5, 2.5], [0, 4.5, 7.5]])
-    engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[0, -1], [1, -1], [1, 1]], [[0, -1], [1, 1], [0, 1]]].flatMap((t) =>
-      [...t.flatMap(([a, y]) => [x + a, y, 0]), 0, 0, 1, 0, 0, 1, 0, 0, 1, ...t.flatMap(() => [u / 8, v / 8])]), material: material(0, 0, 1), label: "tile" }))
-      .emissive = new F.EmissiveTexture(image);
+  await shapes.instanceBorder(F, engine.scene, image);
 } else if (${MIRRORED}) {
-  const box = [];
-  for (let k = 0; k < 3; k++) for (const s of [-1, 1]) {
-    const p = (u, v) => { const q = []; q[k] = 0.5 * s; q[(k + 1) % 3] = 0.5 * u * s; q[(k + 2) % 3] = 0.5 * v; return q; }, n = [0, 1, 2].map((j) => j === k ? s : 0);
-    for (const t of [[p(-1, -1), p(1, -1), p(1, 1)], [p(-1, -1), p(1, 1), p(-1, 1)]]) box.push(...t.flat(), ...n, ...n, ...n, 0, 0, 0, 0, 0, 0);
-  }
-  engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 2000, 2000 * Math.sqrt(3)), new F.Vector(1, 1, 1), 2.5e7, 20));
-  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: box, material: material(1, 0), label: "mirrored" })).transform.scale(new F.Vector(-1, 1, 1));
+  await shapes.instanceMirrored(F, engine.scene);
   if (${CASE === "rastermirrored"}) engine.renderer = "rasterizer";
 } else if (${LIT !== undefined}) {
   await (await import("/test/lamplit.mjs")).instanceLamplit(F, engine.scene, "${LAMP_CASE}");
@@ -314,7 +263,7 @@ const server = createServer((req, res) => {
     return;
   }
   if (req.url === "/") return res.setHeader("Content-Type", "text/html"), res.end(PAGE);
-  if (!req.url.startsWith("/public/build/") && !/^\/test\/(cylinder|lamplit)\.mjs$/.test(req.url)) return res.writeHead(404), res.end();
+  if (!req.url.startsWith("/public/build/") && !/^\/test\/(cylinder|lamplit|shapes)\.mjs$/.test(req.url)) return res.writeHead(404), res.end();
   res.setHeader("Content-Type", "text/javascript");
   res.end(readFileSync(new URL(".." + req.url, import.meta.url)));
 }).listen(0, () => {
