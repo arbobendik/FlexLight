@@ -184,27 +184,21 @@ vec4 textureSample(uint index, vec2 uv) {
     return float_data * texel_weights.wzyx;
 }
 
-// Simplified Moeller-Trumbore algorithm for detecting only forward facing triangles, or both sides if two_sided
-bool moellerTrumboreCull(vec3 a, vec3 b, vec3 c, Ray ray, float l, bool two_sided) {
-    vec3 edge1 = b - a;
-    vec3 edge2 = c - a;
-    vec3 pvec = cross(ray.unit_direction, edge2);
-    float det = dot(edge1, pvec);
-    float inv_det = 1.0 / det;
-    if ((two_sided ? abs(det) : det) < BIAS) {
+// Whether a ray meets a triangle from its front, or from either side if two_sided
+bool rayTriangleCull(vec3 a, vec3 b, vec3 c, Ray ray, float l, bool two_sided) {
+    // Each edge's volume with the ray, of its corners' sum and difference: the triangle beyond the edge finds the same but
+    // for the sign, so that a ray along it meets one of both. No volume at all: no triangle, or one the ray only grazes
+    vec3 v0 = a - ray.origin;
+    vec3 v1 = b - ray.origin;
+    vec3 v2 = c - ray.origin;
+    float u = dot(cross(v2 + v0, v2 - v0), ray.unit_direction);
+    float v = dot(cross(v0 + v1, v0 - v1), ray.unit_direction);
+    float w = dot(cross(v1 + v2, v1 - v2), ray.unit_direction);
+    if (u + v + w == 0.0 || (min(min(u, v), w) < 0.0 && (!two_sided || max(max(u, v), w) > 0.0))) {
         return false;
     }
-    vec3 tvec = ray.origin - a;
-    float u = dot(tvec, pvec) * inv_det;
-    if (u < BIAS || u > 1.0) {
-        return false;
-    }
-    vec3 qvec = cross(tvec, edge1);
-    float v = dot(ray.unit_direction, qvec) * inv_det;
-    if (v < BIAS || u + v > 1.0) {
-        return false;
-    }
-    float s = dot(edge2, qvec) * inv_det;
+    vec3 n = cross(v2 - v0, v0 - v1);
+    float s = dot(v0, n) / dot(ray.unit_direction, n);
     return (s <= l && s > BIAS);
 }
 
@@ -258,14 +252,14 @@ bool shadowTraverseTriangleBVH(uint instance_index, Ray ray, float l, bool two_s
         vec4 bv2 = access_triangle_bounding_vertices(vertex_offset + 2u);
 
         if (indicator_and_children.x == 0u) {
-            if (any(notEqual(uvec2(instance_index, indicator_and_children.y), skip)) && moellerTrumboreCull(bv0.xyz, vec3(bv0.w, bv1.xy), vec3(bv1.zw, bv2.x), t_ray, max_len, two_sided)) {
+            if (any(notEqual(uvec2(instance_index, indicator_and_children.y), skip)) && rayTriangleCull(bv0.xyz, vec3(bv0.w, bv1.xy), vec3(bv1.zw, bv2.x), t_ray, max_len, two_sided)) {
                 return true;
             }
 
             if (indicator_and_children.z != UINT_MAX) {
                 vec4 bv3 = access_triangle_bounding_vertices(vertex_offset + 3u);
                 vec4 bv4 = access_triangle_bounding_vertices(vertex_offset + 4u);
-                if (any(notEqual(uvec2(instance_index, indicator_and_children.z), skip)) && moellerTrumboreCull(bv2.yzw, bv3.xyz, vec3(bv3.w, bv4.xy), t_ray, max_len, two_sided)) {
+                if (any(notEqual(uvec2(instance_index, indicator_and_children.z), skip)) && rayTriangleCull(bv2.yzw, bv3.xyz, vec3(bv3.w, bv4.xy), t_ray, max_len, two_sided)) {
                     return true;
                 }
             }
