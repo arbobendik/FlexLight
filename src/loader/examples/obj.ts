@@ -49,6 +49,8 @@ const loadTexture = async (textureUrl: string, textureType: "normal" | "albedo" 
 
 let camera: Camera = engine.camera;
 let scene: Scene = engine.scene;
+// The sky loads later
+scene.expectsEnvironmentMap = true;
 /*
 [
 	staticPath + "textures/grass.jpg",     // 0
@@ -93,7 +95,7 @@ if (choose_lights) {
 if (!choose_lights) {
 	// scene.ambientLight = new Vector(0.1, 0.1, 0.1);
 	let environmentMapURL = staticPath + "textures/house_2k.hdr";
-	fetch(environmentMapURL).then(response => response.arrayBuffer()).then(arrayBuffer => scene.environmentMap = new EnvironmentMap(new DataView(arrayBuffer), 0.0625, 1, 1));
+	fetch(environmentMapURL).then(response => response.arrayBuffer()).then(arrayBuffer => scene.environmentMap = new EnvironmentMap(new DataView(arrayBuffer), 0.0625, 1, 1)).catch(error => { scene.expectsEnvironmentMap = false; throw error; });
 }
 // }
 /*
