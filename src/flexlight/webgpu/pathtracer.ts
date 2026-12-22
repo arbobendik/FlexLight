@@ -909,7 +909,7 @@ export class PathTracerWGPU extends RendererWGPU {
     
     if (this.restir) {
       const { offsetBuffer, absolutePositionTexture, uvTexture, restirResources } = this.canvasSizeDependentResources;
-      this.restir.encode(commandEncoder, computeTargetView, offsetBuffer, absolutePositionTexture, uvTexture, restirResources!, [computeTextureGroup, computeGeometryGroup, computeDynamicGroup], this.canvas.width, this.canvas.height);
+      this.restir.encode(commandEncoder, computeTargetView, offsetBuffer, absolutePositionTexture, uvTexture, restirResources!, [computeTextureGroup, computeGeometryGroup, computeDynamicGroup], this.canvas.width, this.canvas.height, this.sceneChanged());
     } else {
       // Run compute shader
       let computeEncoder = commandEncoder.beginComputePass();
