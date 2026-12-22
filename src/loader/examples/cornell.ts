@@ -1,37 +1,17 @@
 "use strict";
 
-import { Instance, Camera, FlexLight, Prototype, Scene, Vector, PointLight, vector_length, vector_scale, normalize, vector_add } from '../../flexlight/flexlight.js';
-import { createConfigUI } from '../../config-ui/config-ui.js';
+import { Instance, Camera, Scene, Vector, vector_length, vector_scale, normalize } from '../../flexlight/flexlight.js';
+import { createEngine, loadParts, showFps } from '../example.js';
 
-const staticPath = './static/';
-// Create new canvas
-const canvas = document.createElement("canvas");
-// Append it to body
-document.body.appendChild(canvas);
-// Create new engine object for canvas
-const engine = new FlexLight(canvas);
-engine.io = 'web';
 
-const controlPanel = document.getElementById("controlPanel");
-if (!controlPanel) throw new Error("Control panel not found");
-
-const configUI = createConfigUI(engine);
-controlPanel.appendChild(configUI);
+const engine = createEngine();
 
 let camera: Camera = engine.camera;
 export let scene: Scene = engine.scene;
 
-const loadObj = async function* (model: string): AsyncGenerator<Prototype> {
-    console.log('Loading ' + model);
-    const objPath = staticPath + 'objects/' + model + '.obj';
-    const mtlPath = staticPath + 'objects/' + model + '.mtl';
-    let prototypeGenerator = Prototype.fromObj(objPath, mtlPath);
-    // yield prototypeGenerator;
-    for await (let prototype of prototypeGenerator) yield prototype;
-}
 
 // Load the Cornell box prototype
-const cornellGenerator = loadObj('cornell');
+const cornellGenerator = loadParts('cornell');
 
 // Create instances for each part of the Cornell box
 const cornellInstances: Array<Instance> = [];
@@ -94,9 +74,4 @@ scene.ambientLight = new Vector(0, 0, 0);
 // Start rendering
 engine.renderer.render();
 
-// Add FPS counter to top-right corner
-const fpsCounter = document.createElement("div");
-document.body.appendChild(fpsCounter);
-setInterval(() => {
-    fpsCounter.textContent = String(Math.round(engine.renderer.fps)) + "\n" + String(scene.triangleCount);
-}, 1000); 
+showFps(engine);
