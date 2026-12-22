@@ -25,11 +25,9 @@ type GreaterThan<T, N extends number, I extends number> =
             GreaterThan<T, N, Subtract1<I>> extends never ? never : T;
 
 export const BIAS_32: number = 2.3283064365386963e-10;
-export const BIAS_20: number = 0.0000009536743164;
 export const BIAS_16: number = 0.0000152587890625;
 export const POW32M1: number = 4294967295;
 export const POW32M2: number = 4294967294;
-export const E: number = 2.718281828459045;
 export const PI: number = 3.141592653589793;
 
 
@@ -215,12 +213,6 @@ export function vector_difference<N extends number>(a: Vector<N>, b: Vector<N>):
     return result;
 }
 
-export function vector_distance<N extends number>(a: Vector<N>, b: Vector<N>): number {
-    let result: number = 0;
-    for (let i = 0; i < a.length; i++) result += (a[i]! - b[i]!) ** 2;
-    return Math.sqrt(result);
-}
-
 export function vector_length<N extends number>(a: Vector<N>): number {
     let result: number = 0;
     for (let i = 0; i < a.length; i++) result += a[i]! ** 2;
@@ -262,12 +254,6 @@ export function cross(a: Vector<3>, b: Vector<3>): Vector<3> {
     );
 }
 
-export function vector_abs<N extends number>(a: Vector<N>): Vector<N> {
-    let result: Vector<N> = new Vector({ vector_length: a.length as N });
-    for (let i = 0; i < a.length; i++) result[i] = Math.abs(a[i]!);
-    return result;
-}
-
 export function outer<M extends number, N extends number>(a: Vector<M>, b: Vector<N>): Matrix<M, N> {
     let result: Matrix<M, N> = new Matrix({ matrix_height: a.length as M, matrix_width: b.length as N });
     for (let i = 0; i < result.height; i++) for (let j = 0; j < result.width; j++) result[i]![j] = a[i]! * b[j]!;
@@ -278,24 +264,6 @@ export function outer<M extends number, N extends number>(a: Vector<M>, b: Vecto
 export function transpose<M extends number, N extends number>(A: Matrix<M, N>): Matrix<N, M> {
     let result: Matrix<N, M> = new Matrix({ matrix_height: A.width as N, matrix_width: A.height as M });
     for (let i = 0; i < result.height; i++) for (let j = 0; j < result.width; j++) result[i]![j] = A[j]![i]!;
-    return result;
-}
-
-export function matrix_add<M extends number, N extends number>(A: Matrix<M, N>, B: Matrix<M, N>): Matrix<M, N> {
-    let result: Matrix<M, N> = new Matrix({ matrix_height: A.height as M, matrix_width: A.width as N });
-    for (let i = 0; i < result.height; i++) result[i] = vector_add(A[i]!, B[i]!);
-    return result;
-}
-
-export function matrix_hadamard<M extends number, N extends number>(A: Matrix<M, N>, B: Matrix<M, N>): Matrix<M, N> {
-    let result: Matrix<M, N> = new Matrix({ matrix_height: A.height as M, matrix_width: A.width as N });
-    for (let i = 0; i < result.height; i++) result[i] = vector_hadamard(A[i]!, B[i]!);
-    return result;
-}
-
-export function matrix_scale<M extends number, N extends number>(A: Matrix<M, N>, b: number): Matrix<M, N> {
-    let result: Matrix<M, N> = new Matrix({ matrix_height: A.height as M, matrix_width: A.width as N });
-    for (let i = 0; i < result.height; i++) result[i] = vector_scale(A[i]!, b);
     return result;
 }
 

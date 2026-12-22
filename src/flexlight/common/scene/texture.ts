@@ -116,9 +116,3 @@ export class MetallicTexture extends Texture {
         super(texture, 1, width, height);
     }
 }
-
-export class HeightTexture extends Texture {    
-    constructor(texture: HTMLImageElement, width: number | undefined = undefined, height: number | undefined = undefined) {
-        super(texture, 1, width, height);
-    }
-}
