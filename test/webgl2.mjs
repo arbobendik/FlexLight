@@ -26,7 +26,7 @@
 // under 0.01 (0.002 measured, the canvas's rounding; 0.019 to 0.031 drawn unstratified).
 // furnace.mjs's image seen at its border (argument border) shines white in its last column and half as bright in its last
 // row.
-// Under furnace.mjs's coats (arguments coatwhite, coatcolour and coattint) the square holds their values there under
+// Under furnace.mjs's coats (arguments coatwhite, coatcolour, coattint and coatleaf) the square holds their values there under
 // the white light, each channel within the 8-bit canvas's rounding where that passes 0.5%. furnace.mjs's slab of rough
 // clear glass above the floor under its point light (argument glasspane) leaves the floor more than half as bright as
 // bare; of smooth clear glass a rough roughness texture covers (argument texturedpane), the same. A point
@@ -59,7 +59,7 @@ const BORDER = CASE === "border";
 const SIZE = LIT && CASE !== LAMP_CASE ? 256 : LOW ? 16 : 64, FRAMES = LIT ? CASE !== LAMP_CASE ? 16 : 1364 : LOW || BORDER ? 128 : 1364, S = 2 / Math.hypot(2, 0.25);
 const ANISO = { aniso: 0.9778, anisoturned: 0.9176, anisolimit: 0.9722, sheen: 0.2671, velvet: 0.2800 }[CASE];
 // furnace.mjs's coats over the square's base, each channel's value
-const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712] }[CASE];
+const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712], coatleaf: [1, 1, 1] }[CASE];
 // The glass's value where it absorbs nothing, the way through it, its depth, 0 of a plane, what lies in or behind it, and the bounces
 const TINT = CASE === "glassfrosted" || CASE === "glasspanel" ? [0.97, 0.84, 0.67] : [0.9, 0.5, 0.2];
 const GLASS = { glassemitter: [0.864, 0.8, 2, -0.8, 7], glassthrough: [0.864 * 0.96, 0.8, 0.8, -1, 2], glasslamp: [3.84 / (Math.PI * 1.16 ** 1.5),
@@ -215,8 +215,8 @@ if (${HIDDEN}) {
 } else if (${CASE === "cylinder"}) {
   await (await import("/test/cylinder.mjs")).instanceCylinders(F, engine.scene);
 } else if (${COATED !== undefined}) {
-  const coated = new F.Material(new F.Vector(${CASE === "coatcolour" ? "0.8, 0.2, 0.05" : "1, 1, 1"}),
-    new F.Vector(0, 0, 0), 1, 0, 0, 1.5, undefined, undefined, 0, undefined, undefined, undefined, undefined,
+  const coated = new F.Material(new F.Vector(${CASE === "coatcolour" ? "0.8, 0.2, 0.05" : CASE === "coatleaf" ? "0, 0, 0" : "1, 1, 1"}),
+    new F.Vector(0, 0, 0), 1, 0, 0, 1.5, undefined, undefined, 0, ${CASE === "coatleaf" ? "new F.Vector(1, 1, 1)" : "undefined"}, undefined, undefined, undefined,
     undefined, undefined, undefined, 1, 0.03, 1.5, new F.Vector(${CASE === "coattint" ? "0.9, 0.6, 0.3" : "1, 1, 1"}));
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: square(0, [1, 1, 1]), material: coated,
     label: "coat" }));
