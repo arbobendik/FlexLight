@@ -5,6 +5,9 @@ import { cross, POW32M1, Vector, vector_difference, vector_length } from "../lib
 import { TRIANGLE_SIZE } from "./prototype";
 
 const USE_BFS = false;
+// The deepest leaf the shaders' walks of a triangle BVH reach, which end once their stack holds 24 nodes: a node of
+// depth d is popped with at most its ancestors' d other children waiting and pushes two, d + 2 <= 23 above a leaf
+const MAX_DEPTH = 22;
 
 
 export class Triangle {
@@ -33,7 +36,7 @@ export class Triangle {
 // Triangle BVH class for constructing static BVHs for triangle meshes
 export class TriangleBVH extends BVH<Triangle> {
     constructor(triangles: Array<Triangle>) {
-        super(triangles, USE_BFS);
+        super(triangles, MAX_DEPTH, USE_BFS);
     }
 
     toArrays(): BVHArrays {
