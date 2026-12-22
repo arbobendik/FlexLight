@@ -90,8 +90,8 @@ export interface BVHArrays {
 export abstract class BVH<T extends Triangle | IndexedInstance | IndexedPointLight> {
     root: BVHNode<T> | BVHLeaf<T>;
 
-    constructor(objects: Array<T>, useBFS: boolean = false) {
-        this.root = useBFS ? this.subdivideTreeBFS(objects, 32) : this.subdivideTreeDFS(objects, 32);
+    constructor(objects: Array<T>, maxDepth: number, useBFS: boolean = false) {
+        this.root = useBFS ? this.subdivideTreeBFS(objects, maxDepth) : this.subdivideTreeDFS(objects, maxDepth);
     }
 
     // protected abstract evaluateSplitCost(objects: Array<T>, bounding0: Bounding, bounding1: Bounding): number;
@@ -177,46 +177,22 @@ export abstract class BVH<T extends Triangle | IndexedInstance | IndexedPointLig
     }
 
 
-    private subdivideTreeDFS(objects: Array<T>, maxDepth: number = Infinity): BVHNode<T> | BVHLeaf<T> {
-        let fillFlatTreeDFS = (objects: Array<T>, startingId: number): { node: BVHNode<T> | BVHLeaf<T>, nextId: number } => {
-            // Tighten bounding
-            let vertices: Array<Vector<3>> = [];
-            for (let object of objects) for (let vertex of object) vertices.push(vertex);
-            const bounding = this.tightenBounding(objects);
-            // Base case: if there are less than BVH_MAX_TRIANGLES_PER_LEAF triangles, return a leaf
-            if (objects.length <= BVH_MAX_INSTANCES_PER_LEAF) return { node: new BVHLeaf(objects, bounding, startingId), nextId: startingId + 1 };
-    
-            const objectsPerChild: number = Math.ceil(objects.length / BVH_MAX_CHILDREN_PER_NODE);
-    
-            const children: Array<BVHNode<T> | BVHLeaf<T>> = [];
-            // Assign ids to children
-            let nextId = startingId + 1;
-            for (let i = 0; i < objects.length; i += objectsPerChild) {
-                const childObjects = objects.slice(i, Math.min(i + objectsPerChild, objects.length + 1));
-                // const child = TriangleBVH.fillFlatTree(childTriangles, nextId, startingId);
-                const child = fillFlatTreeDFS(childObjects, nextId);
-                children.push(child.node);
-                nextId = child.nextId;
-            }
-    
-            return { node: new BVHNode(children, bounding, startingId), nextId: nextId };
-        }
-
+    // No leaf holds more than BVH_MAX_INSTANCES_PER_LEAF objects or lies below maxDepth, for as many objects as the leaves
+    // there hold: a split is taken only if the leaves of the levels left below hold each of its sides, else they are
+    // halved by their centres, and what the levels below a node hold is twice what they hold below its children
+    private subdivideTreeDFS(objects: Array<T>, maxDepth: number): BVHNode<T> | BVHLeaf<T> {
         let stepDFS = (objects: Array<T>, depth: number = 0, startingId: number = 0): { node: BVHNode<T> | BVHLeaf<T>, nextId: number } => {
             // Tighten bounding
             const bounding = this.tightenBounding(objects);
             // Base case: if there are less than BVH_MAX_INSTANCES_PER_LEAF instances, return a leaf
-            if (objects.length <= BVH_MAX_INSTANCES_PER_LEAF || depth > maxDepth) return { node: new BVHLeaf(objects, bounding, startingId), nextId: startingId + 1 };
+            if (objects.length <= BVH_MAX_INSTANCES_PER_LEAF) return { node: new BVHLeaf(objects, bounding, startingId), nextId: startingId + 1 };
             
-            const split = this.split(objects, bounding);
-            // If no split is possible, return flat tree to avoid infinite recursion
-            if (!split) return fillFlatTreeDFS(objects, startingId);
-            const { objectsInBound0, objectsInBound1 } = split;
-
-            if (objectsInBound0.length === 0 || objectsInBound1.length === 0) {
-                return fillFlatTreeDFS(objects, startingId);
-                // console.log(objects.length, objectsInBound0.length, objectsInBound1.length);
-            }
+            const split = this.split(objects, bounding), half = Math.ceil(objects.length / 2);
+            const most = Math.min(BVH_MAX_INSTANCES_PER_LEAF * 2 ** (maxDepth - depth - 1), objects.length - 1);
+            const fits = split && Math.max(split.objectsInBound0.length, split.objectsInBound1.length) <= most;
+            const axis = BVH.longestAxis(bounding), centre = (object: T): number => { const { min, max } = this.tightenBounding([object]); return min[axis] + max[axis]; };
+            const sorted = fits ? [] : [...objects].sort((a, b) => centre(a) - centre(b));
+            const { objectsInBound0, objectsInBound1 } = fits ? split : { objectsInBound0: sorted.slice(0, half), objectsInBound1: sorted.slice(half) };
 
             let children: Array<BVHNode<T> | BVHLeaf<T>> = [];
             // Assign ids to children
