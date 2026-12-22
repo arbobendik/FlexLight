@@ -58,11 +58,12 @@ import { spawn, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deviation } from "./cylinder.mjs";
+import { FACES } from "./faces.mjs";
 import { away, LAMPLIT, placed } from "./lamplit.mjs";
 
 const [CASE = "backlit", RESTORED] = process.argv.slice(2);
 // The panes' floor, a mean against half the bare floor's, holds at 16 x 16 pixels after 128 frames, far above its noise
-const LAMP_CASE = CASE.replace(/^raster/, ""), LIT = LAMPLIT[LAMP_CASE], LOW = LIT !== undefined || CASE === "glasspane" || CASE === "texturedpane";
+const LAMP_CASE = CASE.replace(/^raster/, ""), LIT = LAMPLIT[LAMP_CASE] ?? FACES[LAMP_CASE], LOW = LIT !== undefined || CASE === "glasspane" || CASE === "texturedpane";
 const BORDER = CASE === "border";
 const SIZE = LIT !== undefined && CASE !== LAMP_CASE ? 256 : LOW ? 16 : 64, FRAMES = LIT !== undefined ? CASE !== LAMP_CASE ? 16 : 1364 : LOW || BORDER ? 128 : CASE === "leafbox" ? 340 : 1364, S = 2 / Math.hypot(2, 0.25);
 const ANISO = { aniso: 0.9778, anisoturned: 0.9176, anisolimit: 0.9722, sheen: 0.2671, velvet: 0.2800 }[CASE];
@@ -234,7 +235,8 @@ if (${HIDDEN}) {
     [...t.flatMap(([x, y]) => [x + 0.7, y, -1]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]), material: material(1, 0), label: "floor" }));
   engine.config.maxBounces = 64;
 } else if (${LIT !== undefined}) {
-  await (await import("/test/lamplit.mjs")).instanceLamplit(F, engine.scene, "${LAMP_CASE}");
+  if (${LAMP_CASE in FACES}) await (await import("/test/faces.mjs")).instanceFace(F, engine.scene, "${LAMP_CASE}");
+  else await (await import("/test/lamplit.mjs")).instanceLamplit(F, engine.scene, "${LAMP_CASE}");
   if (${CASE !== LAMP_CASE}) engine.renderer = "rasterizer";
 } else if (${CASE === "cylinder"}) {
   await (await import("/test/cylinder.mjs")).instanceCylinders(F, engine.scene);
@@ -331,7 +333,7 @@ const server = createServer((req, res) => {
     return;
   }
   if (req.url === "/") return res.setHeader("Content-Type", "text/html"), res.end(PAGE);
-  if (!req.url.startsWith("/public/build/") && !/^\/test\/(cylinder|lamplit)\.mjs$/.test(req.url)) return res.writeHead(404), res.end();
+  if (!req.url.startsWith("/public/build/") && !/^\/test\/(cylinder|faces|lamplit)\.mjs$/.test(req.url)) return res.writeHead(404), res.end();
   res.setHeader("Content-Type", "text/javascript");
   res.end(readFileSync(new URL(".." + req.url, import.meta.url)));
 }).listen(0, () => {
