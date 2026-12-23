@@ -117,7 +117,7 @@
 // standard errors, 1 / 64 each over the 4096 pixels, beside which the light's slope over the image is lost.
 // solid.mjs's rays from inside closed solids (argument solid) all meet them, those laid in a face's plane where they say, and its
 // plate of triangles of 2 mm leaves the floor beneath it black (argument plate), path traced and rasterized.
-// moved.mjs's square shines white in every pixel (argument moved).
+// moved.mjs's square shines white in every pixel (argument moved), and so does origin.mjs's mirror (argument origin).
 // Mode lost counts the frames after the device was lost at the eighth, which a new renderer on a new device draws.
 // A scene without an environment map draws by the path tracer without a sky; in mode sky it expects one that never comes, and
 // draws by the one with it.
@@ -130,6 +130,7 @@ import { FACES, instanceFace } from "./faces.mjs";
 import { BRIGHT, instanceBright } from "./bright.mjs";
 import { away, instanceLamplit, LAMPLIT, placed } from "./lamplit.mjs";
 import { instanceMoved } from "./moved.mjs";
+import { instanceOrigin } from "./origin.mjs";
 import { aimed, instancePlate, instanceSolids, passed } from "./solid.mjs";
 
 // The slab's and the pane's means, against half their light, hold at 16 x 16 pixels after 16 frames, far above their
@@ -311,6 +312,7 @@ if (MODE === "sky") engine.scene.expectsEnvironmentMap = true;
 Object.assign(engine.config, { temporal: true, restir: MODE === "restir" || MODE === "changed", antialiasing: undefined, samplesPerPixel: 1, maxBounces: MODE === "direct" ? 0 : 32, ...(MODE === "reprojections" && { maxReprojections: 4 }), ...(MODE === "fewer" && { samplesPerPixel: 2 }) });
 if (MATERIAL === "cylinder") await instanceCylinders(F, engine.scene);
 else if (MATERIAL === "moved") await instanceMoved(F, engine.scene);
+else if (MATERIAL === "origin") await instanceOrigin(F, engine.scene);
 else if (MATERIAL === "solid" || MATERIAL === "plate") await (MATERIAL === "solid" ? instanceSolids : instancePlate)(F, engine.scene);
 else if (MATERIAL in LAMPLIT) await instanceLamplit(F, engine.scene, MATERIAL);
 else if (MATERIAL in FACES) await instanceFace(F, engine.scene, MATERIAL);
@@ -481,14 +483,14 @@ if (MATERIAL === "lit" || MATERIAL === "translucent" || MATERIAL === "glossy" ||
     material: MATERIAL === "lamp" ? new F.Material(new F.Vector(0.25, 0.25, 0.25), new F.Vector(0.75, 0.75, 0.75), 0, 1, 0)
       : new F.Material(new F.Vector(0, 0, 0), new F.Vector(1, 1, 1), 1, 0, 0, 1), label: "box" }));
 }
-engine.scene.ambientLight = GLASS || MATERIAL in BRIGHT || MATERIAL === "bumped" || MATERIAL === "groove" || MATERIAL in LAMPLIT || MATERIAL === "moved" || MATERIAL === "plate" || MATERIAL in FACES || MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "border" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
+engine.scene.ambientLight = GLASS || MATERIAL in BRIGHT || MATERIAL === "bumped" || MATERIAL === "groove" || MATERIAL in LAMPLIT || MATERIAL === "origin" || MATERIAL === "moved" || MATERIAL === "plate" || MATERIAL in FACES || MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "border" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
 engine.camera.position = new F.Vector(0, 0.5, 3);
 engine.camera.direction = new F.Vector(0, 0.15);
 if (MODE === "raster") engine.renderer = "rasterizer";
 if (MATERIAL === "raster") engine.renderer = "rasterizer",
   engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 1, 2), new F.Vector(1, 1, 1), 10, 0.5));
 // The wall beside the slab, which the hidden face's smooth normals tilt toward
-if (MATERIAL in LAMPLIT || MATERIAL === "bumped" || MATERIAL === "groove" || MATERIAL === "moved" || MATERIAL === "plate" || MATERIAL in FACES || MATERIAL in BRIGHT || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" || MATERIAL === "upright" || MATERIAL === "border")
+if (MATERIAL in LAMPLIT || MATERIAL === "bumped" || MATERIAL === "groove" || MATERIAL === "origin" || MATERIAL === "moved" || MATERIAL === "plate" || MATERIAL in FACES || MATERIAL in BRIGHT || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" || MATERIAL === "upright" || MATERIAL === "border")
   engine.camera.position = new F.Vector(placed(MATERIAL), 0, away(MATERIAL)), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 1;
 else if (MATERIAL === "hidden") engine.camera.position = new F.Vector(5, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 60;
 else if (square || MATERIAL === "bumpwhite" || thin || GLASS || MATERIAL === "lamp" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "dispersivepane" || MATERIAL === "cylinder" || MATERIAL === "shell") engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0),
@@ -595,6 +597,7 @@ engine.renderer.renderFrame = async (...args) => {
   if (MATERIAL === "bumped" || MATERIAL === "groove") process.exit((MATERIAL === "groove" ? grooved : bumped)(pixels, SIZE) ? 0 : 1);
   if (MATERIAL === "cylinder") console.log(`columns within ${(100 * deviation((p) => pixels[p], SIZE)).toFixed(2)}% of their mirror images`),
     process.exit(deviation((p) => pixels[p], SIZE) < 0.02 ? 0 : 1);
+  if (MATERIAL === "origin") console.log(`${pixels.filter((v) => Math.abs(v - 1) >= 1e-5).length} of ${pixels.length} pixels other than white`), process.exit(pixels.every((v) => Math.abs(v - 1) < 1e-5) ? 0 : 1);
   if (MATERIAL === "empty" || MATERIAL === "moved") process.exit(pixels.every((v) => Math.abs(v - 1) < 1e-6) ? 0 : 1);
   // Two orders above the trace shadow rays ending short of the light let past occluders that close to it, ninety times
   // below the lifted end's; ReSTIR's reuse spreads that trace over every pixel, so its count bounds the other modes alone
