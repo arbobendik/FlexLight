@@ -26,7 +26,7 @@
 // solid.mjs's rays aimed from inside closed solids at their edges and corners (argument solid) all meet them, and its plate
 // of triangles of 2 mm leaves the floor beneath it black (arguments plate and rasterplate).
 // furnace.mjs's image seen at its border (argument border) shines white in its last column and half as bright in its last
-// row. moved.mjs's square (argument moved) shines white in every column.
+// row. moved.mjs's square (argument moved) and origin.mjs's mirror (argument origin) shine white in every column.
 // Under furnace.mjs's coats (arguments coatwhite, coatcolour, coattint and coatleaf) the square holds their values there under
 // the white light, each channel within the 8-bit canvas's rounding where that passes 0.5%. furnace.mjs's slab of rough
 // clear glass above the floor under its point light (argument glasspane) leaves the floor more than half as bright as
@@ -68,7 +68,7 @@ import { away, LAMPLIT, placed } from "./lamplit.mjs";
 const [CASE = "backlit", RESTORED] = process.argv.slice(2);
 // The panes' floor, a mean against half the bare floor's, holds at 16 x 16 pixels after 128 frames, far above its noise
 const LAMP_CASE = CASE.replace(/^raster/, ""), LIT = LAMPLIT[LAMP_CASE] ?? FACES[LAMP_CASE], CLOSED = CASE === "solid" || CASE === "plate" || CASE === "rasterplate", LOW = LIT !== undefined || CASE === "glasspane" || CASE === "texturedpane";
-const BORDER = CASE === "border", MOVED = CASE === "moved", BUMPED = CASE === "bumped" || CASE === "rasterbumped";
+const BORDER = CASE === "border", MOVED = CASE === "moved" || CASE === "origin", BUMPED = CASE === "bumped" || CASE === "rasterbumped";
 const SIZE = LIT !== undefined && CASE !== LAMP_CASE ? 256 : LOW ? 16 : 64, FRAMES = CLOSED ? 64 : LIT !== undefined ? CASE !== LAMP_CASE ? 16 : 1364 : LOW || BORDER || MOVED || BUMPED || CASE in BRIGHT ? 128 : CASE === "leafbox" ? 340 : 1364, S = 2 / Math.hypot(2, 0.25);
 const ANISO = { aniso: 1, anisoturned: 1, anisolimit: 1, sheen: 0.2671, velvet: 0.2800 }[CASE];
 // furnace.mjs's coats over the square's base, each channel's value
@@ -262,7 +262,7 @@ if (${HIDDEN}) {
 } else if (${FLOATS}) {
   await (await import("/test/bright.mjs")).instanceBright(F, engine.scene, "${CASE}");
 } else if (${MOVED}) {
-  await (await import("/test/moved.mjs")).instanceMoved(F, engine.scene);
+  await (await import("/test/${CASE}.mjs"))["${CASE === "origin" ? "instanceOrigin" : "instanceMoved"}"](F, engine.scene);
 } else if (${BUMPED}) {
   await (await import("/test/bumped.mjs")).instanceBumped(F, engine.scene, async (...rgb) => {
     const texels = document.createElement("canvas"), context = texels.getContext("2d"), image = new Image();
@@ -375,7 +375,7 @@ const server = createServer((req, res) => {
     return;
   }
   if (req.url === "/") return res.setHeader("Content-Type", "text/html"), res.end(PAGE);
-  if (!req.url.startsWith("/public/build/") && !/^\/test\/(bright|bumped|cylinder|faces|lamplit|moved|solid)\.mjs$/.test(req.url)) return res.writeHead(404), res.end();
+  if (!req.url.startsWith("/public/build/") && !/^\/test\/(bright|bumped|cylinder|faces|lamplit|moved|origin|solid)\.mjs$/.test(req.url)) return res.writeHead(404), res.end();
   res.setHeader("Content-Type", "text/javascript");
   res.end(readFileSync(new URL(".." + req.url, import.meta.url)));
 }).listen(0, () => {
