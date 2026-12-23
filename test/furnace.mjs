@@ -54,11 +54,11 @@
 // 0.0450) by FlexKernels' sampling of its BSDF, within four standard errors path traced. Through ReSTIR, whose pixels
 // share samples, the metal, dielectric, sheen and anisotropic squares meet their values within 2%, the sheen over white
 // diffuse at most what it receives and within 2% of it. Under a smooth clear coat of IOR 1.5, its base diffuse and of
-// specular level 0, the square at that cosine returns E_c + (1 - E_c) t^2 c (1 - R_i) / (1 - c R_i) per channel, E_c =
+// specular level 0, the square at that cosine returns E_c + (1 - E_c) t^2 c (1 - R_i) / (1 - c t^2 R_i) per channel, E_c =
 // 0.0892 the coat's own return by midpoint quadrature, R_i = 0.5963 its internal reflection, c the base's albedo and t
-// the coat's tint: over white (argument coatwhite) all it receives, within four standard errors and never above one
+// the coat's tint, taken at each crossing, by what the coat's surface sends back down as well: over white (argument coatwhite) all it receives, within four standard errors and never above one
 // plus them; over (0.8, 0.2, 0.05) (argument coatcolour) (0.6516, 0.1727, 0.1081); tinted (0.9, 0.6, 0.3) over white
-// (argument coattint) (0.8269, 0.4171, 0.1712); over a white leaf, whose Translucent BSDF sends all it scatters out behind
+// (argument coattint) (0.6652, 0.2577, 0.1242); over a white leaf, whose Translucent BSDF sends all it scatters out behind
 // (argument coatleaf), all it receives, as neither of the two absorbs; each within four standard errors path traced;
 // through ReSTIR each channel's mean over eight independent realisations within 2%. The prism's glass dispersing, of Abbe number 20
 // (argument dispersive), returns white at every wavelength its path draws, and the channels' weights each integrate
@@ -131,7 +131,7 @@ const LOW = process.argv[2] === "slab" || process.argv[2] === "glasspane";
 const SIZE = LOW ? 16 : 64, FRAMES = process.argv[2] === "cylinder" ? 4096 : process.argv[3] === "direct" ? 1024 : process.argv[3] === "still" ? 288 : process.argv[3] === "reprojections" ? 256 : LOW ? 16 : 64, SIDES = 6, DIELECTRIC = 1, [MATERIAL, MODE] = process.argv.slice(2);
 const S = 2 / Math.hypot(2, 0.25), BACKLIT = 4 / Math.PI * S * Math.atan(S), PANE = 5 * Math.SQRT1_2 / (Math.PI * 4.5), SHEEN = 0.2671, VELVET = 0.2800;
 const TINT = [0.0593, 0.0498, 0.0450];
-const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712], coatleaf: [1, 1, 1] };
+const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.6652, 0.2577, 0.1242], coatleaf: [1, 1, 1] };
 // The glass's value where it absorbs nothing, the way through it, a lamp's less 2 / 3 of its radius, its depth, 0 of a plane, what lies in or behind it, and the bounces
 const FROST = MATERIAL === "glassfrosted" || MATERIAL === "glasspanel", TINTS = FROST ? [0.97, 0.84, 0.67] : [0.9, 0.5, 0.2];
 const GLASS = { glassemitter: [0.864, 0.8, 2, -0.8, 7], glassthrough: [0.864 * 0.96, 0.8, 0.8, -1, 2], glasslamp: [3.84 / (Math.PI * 1.16 ** 1.5),
