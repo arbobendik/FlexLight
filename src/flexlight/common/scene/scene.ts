@@ -92,7 +92,7 @@ export class Scene {
     }
 
     // Whether light bounces between an instance's facets by draws: rough glass, any roughness texture taken for rough, or
-    // brushed metal, any metallic texture taken for metal, which the WebGPU path tracer compiles those bounces in for alone
+    // brushed metal, any metallic texture taken for metal, which the renderers compile those bounces in for alone
     get roughGlass () {
         for (const { _material: { transmission, metallic, anisotropy, roughness }, metallic: metal, roughness: rough } of this.instances)
             if ((roughness > 0 || rough) && (transmission > 0 || anisotropy !== 0 && (metallic > 0 || metal))) return true;

@@ -69,6 +69,7 @@ interface EngineState {
   velvet: boolean;
   anisotropic: boolean;
   coat: boolean;
+  roughGlass: boolean;
 }
 
 const INSTANCE_UINT_SIZE: number = 9;
@@ -90,7 +91,7 @@ export abstract class RendererWGL2 extends Renderer {
   private resizeHook: (() => void) | undefined;
 
   private antialiasingModule: AntialiasingModule | undefined;
-  private engineState: EngineState = { renderResolution: 0, antialiasing: undefined, translucent: false, sheen: false, velvet: false, anisotropic: false, coat: false };
+  private engineState: EngineState = { renderResolution: 0, antialiasing: undefined, translucent: false, sheen: false, velvet: false, anisotropic: false, coat: false, roughGlass: false };
   // Count of previous frames the last frame has accumulated and camera state they were rendered with
   private accumulationCount: number = 0;
   private accumulationCameraState: Array<number> = [];
@@ -240,7 +241,7 @@ export abstract class RendererWGL2 extends Renderer {
     requestAnimationFrame(() => this.frameCycle(gl, programs, resources, gpuManagers));
   }
 
-  // The shading shader with translucency and anisotropy compiled in for scenes with such a material alone, as the WebGPU path tracer,
+  // The shading shader with translucency, anisotropy and light's bounces between facets compiled in for scenes with such a material alone, as the WebGPU path tracer,
   // read off the scene as it's built, so that a scene set up before rendering compiles it once
   private createShadingProgram(gl: WebGL2RenderingContext): WebGLProgram {
     this.engineState.translucent = this.scene.translucent;
@@ -248,13 +249,14 @@ export abstract class RendererWGL2 extends Renderer {
     this.engineState.velvet = this.scene.velvet;
     this.engineState.anisotropic = this.scene.anisotropic;
     this.engineState.coat = this.scene.coat;
-    return createFullscreenProgram(gl, this.shadingShader.replace("#version 300 es", `#version 300 es\nconst bool TRANSLUCENT = ${this.engineState.translucent};\nconst bool SHEEN = ${this.engineState.sheen};\nconst bool VELVET = ${this.engineState.velvet};\nconst bool ANISOTROPY = ${this.engineState.anisotropic};\nconst bool COAT = ${this.engineState.coat};`));
+    this.engineState.roughGlass = this.scene.roughGlass;
+    return createFullscreenProgram(gl, this.shadingShader.replace("#version 300 es", `#version 300 es\nconst bool TRANSLUCENT = ${this.engineState.translucent};\nconst bool SHEEN = ${this.engineState.sheen};\nconst bool VELVET = ${this.engineState.velvet};\nconst bool ANISOTROPY = ${this.engineState.anisotropic};\nconst bool COAT = ${this.engineState.coat};\nconst bool ROUGH_GLASS = ${this.engineState.roughGlass};`));
   }
 
   // Internal render engine Functions
   private frameCycle (gl: WebGL2RenderingContext, programs: RendererWGL2Programs, resources: CanvasSizeDependentResources, gpuManagers: RendererWGL2GPUBufferManagers) {
     if (!this.isRunning) return;
-    if (this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.velvet !== this.scene.velvet || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.coat !== this.scene.coat) {
+    if (this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.velvet !== this.scene.velvet || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.coat !== this.scene.coat || this.engineState.roughGlass !== this.scene.roughGlass) {
       gl.deleteProgram(programs.shadingProgram);
       programs.shadingProgram = this.createShadingProgram(gl);
     }
