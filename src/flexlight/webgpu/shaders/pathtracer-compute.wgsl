@@ -101,7 +101,7 @@ override ANISOTROPY: bool = false;
 override COAT: bool = false;
 // Whether the scene has a dispersive material: without, dispersion compiles out
 override DISPERSION: bool = false;
-// Whether the scene has rough glass: without, light's second meeting with it compiles out
+// Whether the scene has rough glass or brushed metal: without, light's bounces between their facets compile out
 override ROUGH_GLASS: bool = false;
 // Whether the scene has closed coloured glass, which absorbs a path's whole way through it: without, that compiles out
 override ABSORPTION: bool = false;
@@ -267,13 +267,15 @@ fn traverseTriangleBVH(instance_index: u32, ray: Ray, max_len: f32, skip: Hit) -
 }
 
 // Simplified rayTracer to only test if ray intersects anything
-// skip: the triangle a straight pass leaves by, which its continuing ray ignores; instance UINT_MAX for none
+// skip: the triangle a straight pass leaves by, which its continuing ray ignores; instance UINT_MAX for none. Or the lamp the
+// ray goes on from, at whose far side it would meet it again
 fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip: Hit) -> Hit {
     // Hit object
     // Maximal distance a triangle can be away from the ray origin is max_len at initialisation
     var hit: Hit = Hit(vec2<f32>(0.0f, 0.0f), UINT_MAX, UINT_MAX, 0u, max_len);
     var stack_index: u32 = 0u;
     var node_index: u32 = 0u;
+    let passed: u32 = select(UINT_MAX, skip.instance_index, skip.is_point_light == 1u);
 
     while (stack_index < 16u) {
         let bvh_offset: u32 = node_index * BVH_INSTANCE_SIZE;
@@ -290,7 +292,7 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
 
         var dist0: f32 = POW32;
         var dist1: f32 = POW32;
-        if (child0 == UINT_MAX_M1 && consider_point_lights) {
+        if (child0 == UINT_MAX_M1 && consider_point_lights && u32(bv1.y) != passed) {
             // Child 0 is a point light
             let light_dist: f32 = raySphere(bv0.xyz, bv0.w, ray, hit.distance);
             if (light_dist != POW32) {
@@ -301,7 +303,7 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
             dist0 = rayBoundingVolume(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), ray, hit.distance);
         }
 
-        if (child1 == UINT_MAX_M1 && consider_point_lights) {
+        if (child1 == UINT_MAX_M1 && consider_point_lights && u32(bv2.w) != passed) {
             // Child 1 is a point light
             let light_dist: f32 = raySphere(vec3<f32>(bv1.zw, bv2.x), bv2.y, ray, hit.distance);
             if (light_dist != POW32) {
