@@ -197,7 +197,7 @@ fn sample(material: Material, camera_ray: Ray, init_random_state: u32, smooth_n:
             // Calculate BSDF for light
             // The light across the face by the geometry normal reaches the lobes that refract or pass through
             let refracted: bool = dot(geometry_n, - camera_ray.unit_direction) * dot(geometry_n, l) <= 0.0f;
-            BSDF(camera_ray.unit_direction, l, smooth_n, shaded, eta_i, eta_o, refracted, facets, &throughputs, &pdfs);
+            BSDF(camera_ray.unit_direction, l, smooth_n, shaded, eta_i, eta_o, refracted, facets, init_random_state, &throughputs, &pdfs);
             color_for_light = lobeSum(&throughputs, &pdfs, 0.0f, false) * brightness;
             light_dir = dir;
         } else if (light.is_area_light == 0.0f) {
@@ -222,7 +222,7 @@ fn sample(material: Material, camera_ray: Ray, init_random_state: u32, smooth_n:
             // Calculate BSDF for light
             // The light across the face by the geometry normal reaches the lobes that refract or pass through
             let refracted: bool = dot(geometry_n, - camera_ray.unit_direction) * dot(geometry_n, l) <= 0.0f;
-            BSDF(camera_ray.unit_direction, l, smooth_n, shaded, eta_i, eta_o, refracted, facets, &throughputs, &pdfs);
+            BSDF(camera_ray.unit_direction, l, smooth_n, shaded, eta_i, eta_o, refracted, facets, init_random_state, &throughputs, &pdfs);
             color_for_light = lobeSum(&throughputs, &pdfs, 0.0f, false) * brightness;
             light_dir = dir;
         }
