@@ -32,9 +32,9 @@ export class Prototype {
     static readonly DEFAULT_MATERIAL = new Material();
 
     // Buffers
-    readonly triangles: TypedArrayView<Float16Array>;
+    readonly triangles: TypedArrayView<Float16Array<ArrayBuffer>>;
     readonly bvh: TypedArrayView<Uint32Array<ArrayBuffer>>;
-    readonly boundingVertices: TypedArrayView<Float16Array>;
+    readonly boundingVertices: TypedArrayView<Float16Array<ArrayBuffer>>;
     readonly bounding: Bounding;
     // Whether the mesh encloses a volume, whose glass absorbs all the way through it, not a pane built as one plane
     readonly closed: boolean;
@@ -42,9 +42,9 @@ export class Prototype {
     readonly label: string;
     // Construct using arrays
     constructor(
-        triangles: Float16Array | Array<number>,
+        triangles: Float16Array<ArrayBuffer> | Array<number>,
         bvh: Uint32Array<ArrayBuffer> | Array<number>,
-        boundingVertices: Float16Array | Array<number>,
+        boundingVertices: Float16Array<ArrayBuffer> | Array<number>,
         bounding: Bounding,
         material: Material,
         label: string
@@ -61,7 +61,7 @@ export class Prototype {
 
     // The integral of the outward normal over a closed surface is 0, so its triangles' area vectors add up to nothing; those of
     // a tube open at both ends too, which counts as closed
-    private static isClosed(triangles: Float16Array | Array<number>): boolean {
+    private static isClosed(triangles: Float16Array<ArrayBuffer> | Array<number>): boolean {
         let sumX = 0, sumY = 0, sumZ = 0, area = 0;
         for (let i = 0; i < triangles.length; i += TRIANGLE_SIZE) {
             const ax = triangles[i + 3]! - triangles[i]!, ay = triangles[i + 4]! - triangles[i + 1]!, az = triangles[i + 5]! - triangles[i + 2]!;
