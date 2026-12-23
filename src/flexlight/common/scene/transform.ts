@@ -11,7 +11,7 @@ export class Transform {
   // private static _instanceFloatManager = new BufferManager(Float32Array);
   //static get transformManager () { return Transform._instanceFloatManager; }
   private readonly _instanceFloatManager;
-  readonly transformArray: TypedArrayView<Float32Array>;
+  readonly transformArray: TypedArrayView<Float32Array<ArrayBuffer>>;
 
   // Add one identity matrix transform at position 0 to default to.
   // static readonly DEFAULT_TRANSFORM: Transform = new Transform();
@@ -139,7 +139,7 @@ export class Transform {
     this.updateMatrix();
   }
 
-  constructor (instanceFloatManager: BufferManager<Float32Array>) {
+  constructor (instanceFloatManager: BufferManager<Float32Array<ArrayBuffer>>) {
     this._instanceFloatManager = instanceFloatManager;
     // Default to identity matrix.
     this._rotationMatrix = new IdentityMatrix(3);
