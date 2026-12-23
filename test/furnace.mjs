@@ -217,10 +217,12 @@ for (let i = 0; i < SIDES; i++) {
 const tilt = Math.sqrt(3) / 2, metal = [[-0.5, -0.5, tilt], [0.5, -0.5, tilt], [0.5, 0.5, -tilt], [-0.5, 0.5, -tilt]];
 // Its corner k, that of the half on one side of x = 0 where the case sets two metals side by side
 const part = (k, side) => MATERIAL === "clearmetal" ? [side * Math.max(0, side * metal[k][0]), metal[k][1], metal[k][2]] : metal[k];
+// White glass of IOR 1.5 and roughness 1, seen from outside and from within, returns all light, as it takes none
+const ROUGH_GLASS = { roughglass: 1, glassinside: 1 };
 const sheen = MATERIAL === "sheen" || MATERIAL === "sheenwhite" || MATERIAL === "velvet";
 const aniso = MATERIAL === "aniso" || MATERIAL === "anisoturned";
 const square = MATERIAL === "metal" || MATERIAL === "glossy" || MATERIAL === "dielectric" || MATERIAL === "raster"
-  || sheen || aniso || MATERIAL === "tint" || MATERIAL in COATED || MATERIAL === "clearmetal";
+  || sheen || aniso || MATERIAL === "tint" || MATERIAL in COATED || MATERIAL === "clearmetal" || MATERIAL in ROUGH_GLASS;
 const SCALE = MODE === "scaled" ? [1, 2, 1] : [1, 1, 1], twin = MATERIAL === "raster" && MODE === "scaled" ? 0.6 : 0;
 const scaled = [0, tilt, 0.5].map((c, i) => c * SCALE[i]), length = Math.hypot(...scaled);
 if (square) triangles.length = 0, [[0, 1, 2], [0, 2, 3]].forEach((t) => push(t.map((k) => part(k, -1).map((c, i) => (c + twin * (i === 0)) / SCALE[i])),
@@ -230,6 +232,7 @@ if (aniso) push([[10, 0, 0], [10, 0, 0], [10, 0, 0]], [[0, tilt, 0.5], [0, tilt,
 // along z or against it and smooth along normal
 const sheet = (x, z, normal) => [[[0, -3, 0], [x, -3, 0], [x, 3, 0]], [[0, -3, 0], [x, 3, 0], [0, 3, 0]]].forEach((t) =>
   push(z > 0 === x > 0 ? t : [t[0], t[2], t[1]], t.map(() => normal)));
+if (MATERIAL === "glassinside") triangles.length = 0, [[0, 2, 1], [0, 3, 2]].forEach((t) => push(t.map((k) => metal[k]), t.map(() => [0, -tilt, -0.5])));
 const backlit = MATERIAL === "backlit" || MATERIAL === "veiled", thin = MATERIAL === "translucent" || backlit, tilted = MATERIAL === "translucent" ? 0.95 : 0;
 const normal = [tilted, 0, Math.sqrt(1 - tilted * tilted)];
 if (thin) triangles.length = 0, sheet(-3, 1, normal);
@@ -247,6 +250,7 @@ const material = MATERIAL === "mirror" ? new F.Material(new F.Vector(1, 1, 1), n
     new F.Vector(...(MATERIAL === "coattint" ? [0.9, 0.6, 0.3] : [1, 1, 1])))
   : MATERIAL === "tint" ? new F.Material(new F.Vector(0, 0, 0), new F.Vector(0, 0, 0), 0.2, 0, 0, 1.5, undefined,
     new F.Vector(1, 0.5, 0.25), 0.5)
+  : MATERIAL in ROUGH_GLASS ? new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 1, 0, 1, 1.5)
   : MATERIAL === "clearmetal" ? new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0.5, 1, 1)
   : MATERIAL === "raster" ? new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 1, 0, 0)
   : MATERIAL === "lit" ? new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 1, 0, 0, 1)
@@ -538,6 +542,7 @@ engine.renderer.renderFrame = async (...args) => {
   }
   if (CHANNELS || MATERIAL === "tint") console.log(
     `channels ${tinted.map(([m]) => m.toFixed(4)).join(", ")} of ${(CHANNELS ?? TINT).join(", ")}`);
+  if (MATERIAL in ROUGH_GLASS) process.exit(meets(mean, error, 1) ? 0 : 1);
   if (MATERIAL === "clearmetal") console.log(`halves ${half(-1).toFixed(4)} and ${half(1).toFixed(4)}`), process.exit(Math.abs(half(-1) - half(1)) < 0.004 ? 0 : 1);
   process.exit((MATERIAL === "metal" ? meets(mean, error, METAL) && first.size > 1
     : MATERIAL === "dielectric" ? meets(mean, error, DIELECTRIC)
