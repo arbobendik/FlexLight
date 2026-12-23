@@ -178,7 +178,7 @@ export class PathTracerWGPU extends RendererWGPU {
     await undefined;
     if (!this.references) return;
     const references = await this.requestWebGPUReferences();
-    if (this.references !== undefined && !this.config.restir) this.compileCompute(references.device, this.createBindGroupLayouts(references.device), this.scene.sky);
+    if (this.references !== undefined && !this.config.restir) this.compileCompute(references.device, this.createBindGroupLayouts(references.device), this.scene.sky, this.scene.lamps);
     return references;
   }
 
@@ -475,8 +475,8 @@ export class PathTracerWGPU extends RendererWGPU {
     this.engineState.dispersion = this.scene.dispersion;
     this.engineState.roughGlass = this.scene.roughGlass;
     this.engineState.relief = this.scene.relief;
-    // The path tracer compiled early has point lights in, and draws a scene without any until the one for it has compiled
-    this.engineState.lamps = !this.engineState.restir || this.scene.lamps;
+    // One path tracer alone compiles for the start, with point lights in only where one shines by now, as a second doubles the wait
+    this.engineState.lamps = this.scene.lamps;
     this.engineState.absorption = this.scene.absorption;
     this.engineState.straightThrough = this.scene.straightThrough;
     // An environment loaded after the start is uploaded by preparing the engine again

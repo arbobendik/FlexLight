@@ -195,7 +195,9 @@ const hookDevice = (d) => {
     if (ready || !(pipeline instanceof Promise)) console.error(`${desc.compute.entryPoint} compiles only after another or holds up the next`), process.exit(1);
     return pipeline.then((compiled) => (ready = true, compiled));
   };
+  // A path tracer with lamps in, asked for before a lamp shines, is a second compile that the first picture waits for
   const counted = (compile) => (desc) => {
+    if (desc.compute.entryPoint === "compute" && desc.compute.constants?.LAMPS && !engine.scene.lamps) console.error("a path tracer with lamps compiles for a scene without"), process.exit(1);
     const pipeline = compile(desc), ended = () => { pending--; };
     if (pipeline instanceof Promise) pending++, pipeline.then(ended, ended);
     return pipeline;
