@@ -120,13 +120,21 @@ fn rayBoundingVolume(min_corner: vec3<f32>, max_corner: vec3<f32>, ray: Ray, max
     let v0: vec3<f32> = (min_corner - ray.origin) * inv_dir;
     let v1: vec3<f32> = (max_corner - ray.origin) * inv_dir;
     let tmin: f32 = max(max(min(v0.x, v1.x), min(v0.y, v1.y)), min(v0.z, v1.z));
-    let tmax: f32 = min(min(max(v0.x, v1.x), max(v0.y, v1.y)), max(v0.z, v1.z));
+    // Corner less start rounds by its own size alone => a few steps of the distance as room
+    let tmax: f32 = min(min(max(v0.x, v1.x), max(v0.y, v1.y)), max(v0.z, v1.z)) * (1.0f + exp2(-20.0f));
 
     if (tmax >= max(tmin, BIAS) && tmin < max_len) {
         return tmin;
     } else {
         return POW32;
     }
+}
+
+// Bounding volume intersection test of an instance's box, let out by the room rounding needs between the world and the instance: eight
+// roundings of the ray's start, or of 2048 units nearer to the origin
+fn rayInstanceBox(min_corner: vec3<f32>, max_corner: vec3<f32>, ray: Ray, max_len: f32) -> f32 {
+    let room: f32 = max(max(max(abs(ray.origin.x), abs(ray.origin.y)), abs(ray.origin.z)), 2048.0f) * exp2(-21.0f);
+    return rayBoundingVolume(min_corner - room, max_corner + room, Ray(ray.origin, ray.unit_direction + 1e-20f), max_len);
 }
 
 // The share of a triangle by which each of its edges is let out
@@ -167,7 +175,7 @@ fn shadowTraverseTriangleBVH(instance_index: u32, ray: Ray, l: f32, two_sided: b
 
     let t_ray = Ray(
         inverse_transform.rotation * (ray.origin + inverse_transform.shift),
-        normalize(inverse_dir)
+        normalize(inverse_dir) + 1e-20f // No part is 0 => no 0 * infinity in the boxes' test
     );
     let max_len: f32 = length(inverse_dir) * l;
 
@@ -251,11 +259,11 @@ fn shadowTraverseInstanceBVH(ray: Ray, l: f32, two_sided: bool) -> bool {
         var dist0: f32 = POW32;
         var dist1: f32 = POW32;
         if (child0 != UINT_MAX_M1) {
-            dist0 = rayBoundingVolume(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), ray, l);
+            dist0 = rayInstanceBox(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), ray, l);
         }
 
         if (child1 != UINT_MAX && child1 != UINT_MAX_M1) {
-            dist1 = rayBoundingVolume(vec3<f32>(bv1.zw, bv2.x), bv2.yzw, ray, l);
+            dist1 = rayInstanceBox(vec3<f32>(bv1.zw, bv2.x), bv2.yzw, ray, l);
         }
 
         let dist_near = min(dist0, dist1);

@@ -149,7 +149,7 @@ fn traverseTriangleBVH(instance_index: u32, ray: Ray, max_len: f32, skip: Hit) -
 
     let t_ray = Ray(
         inverse_transform.rotation * (ray.origin + inverse_transform.shift),
-        inverse_dir * len_factor_inv
+        inverse_dir * len_factor_inv + 1e-20f // No part is 0 => no 0 * infinity in the boxes' test
     );
 
     let triangle_instance_offset: u32 = instance_uint[instance_uint_offset];
@@ -264,7 +264,7 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
             }
         } else if (child0 != UINT_MAX_M1) {
             // Child 0 is an instance
-            dist0 = rayBoundingVolume(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), ray, hit.distance);
+            dist0 = rayInstanceBox(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), ray, hit.distance);
         }
 
         if (child1 == UINT_MAX_M1 && consider_point_lights) {
@@ -275,7 +275,7 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
             }
         } else if (child0 != UINT_MAX && child1 != UINT_MAX_M1) {
             // Child 1 is an instance
-            dist1 = rayBoundingVolume(vec3<f32>(bv1.zw, bv2.x), bv2.yzw, ray, hit.distance);
+            dist1 = rayInstanceBox(vec3<f32>(bv1.zw, bv2.x), bv2.yzw, ray, hit.distance);
         }
 
         let dist_near = min(dist0, dist1);
