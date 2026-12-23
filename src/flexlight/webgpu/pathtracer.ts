@@ -27,6 +27,7 @@ import PathtracerDepthShader from './shaders/pathtracer-depth.wgsl';
 import UniformsSource from './shaders/uniforms.wgsl';
 // @ts-ignore
 import PathtracerRasterShader from './shaders/pathtracer-raster.wgsl';
+import { foldProgram, PathTracerShader } from "../common/lib/fold";
 // @ts-ignore
 import PathtracerShiftShader from './shaders/pathtracer-shift.wgsl';
 // @ts-ignore
@@ -41,7 +42,8 @@ import PathtracerSelectiveAverageShader from './shaders/pathtracer-selective-ave
 import PathtracerCanvasShader from './shaders/canvas.wgsl';
 // WGSL has no includes, the shared kernels, the material and the scene precede the shader of the path tracer and of ReSTIR
 // SKY compiles the sampling of the sky out where FlexKernels reads the environment map's size
-const PATHTRACER_COMPUTE_SHADER = FlexKernelsShader.replaceAll("uniforms_uint.environment_map_size", "select(vec2<u32>(0u), uniforms_uint.environment_map_size, SKY)") + SceneSource + PathtracerComputeSource;
+const KERNELS = FlexKernelsShader.replaceAll("uniforms_uint.environment_map_size", "select(vec2<u32>(0u), uniforms_uint.environment_map_size, SKY)");
+const pathTracerShader: PathTracerShader = (constants, entries) => foldProgram("", constants.SKY === 0 ? KERNELS.replace(/^(fn environmentMapped_\d+\(\) -> bool\n\{)[\s\S]*?^\}/m, "$1\n    return false;\n}") : KERNELS, SceneSource + PathtracerComputeSource, { FLAT_LAMPS: 0, ...constants }, entries);
 
 
 interface PathTracerPipelines {
@@ -424,7 +426,7 @@ export class PathTracerWGPU extends RendererWGPU {
     if (compiled?.device !== device) {
       const asked: typeof compiled = compiled = { device, pipeline: device.createComputePipelineAsync({ label: "compute pipeline",
         layout: device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayouts.computeRenderGroupLayout, bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout] }),
-        compute: { module: device.createShaderModule({ code: PATHTRACER_COMPUTE_SHADER }), ...compute } }) };
+        compute: { module: device.createShaderModule({ code: pathTracerShader(compute.constants, ["compute"]) }), ...compute } }) };
       asked.pipeline.then((pipeline) => { asked.ready = pipeline; }, (error) => console.error("The path tracer failed to compile:", error.message));
     }
     // The one asked for last goes to the end, the first of three is dropped
@@ -456,7 +458,7 @@ export class PathTracerWGPU extends RendererWGPU {
     // Pipeline for rendering to canvas
     const canvasPipeline = this.createComputePipeline(device, PathtracerCanvasShader, "canvas pipeline", bindGroupLayouts.canvasGroupLayout, bindGroupLayouts.postDynamicGroupLayout);
     
-    const triangleEmission = new TriangleEmission(device, PATHTRACER_COMPUTE_SHADER);
+    const triangleEmission = new TriangleEmission(device, pathTracerShader({}, ["triangle_emissions"]));
     return { depthPipeline, rasterPipeline, computePipeline: await computePipeline, shiftPipeline, selectiveAveragePipeline, /*reprojectPipeline,*/ canvasPipeline, triangleEmission };
   }
   
@@ -485,7 +487,7 @@ export class PathTracerWGPU extends RendererWGPU {
 
     const bindGroupLayouts = this.createBindGroupLayouts(device);
     const pipelines = this.createPipelines(device, bindGroupLayouts);
-    this.restir = this.engineState.restir ? new ReSTIR(device, PATHTRACER_COMPUTE_SHADER, [bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout], { TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), ROUGH_GLASS: Number(this.engineState.roughGlass), RELIEF: Number(this.engineState.relief), LAMPS: Number(this.engineState.lamps), ABSORPTION: Number(this.engineState.absorption), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) }) : undefined;
+    this.restir = this.engineState.restir ? new ReSTIR(device, pathTracerShader, [bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout], { TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), ROUGH_GLASS: Number(this.engineState.roughGlass), RELIEF: Number(this.engineState.relief), LAMPS: Number(this.engineState.lamps), ABSORPTION: Number(this.engineState.absorption), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) }) : undefined;
     // Each frame gives the render passes its attachment to write into
     const renderPassDescriptor: GPURenderPassDescriptor = { colorAttachments: [] };
     // Create uniform buffer for shader uniforms, calculate uniform buffer size
