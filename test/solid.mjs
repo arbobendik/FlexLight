@@ -1,4 +1,4 @@
-// Rays from inside closed solids, for furnace.mjs: every one meets its solid, whatever it is aimed at, so none
+// Rays from inside closed solids, for furnace.mjs and webgl2.mjs: every one meets its solid, whatever it is aimed at, so none
 // may pass where it is aimed at an edge two triangles share or at a corner several share, by the closest hit's walk or by the
 // shadow rays'. A ray laid in a face's plane may meet the solid or not, but where it says it does, the place it names is in the
 // triangle, and on the ray where the distance it names ends. Solids of 320 triangles, each begun at a random corner of its own,
@@ -58,6 +58,33 @@ fn aimedRay(p: vec2<u32>) {
     textureStore(compute_out, p, 0, vec4<f32>(f32(hit.instance_index != solid), f32(!shadowed), 0.0f, 1.0f));
 }
 `;
+
+// The same rays in WebGL2's path tracer, whose picture they leave white where one passes in any frame, else black
+export const aimedGl = (code) => !/^Hit traverseInstanceBVH/m.test(code) ? code : code.replace("    // Average with previous frames", "    final_color = aimedRay(uvec2(screen_pos)) * 65519.0;\n$&").replace(/^void main/m, `
+vec3 aimedRay(uvec2 p) {
+    uint state = p.x + render_size.x * (p.y + render_size.y * frame);
+    float random[6];
+    for (int i = 0; i < 6; i++) { Random next = pcg(state); state = next.state; random[i] = next.value; }
+    uint solid = p.x % 3u, first = (access_instance_uint(solid * INSTANCE_UINT_SIZE) / TRIANGLE_SIZE + min(uint(random[0] * 320.0), 319u)) * TRIANGLE_SIZE;
+    vec4 t0 = access_triangle(first), t1 = access_triangle(first + 1u), t2 = access_triangle(first + 2u);
+    vec3 t[3] = vec3[3](t0.xyz, vec3(t0.w, t1.xy), vec3(t1.zw, t2.x));
+    uint k = min(uint(random[1] * 3.0), 2u);
+    vec3 aim = p.y % 3u == 0u ? mix(t[k], t[(k + 1u) % 3u], random[2]) : t[k];
+    float off[3] = float[3](${SOLIDS.map(([, , off]) => off.toFixed(1)).join()}), size[3] = float[3](${SOLIDS.map(([, size]) => size.toFixed(3)).join()});
+    vec3 start = off[solid] + (vec3(random[3], random[4], random[5]) - 0.5) * 0.2 * size[solid];
+    if (p.y % 3u == 2u) {
+        vec3 way = normalize((random[2] - 0.5) * (t[1] - t[0]) + (random[3] - 0.5) * (t[2] - t[0])), before = (t[0] + t[1] + t[2]) / 3.0 - way * distance(t[0], t[1]) * (1.0 + random[4]);
+        Hit met = traverseInstanceBVH(Ray(before, way), false);
+        if (met.instance_index != solid) return vec3(0.0);
+        t0 = access_triangle(met.triangle_index * TRIANGLE_SIZE), t1 = access_triangle(met.triangle_index * TRIANGLE_SIZE + 1u), t2 = access_triangle(met.triangle_index * TRIANGLE_SIZE + 2u);
+        vec3 named = t0.xyz * (1.0 - met.uv.x - met.uv.y) + vec3(t0.w, t1.xy) * met.uv.x + vec3(t1.zw, t2.x) * met.uv.y;
+        return vec3(any(greaterThan(floatBitsToUint(met.uv), uvec2(0x3F800001u))) || distance(named, before + way * met.dist) > 0.01 * distance(t[0], t[1]), 0.0, 0.0);
+    }
+    Ray ray = Ray(start, normalize(aim - start));
+    return vec3(traverseInstanceBVH(ray, false).instance_index != solid, !shadowTraverseInstanceBVH(ray, 2.0 * distance(start, aim), true, uvec2(UINT_MAX)), 0.0);
+}
+
+$&`);
 
 // How many rays passed each solid, by the sums of red and green over the frames, and whether none did
 export const passed = ([red, green], size, frames) => SOLIDS.map(([label], solid) => ["edges", "corners", "faces laid along"].map((what, kind) => {
