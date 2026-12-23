@@ -40,7 +40,7 @@ Hit traverseTriangleBVH(uint instance_index, Ray ray, float max_len) {
 
     Ray t_ray = Ray(
         inverse_transform.rotation * (ray.origin + inverse_transform.shift),
-        inverse_dir * len_factor_inv
+        inverse_dir * len_factor_inv + 1e-20 // No part is 0 => no 0 * infinity in the boxes' test
     );
 
     uint triangle_instance_offset = access_instance_uint(instance_uint_offset);
@@ -156,7 +156,7 @@ Hit traverseInstanceBVH(Ray ray, bool consider_point_lights, uint passed) {
             }
         } else if (child0 != UINT_MAX_M1) {
             // Child 0 is an instance
-            dist0 = rayBoundingVolume(bv0.xyz, vec3(bv0.w, bv1.xy), ray, hit.dist);
+            dist0 = rayInstanceBox(bv0.xyz, vec3(bv0.w, bv1.xy), ray, hit.dist);
         }
 
         if (child1 == UINT_MAX_M1 && consider_point_lights && uint(bv2.w) != passed) {
@@ -169,7 +169,7 @@ Hit traverseInstanceBVH(Ray ray, bool consider_point_lights, uint passed) {
             }
         } else if (child0 != UINT_MAX && child1 != UINT_MAX_M1) {
             // Child 1 is an instance
-            dist1 = rayBoundingVolume(vec3(bv1.zw, bv2.x), bv2.yzw, ray, hit.dist);
+            dist1 = rayInstanceBox(vec3(bv1.zw, bv2.x), bv2.yzw, ray, hit.dist);
         }
 
         float dist_near = min(dist0, dist1);

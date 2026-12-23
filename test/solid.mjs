@@ -2,9 +2,9 @@
 // may pass where it is aimed at an edge two triangles share or at a corner several share, by the closest hit's walk or by the
 // shadow rays'. A ray laid in a face's plane may meet the solid or not, but where it says it does, the place it names is in the
 // triangle, and on the ray where the distance it names ends. Solids of 320 triangles, each begun at a random corner of its own,
-// a sphere's corners moved in and out by a tenth, 2 mm in radius at the origin, and 1 m on either side of it.
+// a sphere's corners moved in and out by a tenth, 1 m and 2 mm in radius near the origin, and 1 m about 300 m from it.
 // And a plate of 7200 triangles with legs of 2 mm facing down between a lamp and a white floor, which lies in the dark beneath it.
-export const SOLIDS = [["1 m", 1, 0.8], ["2 mm", 0.002, 0], ["1 m beyond the origin", 1, -0.8]];
+export const SOLIDS = [["1 m", 1, 3], ["2 mm", 0.002, 0], ["1 m far off", 1, 170]];
 const unit = (v) => v.map((c) => c / Math.hypot(...v)), G = (1 + Math.sqrt(5)) / 2;
 
 export const instanceSolids = async (F, scene) => {
