@@ -94,9 +94,9 @@ interface PathTracerBindGroupLayouts {
 
 interface PathTracerGPUBufferManagers {
   // Pototype GPU Buffer Managers
-  triangleGPUManager: BufferToRGBA<Float16Array>;
+  triangleGPUManager: BufferToRGBA<Float16Array<ArrayBuffer>>;
   BVHGPUManager: BufferToRGBA<Uint32Array<ArrayBuffer>>;
-  boundingVertexGPUManager: BufferToRGBA<Float16Array>;
+  boundingVertexGPUManager: BufferToRGBA<Float16Array<ArrayBuffer>>;
   // Light GPU Managers
   lightGPUManager: BufferToGPUBuffer<Float32Array<ArrayBuffer>>;
   lightTreeGPUManager: BufferToRGBA<Uint32Array<ArrayBuffer>>;
@@ -489,9 +489,9 @@ export class PathTracerWGPU extends RendererWGPU {
     // Link GPUBufferManagers to BufferManagers
     const gpuManagers: PathTracerGPUBufferManagers = {
       // Prototype GPU Managers
-      triangleGPUManager: new BufferToRGBA<Float16Array>(Prototype.triangleManager, device, "float", "triangle buffer"),
+      triangleGPUManager: new BufferToRGBA<Float16Array<ArrayBuffer>>(Prototype.triangleManager, device, "float", "triangle buffer"),
       BVHGPUManager: new BufferToRGBA<Uint32Array<ArrayBuffer>>(Prototype.BVHManager, device, "uint", "bvh buffer"),
-      boundingVertexGPUManager: new BufferToRGBA<Float16Array>(Prototype.boundingVertexManager, device, "float", "bounding vertex buffer"),
+      boundingVertexGPUManager: new BufferToRGBA<Float16Array<ArrayBuffer>>(Prototype.boundingVertexManager, device, "float", "bounding vertex buffer"),
       // Texture GPU Managers
       textureInstanceGPUManager: new BufferToGPUBuffer<Uint32Array<ArrayBuffer>>(Texture.textureInstanceBufferManager, device, "texture instance buffer"),
       textureDataGPUManager: new BufferToRGBA<Uint8Array<ArrayBuffer>>(Texture.textureDataBufferManager, device, "uint", "texture data buffer"),

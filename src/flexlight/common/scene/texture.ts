@@ -28,7 +28,7 @@ export class Texture {
     private _textureInstanceBufferId: number = 0;
     get textureInstanceBufferId () { return this._textureInstanceBufferId; }
 
-    static async getTextureData(texture: HTMLImageElement, channels: Channels, width: number, height: number): Promise<HTMLCanvasElement> {
+    static async getTextureData(texture: HTMLImageElement, width: number, height: number): Promise<HTMLCanvasElement> {
         // Create canvas, draw image and return bitmap
         const canvas = document.createElement("canvas");
         const ctx: CanvasRenderingContext2D | null = canvas.getContext("2d", { willReadFrequently: true }); 
@@ -48,7 +48,7 @@ export class Texture {
         this.width = width ?? texture.width;
         this.height = height ?? texture.height;
         // Get texture data
-        Texture.getTextureData(texture, channels, this.width, this.height).then((canvas: HTMLCanvasElement) => {
+        Texture.getTextureData(texture, this.width, this.height).then((canvas: HTMLCanvasElement) => {
             const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
             const imageData = ctx.getImageData(0, 0, this.width, this.height);
             // Construct data array of pixel values
