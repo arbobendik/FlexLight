@@ -11,9 +11,8 @@
 // to 1% from below, the error of the fit its bounces between facets are taken from, and no more beyond the canvas's rounding; the rasterizer's beside one built in world space (argument rasterscaled), lit by a sphere light above,
 // the same mean: the halves' difference within four standard errors of it, which the mirror image's pairs of pixels
 // give. Of anisotropy 1 about Blender's default tangent (argument aniso), its bounds moved by furnace.mjs's triangle of
-// no area at x = 10, the square holds the albedo of the roughnesses along the view and across, 0.9778, under the white
-// light within 0.5%; turned a quarter (argument anisoturned), 0.9176; of anisotropy 1e-6 (argument anisolimit), all it
-// receives as the isotropic one; a white sheen of roughness 0.5 over black (argument sheen), furnace.mjs's 0.2671, and as velvet
+// no area at x = 10, the square returns all of the white light too, within the same bounds, turned a quarter (argument
+// anisoturned) and of anisotropy 1e-6 (argument anisolimit) as well; a white sheen of roughness 0.5 over black (argument sheen), furnace.mjs's 0.2671, and as velvet
 // (argument velvet) its 0.2800, within the 8-bit canvas's rounding where that passes 0.5%, as the square's pixels share
 // it. After 1364 frames; it fails unless the renderer is SwiftShader. cylinder.mjs' cylinders (argument cylinder),
 // under the white light. furnace.mjs's closed slab whose hidden face alone emits (argument hidden) leaves the wall it
@@ -66,7 +65,7 @@ const [CASE = "backlit", RESTORED] = process.argv.slice(2);
 const LAMP_CASE = CASE.replace(/^raster/, ""), LIT = LAMPLIT[LAMP_CASE] ?? FACES[LAMP_CASE], LOW = LIT !== undefined || CASE === "glasspane" || CASE === "texturedpane";
 const BORDER = CASE === "border", MOVED = CASE === "moved";
 const SIZE = LIT !== undefined && CASE !== LAMP_CASE ? 256 : LOW ? 16 : 64, FRAMES = LIT !== undefined ? CASE !== LAMP_CASE ? 16 : 1364 : LOW || BORDER || MOVED ? 128 : CASE === "leafbox" ? 340 : 1364, S = 2 / Math.hypot(2, 0.25);
-const ANISO = { aniso: 0.9778, anisoturned: 0.9176, anisolimit: 1, sheen: 0.2671, velvet: 0.2800 }[CASE];
+const ANISO = { aniso: 1, anisoturned: 1, anisolimit: 1, sheen: 0.2671, velvet: 0.2800 }[CASE];
 // furnace.mjs's coats over the square's base, each channel's value
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712], coatleaf: [1, 1, 1] }[CASE];
 // The glass's value where it absorbs nothing, the way through it, its depth, 0 of a plane, what lies in or behind it, and the bounces
@@ -326,7 +325,7 @@ const server = createServer((req, res) => {
       if (HIDDEN || LEANING) console.log(`${HIDDEN ? "wall" : "sheet"} mean ${mean.toExponential(2)}, ${lit.filter((v) => v > 0).length} of ${lit.length} pixels lit`);
       if (GLASS) console.log(`channels ${channels.map(([m]) => m.toFixed(4)).join(", ")} of `
         + TINT.map((a) => (GLASS[0] * a ** GLASS[1]).toFixed(4)).join(", "));
-      const WHITE = GLOSSY || SQUARE && !COATED && CASE !== "sheen" && CASE !== "velvet" && CASE !== "aniso" && CASE !== "anisoturned", within = (v, error, truth) => WHITE ? v / truth > 0.99 && v / truth - 1 < 0.5 / 255 / truth : FURNACE ? Math.abs(v - truth) < 4 * error : Math.abs(v / truth - 1) < (SQUARE || LEAFBOX || PLATE || MIRRORED ? Math.max(0.005, 0.5 / 255 / truth) : 0.02);
+      const WHITE = GLOSSY || SQUARE && !COATED && CASE !== "sheen" && CASE !== "velvet", within = (v, error, truth) => WHITE ? v / truth > 0.99 && v / truth - 1 < 0.5 / 255 / truth : FURNACE ? Math.abs(v - truth) < 4 * error : Math.abs(v / truth - 1) < (SQUARE || LEAFBOX || PLATE || MIRRORED ? Math.max(0.005, 0.5 / 255 / truth) : 0.02);
       finish(/SwiftShader/.test(renderer) && (LIT !== undefined ? Math.abs(mean - LIT) <= 0.03 * LIT : HIDDEN || LEANING ? mean < 1e-4 && lit.filter((v) => v > 0).length <= 0.01 * lit.length : CASE === "cylinder" ? deviation(value, SIZE) < 0.02 : RASTER ? Math.abs(difference) < 4 * differenceError
         : PANE ? mean > 0.5 * 5 * Math.SQRT1_2 / (Math.PI * 4.5)
         : DISPERSIVE ? channels.every(([m, e]) => Math.abs(m - 0.5) < 4 * e && e * SIZE < 0.01)
