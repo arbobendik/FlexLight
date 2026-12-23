@@ -3,10 +3,9 @@
 // must come out white, path traced or through ReSTIR (argument pt or restir), which keeps only the mirror exact. Rays
 // sampled to the wrong side of a facet lose no energy, so no pixel gains light, the image's mean stays at one and no
 // pixel turns black. A square of white metal of roughness 0.5 (argument metal), facing the camera at a cosine of
-// 0.5 across its narrow view, scatters each ray once: each pixel holds GGX's single-scatter albedo under exact Smith
-// masking at that cosine, 0.8551, integrated numerically, raised by FlexKernels' rebounces, limited per view, to
-// 0.9722, which the image's mean meets within four standard errors of its pixels', the rebounces weighing single
-// samples above one, and pixel 0 draws other random numbers each frame. A square of a white opaque dielectric of IOR
+// 0.5 across its narrow view, returns all the light it receives, as white metal takes none, however often light meets its facets:
+// one, to which the image's mean comes within 1% from below, the error of the fit FlexKernels takes those bounces from, and
+// which it passes by no more than four standard errors of its pixels', the bounces weighing single samples above one, and pixel 0 draws other random numbers each frame. A square of a white opaque dielectric of IOR
 // 1.5 and roughness 0.2 (argument dielectric) in its place holds the diffuse of what its Fresnel does not reflect
 // beside that reflection's single-scatter albedo, together 1, all it receives, which the mean meets
 // likewise. Its diffuse samples each carry all of the light, so its pixel 0 need not vary. The rasterizer shading a
@@ -31,10 +30,8 @@
 // mean meets within four standard errors; over white diffuse (argument sheenwhite), no more light than it receives, within
 // four standard errors, and within 1% of it. The sheen's noise lets single pixels of either exceed it. Of anisotropy 1
 // (argument aniso), its tangent Blender's default, radial about z through the middle of its prototype's bounds, which a
-// triangle of no area at x = 10 moves so that it runs along the view where seen, the metal holds the albedo of the
-// roughnesses Principled's mapping gives along the view and across, 0.6953 by midpoint quadrature, raised by the
-// rebounces FlexKernels adds, all it lost but a margin, to 0.9778, within four standard errors; turned a quarter
-// about the normal (argument anisoturned), that across and along, 0.6351, raised to 0.9176. Of 4096 frames, cylinder.mjs' cylinders (argument
+// triangle of no area at x = 10 moves so that it runs along the view where seen, the white metal returns
+// all it receives too, within the same bounds, and turned a quarter about the normal (argument anisoturned). Of 4096 frames, cylinder.mjs' cylinders (argument
 // cylinder). A white diffuse sphere of radius 1 beside a clear shell of IOR 1
 // and radius 2 above it, under a uniform environment map of white (argument shell), returns all it receives: its sky
 // light passing the shell reaches the sphere's light sampling and its escapes alike and counts once, the image's mean
@@ -49,8 +46,8 @@
 // the floor, within 3% path traced or through ReSTIR, the rough pane keeping 97.6% of it. As the Sheen BSDF's Ashikhmin
 // distribution over black (argument velvet), the sheen's square holds that sheen's albedo at that cosine, 0.2800 by
 // midpoint quadrature, within four standard errors. The metal's square of roughness 0.15 (argument glossy), white, in
-// the closed box of the lit case, holds GGX's single-scatter albedo at that cosine, 0.9986 by midpoint quadrature,
-// within four standard errors path traced and within 0.2% through ReSTIR, four times the spread of eight independent
+// the closed box of the lit case, holds all it receives likewise,
+// through ReSTIR no more than 0.2% above one, four times the spread of eight independent
 // runs, whose pixels share samples: where light sampling skips it, the emission its reflection meets takes the full
 // weight, and its mean stays at most one. The metal's square of roughness 0.2, black and opaque, its specular tinted
 // (1, 0.5, 0.25) at level 0.5 (argument tint), holds the tinted reflection alone in each channel, (0.0593, 0.0498,
@@ -128,8 +125,8 @@ import { instanceMoved } from "./moved.mjs";
 // The slab's and the pane's means, against half their light, hold at 16 x 16 pixels after 16 frames, far above their
 // noise; glass keeps 64 x 64, its few black pixels the loss it guards against
 const LOW = process.argv[2] === "slab" || process.argv[2] === "glasspane";
-const SIZE = LOW ? 16 : 64, FRAMES = process.argv[2] === "cylinder" ? 4096 : process.argv[3] === "direct" ? 1024 : process.argv[3] === "still" ? 288 : process.argv[3] === "reprojections" ? 256 : LOW ? 16 : 64, SIDES = 6, METAL = 0.9722, DIELECTRIC = 1, [MATERIAL, MODE] = process.argv.slice(2);
-const S = 2 / Math.hypot(2, 0.25), BACKLIT = 4 / Math.PI * S * Math.atan(S), PANE = 5 * Math.SQRT1_2 / (Math.PI * 4.5), SHEEN = 0.2671, VELVET = 0.2800, GLOSSY = 0.9986, ANISO = [0.9778, 0.9176];
+const SIZE = LOW ? 16 : 64, FRAMES = process.argv[2] === "cylinder" ? 4096 : process.argv[3] === "direct" ? 1024 : process.argv[3] === "still" ? 288 : process.argv[3] === "reprojections" ? 256 : LOW ? 16 : 64, SIDES = 6, DIELECTRIC = 1, [MATERIAL, MODE] = process.argv.slice(2);
+const S = 2 / Math.hypot(2, 0.25), BACKLIT = 4 / Math.PI * S * Math.atan(S), PANE = 5 * Math.SQRT1_2 / (Math.PI * 4.5), SHEEN = 0.2671, VELVET = 0.2800;
 const TINT = [0.0593, 0.0498, 0.0450];
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712], coatleaf: [1, 1, 1] };
 // The glass's value where it absorbs nothing, the way through it, a lamp's less 2 / 3 of its radius, its depth, 0 of a plane, what lies in or behind it, and the bounces
@@ -240,10 +237,13 @@ for (let i = 0; i < SIDES; i++) {
 const tilt = Math.sqrt(3) / 2, metal = [[-0.5, -0.5, tilt], [0.5, -0.5, tilt], [0.5, 0.5, -tilt], [-0.5, 0.5, -tilt]];
 // Its corner k, that of the half on one side of x = 0 where the case sets two metals side by side
 const part = (k, side) => MATERIAL === "clearmetal" ? [side * Math.max(0, side * metal[k][0]), metal[k][1], metal[k][2]] : metal[k];
+// White glass of IOR 1.5 and roughness 1, seen from outside and from within, returns all light, as it takes none; where every
+// sample returns exactly that, no spread allows for the rounding of the frames' sum in floats, which this does
+const ROUGH_GLASS = { roughglass: 1, glassinside: 1 }, ROUNDING = 1e-4;
 const sheen = MATERIAL === "sheen" || MATERIAL === "sheenwhite" || MATERIAL === "velvet";
 const aniso = MATERIAL === "aniso" || MATERIAL === "anisoturned";
 const square = MATERIAL === "metal" || MATERIAL === "glossy" || MATERIAL === "dielectric" || MATERIAL === "raster"
-  || sheen || aniso || MATERIAL === "tint" || MATERIAL in COATED || MATERIAL === "clearmetal";
+  || sheen || aniso || MATERIAL === "tint" || MATERIAL in COATED || MATERIAL === "clearmetal" || MATERIAL in ROUGH_GLASS;
 const SCALE = MODE === "scaled" ? [1, 2, 1] : [1, 1, 1], twin = MATERIAL === "raster" && MODE === "scaled" ? 0.6 : 0;
 const scaled = [0, tilt, 0.5].map((c, i) => c * SCALE[i]), length = Math.hypot(...scaled);
 if (square) triangles.length = 0, [[0, 1, 2], [0, 2, 3]].forEach((t) => push(t.map((k) => part(k, -1).map((c, i) => (c + twin * (i === 0)) / SCALE[i])),
@@ -253,6 +253,7 @@ if (aniso) push([[10, 0, 0], [10, 0, 0], [10, 0, 0]], [[0, tilt, 0.5], [0, tilt,
 // along z or against it and smooth along normal
 const sheet = (x, z, normal) => [[[0, -3, 0], [x, -3, 0], [x, 3, 0]], [[0, -3, 0], [x, 3, 0], [0, 3, 0]]].forEach((t) =>
   push(z > 0 === x > 0 ? t : [t[0], t[2], t[1]], t.map(() => normal)));
+if (MATERIAL === "glassinside") triangles.length = 0, [[0, 2, 1], [0, 3, 2]].forEach((t) => push(t.map((k) => metal[k]), t.map(() => [0, -tilt, -0.5])));
 const backlit = MATERIAL === "backlit" || MATERIAL === "veiled", thin = MATERIAL === "translucent" || backlit, tilted = MATERIAL === "translucent" ? 0.95 : 0;
 const normal = [tilted, 0, Math.sqrt(1 - tilted * tilted)];
 if (thin) triangles.length = 0, sheet(-3, 1, normal);
@@ -270,6 +271,7 @@ const material = MATERIAL === "mirror" ? new F.Material(new F.Vector(1, 1, 1), n
     new F.Vector(...(MATERIAL === "coattint" ? [0.9, 0.6, 0.3] : [1, 1, 1])))
   : MATERIAL === "tint" ? new F.Material(new F.Vector(0, 0, 0), new F.Vector(0, 0, 0), 0.2, 0, 0, 1.5, undefined,
     new F.Vector(1, 0.5, 0.25), 0.5)
+  : MATERIAL in ROUGH_GLASS ? new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 1, 0, 1, 1.5)
   : MATERIAL === "clearmetal" ? new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0.5, 1, 1)
   : MATERIAL === "raster" ? new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 1, 0, 0)
   : MATERIAL === "lit" ? new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 1, 0, 0, 1)
@@ -513,7 +515,7 @@ engine.renderer.renderFrame = async (...args) => {
   const pixels = Array.from(sum, (s) => s / (MODE === "changed" ? 1 : FRAMES)), mean = pixels.reduce((a, b) => a + b) / pixels.length;
   const brightest = Math.max(...pixels), black = pixels.filter((v) => v < 0.5).length / pixels.length;
   const error = Math.sqrt(pixels.reduce((a, v) => a + (v - mean) ** 2, 0) / pixels.length / pixels.length);
-  console.log(`mean ${mean.toFixed(4)}, standard error ${error.toFixed(4)}, brightest ${brightest.toFixed(4)}, ` +
+  console.log(`mean ${mean.toFixed(5)}, standard error ${error.toFixed(5)}, brightest ${brightest.toFixed(4)}, ` +
     `black share ${(100 * black).toFixed(2)}%, pixel 0 took ${first.size} values`);
   // The halves' difference over the frames, and its standard error, of the frames' differences
   const difference = differences.reduce((a, b) => a + b) / FRAMES;
@@ -576,12 +578,14 @@ engine.renderer.renderFrame = async (...args) => {
   }
   if (CHANNELS || MATERIAL === "tint") console.log(
     `channels ${tinted.map(([m]) => m.toFixed(4)).join(", ")} of ${(CHANNELS ?? TINT).join(", ")}`);
+  if (MATERIAL in ROUGH_GLASS) process.exit(MODE === "restir" ? meets(mean, error, 1) ? 0 : 1 : Math.abs(mean - 1) <= 4 * error + ROUNDING ? 0 : 1);
   if (MATERIAL === "clearmetal") console.log(`halves ${half(-1).toFixed(4)} and ${half(1).toFixed(4)}`), process.exit(Math.abs(half(-1) - half(1)) < 0.004 ? 0 : 1);
-  process.exit((MATERIAL === "metal" ? meets(mean, error, METAL) && first.size > 1
+  // White metal: all it receives, up to 1% less, the error of the fit its bounces between facets are taken from, and no more
+  const whole = mean > 0.99 && mean <= 1 + (MODE === "restir" || MODE === "changed" ? 0.002 : 4 * error + ROUNDING);
+  process.exit((MATERIAL === "metal" ? whole && first.size > 1
     : MATERIAL === "dielectric" ? meets(mean, error, DIELECTRIC)
-    : MATERIAL === "glossy" ? (MODE === "restir" ? Math.abs(mean / GLOSSY - 1) < 0.002 : Math.abs(mean - GLOSSY) < 4 * error)
-      && mean <= 1 + 4 * error
-    : aniso ? meets(mean, error, ANISO[Number(MATERIAL === "anisoturned")])
+    : MATERIAL === "glossy" ? whole
+    : aniso ? whole
     : MATERIAL === "tint" ? tinted.every(([m, e], k) => meets(m, e, TINT[k]))
     : MATERIAL === "dispersive" ? MODE === "restir" || tinted.every(([m, e]) => meets(m, e, 1) && e * SIZE < 0.06)
     // White under the coat returns all it receives exactly where every sample does, without a spread: 1e-5 of rounding
