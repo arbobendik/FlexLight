@@ -105,6 +105,8 @@ override DISPERSION: bool = false;
 override ROUGH_GLASS: bool = false;
 // Whether the scene has a point light that shines: without, their sampling and what rays meet of them compiles out
 override LAMPS: bool = true;
+// Whether an instance has a normal map: without, light within the relief its bumps stand for compiles out
+override RELIEF: bool = false;
 // Whether a point light may be other than a ball, which none here is
 const FLAT_LAMPS: bool = false;
 // Whether the scene has closed coloured glass, which absorbs a path's whole way through it: without, that compiles out
@@ -493,6 +495,8 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
         }
     }
 
+    // The mesh's smooth normal on geometry_n's side, where a normal map paints another, 0 else
+    var relief_n: vec3<f32> = vec3<f32>(0.0f);
     if (!skip_hit) {
         let normal_texture_id: u32 = instance_uint[hit_instance_location + 4u];
         if (normal_texture_id != UINT_MAX) {
@@ -502,6 +506,9 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
             let tbn: mat3x3<f32> = normalMapTBN(t[0], t[1], t[2], uv0, uv1, uv2, smooth_n);
             var normal_data: vec3<f32> = normalize(textureSample(normal_texture_id, barycentric).xyz * INV_255 * 2.0f - 1.0f);
             normal_data.y = -normal_data.y;
+            if (RELIEF) {
+                relief_n = smooth_n * sign(dot(smooth_n, geometry_n));
+            }
             smooth_n = normalize(tangentToWorldNormalMap(normal_data, tbn));
         }
 
@@ -525,7 +532,7 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
         material.translucent);
     // Rays leave on the face's side: against the smooth normal where it, by the mesh or a normal map, points to the face's back
     return Surface(smooth_n, geometry_n, max(select(geometry_offset, 0.0f, passes), roundingLift(origin, hit.distance)) * sign(dot(smooth_n, geometry_n)),
-        material, skip_hit, random_state, 1.0f, encloses, Medium(), UINT_MAX, vec3<f32>(0.0f), 0u, 0u, false, vec3<f32>(0.0f), 0.0f);
+        material, skip_hit, random_state, 1.0f, encloses, Medium(), UINT_MAX, vec3<f32>(0.0f), 0u, 0u, false, relief_n, 0.0f);
 }
 
 fn env_map_sample(dir: vec3<f32>) -> vec3<f32> {
