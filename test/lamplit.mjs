@@ -12,8 +12,9 @@
 // Turned by 37 degrees about y and moved by 300 along x (arguments nearfar and cutfar), where floats lie 3e-5 apart, floor
 // and leaf return the same, as no light changes with a scene's place. A second leaf 0.05 behind the first, now smooth over a curve, the lamp behind
 // both, leaves it black by direct light alone (arguments shut and shutfar), rasterized.
-export const LAMPLIT = { edge: 0.1956, near: 0.5, cut: 0.2379, under: 0, underback: 0, ball: 0.2091, nearfar: 0.5, cutfar: 0.2379, shut: 0, shutfar: 0 };
-export const placed = (name) => name.endsWith("far") ? 300 : 0;
+// The floor turned alike and moved by 10, under a lamp only 2 degrees above it (argument graze), has its light 0.5 whole.
+export const LAMPLIT = { edge: 0.1956, near: 0.5, cut: 0.2379, under: 0, underback: 0, ball: 0.2091, graze: 0.5, nearfar: 0.5, cutfar: 0.2379, shut: 0, shutfar: 0 };
+export const placed = (name) => name.endsWith("far") ? 300 : name === "graze" ? 10 : 0;
 const square = ([x, y], [u, v], z, up) => [[[x, y, z], [u, y, z], [u, v, z]], [[x, y, z], [u, v, z], [x, v, z]]].flatMap(([a, b, c]) =>
   [...a, ...(up > 0 ? b : c), ...(up > 0 ? c : b), 0, 0, up, 0, 0, up, 0, 0, up, 0, 0, 0, 0, 0, 0]);
 const [COS, SIN] = [Math.cos(37 * Math.PI / 180), Math.sin(37 * Math.PI / 180)], turned = ([x, y, z]) => [COS * x + SIN * z, y, COS * z - SIN * x];
@@ -40,6 +41,11 @@ export const instanceLamplit = async (F, scene, name) => {
     await instance(triangles, new F.Material(white, black, 1, 0, 0, 1), "ball");
     const angle = 84 * Math.PI / 180;
     return lamp([1000 * Math.sin(angle), 0, 1000 * Math.cos(angle)], 2e6 * Math.PI, 1);
+  }
+  if (name === "graze") {
+    const angle = 2 * Math.PI / 180;
+    await instance(square([-1, -1], [1, 1], 0, 1), new F.Material(white, black, 1, 0, 0, 1), "floor");
+    return lamp([1000 * Math.cos(angle), 0, 1000 * Math.sin(angle)], 5e5 * Math.PI / Math.sin(angle), 1);
   }
   if (name.startsWith("under")) {
     const sheet = [[-9, -6, 4], [9, -6, 4], [0, 9, 4]], up = name === "under" ? 1 : -1;
