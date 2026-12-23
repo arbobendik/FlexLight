@@ -39,6 +39,7 @@
 // A row whose graphics context is lost at frame 64 and given back (second argument restored) holds the same value, drawn anew.
 // Under a sheet facing the lamp or away from it the floor stays black, and a ball shades nothing of itself, rasterized (arguments
 // rasterunder, rasterunderback and rasterball).
+// bumped.mjs's floor under normal maps (arguments bumped and rasterbumped) returns the light of the slopes they show.
 // furnace.mjs's sheet whose shading normals lie 108 degrees off its face (argument leaning) hides the light behind it.
 // Its thin plate under a far point light, rasterized (argument rasterleaning), returns 2.5e7 cos(30 deg) / (PI * 4000^2),
 // within 0.5%, as does its box mirrored along x, path traced and rasterized (arguments mirrored and rastermirrored).
@@ -58,6 +59,7 @@ import { readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { bumped } from "./bumped.mjs";
 import { deviation } from "./cylinder.mjs";
 import { FACES } from "./faces.mjs";
 import { BRIGHT } from "./bright.mjs";
@@ -66,8 +68,8 @@ import { away, LAMPLIT, placed } from "./lamplit.mjs";
 const [CASE = "backlit", RESTORED] = process.argv.slice(2);
 // The panes' floor, a mean against half the bare floor's, holds at 16 x 16 pixels after 128 frames, far above its noise
 const LAMP_CASE = CASE.replace(/^raster/, ""), LIT = LAMPLIT[LAMP_CASE] ?? FACES[LAMP_CASE], CLOSED = CASE === "solid" || CASE === "plate" || CASE === "rasterplate", LOW = LIT !== undefined || CASE === "glasspane" || CASE === "texturedpane";
-const BORDER = CASE === "border", MOVED = CASE === "moved";
-const SIZE = LIT !== undefined && CASE !== LAMP_CASE ? 256 : LOW ? 16 : 64, FRAMES = CLOSED ? 64 : LIT !== undefined ? CASE !== LAMP_CASE ? 16 : 1364 : LOW || BORDER || MOVED || CASE in BRIGHT ? 128 : CASE === "leafbox" ? 340 : 1364, S = 2 / Math.hypot(2, 0.25);
+const BORDER = CASE === "border", MOVED = CASE === "moved", BUMPED = CASE === "bumped" || CASE === "rasterbumped";
+const SIZE = LIT !== undefined && CASE !== LAMP_CASE ? 256 : LOW ? 16 : 64, FRAMES = CLOSED ? 64 : LIT !== undefined ? CASE !== LAMP_CASE ? 16 : 1364 : LOW || BORDER || MOVED || BUMPED || CASE in BRIGHT ? 128 : CASE === "leafbox" ? 340 : 1364, S = 2 / Math.hypot(2, 0.25);
 const ANISO = { aniso: 1, anisoturned: 1, anisolimit: 1, sheen: 0.2671, velvet: 0.2800 }[CASE];
 // furnace.mjs's coats over the square's base, each channel's value
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.6652, 0.2577, 0.1242], coatleaf: [1, 1, 1] }[CASE];
@@ -79,7 +81,7 @@ const HIDDEN = CASE === "hidden", SQUARE = CASE === "scaled" || CASE === "raster
   || COATED !== undefined, RASTER = CASE === "rasterscaled";
 const GLOSSY = CASE === "glossy", DISPERSIVE = CASE === "dispersive", FROSTED = CASE === "frosted", LEANING = CASE === "leaning", PLATE = CASE === "rasterleaning", MIRRORED = CASE === "mirrored" || CASE === "rastermirrored";
 const LEAFBOX = CASE === "leafbox", FLOATS = CASE in BRIGHT, PANE = CASE === "glasspane" || CASE === "texturedpane";
-const FURNACE = CASE !== "backlit" && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !MIRRORED && !BORDER && !MOVED && !GLASS && !LEAFBOX, [LEFT, RIGHT] = MOVED ? [1, 1] : LEAFBOX ? [0.9, 0.9] : BORDER ? [1, 0.5] : PLATE || MIRRORED ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 1), 0.9 * (ANISO ?? 1)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? k : CASE === "changed" ? k * FRAMES / (FRAMES + 6) : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S));
+const FURNACE = CASE !== "backlit" && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !MIRRORED && !BORDER && !MOVED && !GLASS && !LEAFBOX && !BUMPED, [LEFT, RIGHT] = MOVED ? [1, 1] : LEAFBOX ? [0.9, 0.9] : BORDER ? [1, 0.5] : PLATE || MIRRORED ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 1), 0.9 * (ANISO ?? 1)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? k : CASE === "changed" ? k * FRAMES / (FRAMES + 6) : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S));
 const PAGE = `<!doctype html><style>canvas { width: ${SIZE}px; height: ${SIZE}px }</style><canvas></canvas><script type="module">
 // The drawing buffer is kept for the readback after the last frame, of the canvas WebGL2 replaces the page's with,
 // every animation frame's callbacks dropped once the renderer has rendered a fixed count, its own count, not the
@@ -261,6 +263,17 @@ if (${HIDDEN}) {
   await (await import("/test/bright.mjs")).instanceBright(F, engine.scene, "${CASE}");
 } else if (${MOVED}) {
   await (await import("/test/moved.mjs")).instanceMoved(F, engine.scene);
+} else if (${BUMPED}) {
+  await (await import("/test/bumped.mjs")).instanceBumped(F, engine.scene, async (...rgb) => {
+    const texels = document.createElement("canvas"), context = texels.getContext("2d"), image = new Image();
+    texels.width = texels.height = 4;
+    context.fillStyle = "rgb(" + rgb + ")";
+    context.fillRect(0, 0, 4, 4);
+    image.src = texels.toDataURL();
+    await image.decode();
+    return image;
+  });
+  if (${CASE === "rasterbumped"}) engine.renderer = "rasterizer";
 } else if (${CASE === "cylinder"}) {
   await (await import("/test/cylinder.mjs")).instanceCylinders(F, engine.scene);
 } else if (${COATED !== undefined}) {
@@ -352,6 +365,7 @@ const server = createServer((req, res) => {
         + TINT.map((a) => (GLASS[0] * a ** GLASS[1]).toFixed(4)).join(", "));
       const WHITE = GLOSSY || SQUARE && !COATED && CASE !== "sheen" && CASE !== "velvet", within = (v, error, truth) => WHITE ? v / truth > 0.99 && v / truth - 1 < 0.5 / 255 / truth : FURNACE ? Math.abs(v - truth) < 4 * error : Math.abs(v / truth - 1) < (SQUARE || LEAFBOX || PLATE || MIRRORED ? Math.max(0.005, 0.5 / 255 / truth) : 0.02);
       finish(/SwiftShader/.test(renderer) && (FLOATS ? Math.abs(light / BRIGHT[CASE] - 1) < 0.03 : CLOSED ? mean === 0 : LIT !== undefined ? Math.abs(mean - LIT) <= 0.03 * LIT : HIDDEN || LEANING ? mean < 1e-4 && lit.filter((v) => v > 0).length <= 0.01 * lit.length : CASE === "cylinder" ? deviation(value, SIZE) < 0.02 : RASTER ? Math.abs(difference) < 4 * differenceError
+        : BUMPED ? bumped(lit, SIZE)
         : PANE ? mean > 0.5 * 5 * Math.SQRT1_2 / (Math.PI * 4.5)
         : DISPERSIVE ? channels.every(([m, e]) => Math.abs(m - 0.5) < 4 * e && e * SIZE < 0.01)
         : COATED ? channels.every(([m], k) => within(m, 0, 0.9 * COATED[k]))
@@ -361,7 +375,7 @@ const server = createServer((req, res) => {
     return;
   }
   if (req.url === "/") return res.setHeader("Content-Type", "text/html"), res.end(PAGE);
-  if (!req.url.startsWith("/public/build/") && !/^\/test\/(bright|cylinder|faces|lamplit|moved|solid)\.mjs$/.test(req.url)) return res.writeHead(404), res.end();
+  if (!req.url.startsWith("/public/build/") && !/^\/test\/(bright|bumped|cylinder|faces|lamplit|moved|solid)\.mjs$/.test(req.url)) return res.writeHead(404), res.end();
   res.setHeader("Content-Type", "text/javascript");
   res.end(readFileSync(new URL(".." + req.url, import.meta.url)));
 }).listen(0, () => {
