@@ -811,9 +811,9 @@ void main() {
         }
         // Average ray colors over samples.
         final_color *= 1.0 / float(samples);
-        // Clamp color to 16 bit float
-        // Maximal representable number in f16 is 65520
-        final_color = clamp(final_color, vec3(-65519.0), vec3(65519.0));
+        // A colour that is infinite or no number, read off its bits as compilers take neither to occur, would stay in the
+        // pixel's average for good: black in its place, for this frame alone
+        if (any(equal(floatBitsToUint(final_color) & 0x7F800000u, uvec3(0x7F800000u)))) final_color = vec3(0.0);
     }
     // Average with previous frames while camera is still, skip read on reset to not carry over invalid values
     if (accumulation_count > 0.0) {

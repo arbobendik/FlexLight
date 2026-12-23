@@ -600,9 +600,9 @@ fn addColor(p: vec2<i32>, color: vec4<f32>) {
     let primary: Surface = surfaceAt(dom.hit, dom.x1, stream(stream(hash(uniforms_uint.frame), buffer_index), 193u));
     var final_color: vec3<f32> = color.xyz + kept_light + select(primary.material.emissive * max(sign(dot(normalize(dom.x0 - dom.x1),
         primary.smooth_n)), 0.0f), vec3<f32>(0.0f), primary.skip || color.w == 1.0f);
-    // Clamp color to 16 bit float
-    // Maximal representable number in f16 is 65520
-    final_color = clamp(final_color, vec3<f32>(-65519.0f), vec3<f32>(65519.0f));
+    // A colour that is infinite or no number, read off its bits as compilers take neither to occur, would stay in the
+    // pixel's average for good: black in its place, for this frame alone
+    final_color = select(vec3<f32>(0.0f), final_color, all((bitcast<vec3<u32>>(final_color) & vec3<u32>(0x7F800000u)) != vec3<u32>(0x7F800000u)));
     textureStore(compute_out, p, 0, vec4<f32>(final_color, 1.0f));
     // Write to additional textures for temporal pass
     if (uniforms_uint.is_temporal == 1u) {
