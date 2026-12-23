@@ -31,6 +31,20 @@ var<workgroup> preload_data_uint2: array<vec4<u32>, 81u>;
 */
 
 
+// An average in three half floats divided by a power of two, whose exponent the fourth holds, as half floats end at 65504:
+// 0 below 32768, where the average is stored as it is
+fn pack_average(color: vec3<f32>) -> vec2<u32> {
+    let most: f32 = max(max(abs(color.x), abs(color.y)), abs(color.z));
+    let exponent: i32 = max(frexp(most).exp - 15, 0);
+    let scaled: vec3<f32> = ldexp(color, vec3<i32>(- exponent));
+    return vec2<u32>(pack2x16float(scaled.xy), pack2x16float(vec2<f32>(scaled.z, f32(exponent))));
+}
+
+fn unpack_average(bits: vec2<u32>) -> vec4<f32> {
+    let last: vec2<f32> = unpack2x16float(bits.y);
+    return vec4<f32>(ldexp(vec3<f32>(unpack2x16float(bits.x), last.x), vec3<i32>(i32(last.y))), 1.0f);
+}
+
 @compute
 @workgroup_size(8, 8)
 fn compute(
@@ -129,9 +143,9 @@ fn compute(
             let shift_out_uint_2: vec4<u32> = textureLoad(shift_out_uint, neigh_coord, 2, 0);
             
             // Extract color values
-            let fine_color_acc_i: vec4<f32> = vec4<f32>(unpack2x16float(shift_out_uint_0.x), unpack2x16float(shift_out_uint_0.y));
+            let fine_color_acc_i: vec4<f32> = unpack_average(shift_out_uint_0.xy);
             let fine_color_low_acc_i: vec4<f32> = vec4<f32>(unpack2x16float(shift_out_uint_0.z), unpack2x16float(shift_out_uint_0.w));
-            let coarse_color_acc_i: vec4<f32> = vec4<f32>(unpack2x16float(shift_out_uint_1.x), unpack2x16float(shift_out_uint_1.y));
+            let coarse_color_acc_i: vec4<f32> = unpack_average(shift_out_uint_1.xy);
             let coarse_color_low_acc_i: vec4<f32> = vec4<f32>(unpack2x16float(shift_out_uint_1.z), unpack2x16float(shift_out_uint_1.w));
             // Extract 3d position value
             let rel_position_old_i: vec3<f32> = shift_out_float_0.xyz;
@@ -237,12 +251,12 @@ fn compute(
 
 
     textureStore(accumulated_uint, screen_pos, 0, vec4<u32>(
-        pack2x16float(fine_color.xy), pack2x16float(fine_color.zw),
+        pack_average(fine_color.xyz),
         pack2x16float(fine_color_low.xy), pack2x16float(fine_color_low.zw)
     ));
 
     textureStore(accumulated_uint, screen_pos, 1, vec4<u32>(
-        pack2x16float(coarse_color.xy), pack2x16float(coarse_color.zw),
+        pack_average(coarse_color.xyz),
         pack2x16float(coarse_color_low.xy), pack2x16float(coarse_color_low.zw)
     ));
 
