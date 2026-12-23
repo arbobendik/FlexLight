@@ -4,6 +4,7 @@
 // first frame shows it from that frame on. One given a map while it draws goes on without the sky, no
 // frame held back, until the other one has compiled, and one whose map is taken away shows none from the next picture on. In
 // every frame the size the shaders read is that of the map bound, and a sky is shown only by the path tracer that samples it.
+// A scene without a point light draws by the path tracer with them until the one without has compiled, back once it gets one.
 const constants = new Proxy({}, { get: () => 1 }), tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 const any = () => new Proxy(() => {}, { get: (_, key) => key === "then" ? undefined : any(), apply: () => any() });
 const element = () => ({ style: {}, addEventListener() {}, removeEventListener() {} });
@@ -11,28 +12,30 @@ Object.assign(globalThis, { document: element(), addEventListener() {}, removeEv
   GPUShaderStage: constants, GPUBufferUsage: constants, GPUTextureUsage: constants, GPUMapMode: constants });
 globalThis.window = globalThis;
 console.log = () => {};
-const { FlexLight, Vector } = await import("../public/build/flexlight/flexlight.js");
+const { FlexLight, PointLight, Vector } = await import("../public/build/flexlight/flexlight.js");
 let now = 0, waiting = [], compiles, frames, averages;
 performance.now = () => now;
 globalThis.requestAnimationFrame = (callback) => waiting.push(callback);
 const texture = ({ size, format }) => { const [x, y, layers] = size; if (format === "rgba32float" && layers === 2) averages++;
   return { createView: () => ({ size: [x, y] }), destroy() {} }; };
-const start = async (prepare = () => {}, loaded = () => {}) => {
+const lamp = () => new PointLight(new Vector(0, 9, 0), new Vector(1, 1, 1), 5, 1);
+const start = async (prepare = () => {}, loaded = () => {}, lamps = [lamp()]) => {
   [compiles, frames, averages, waiting] = [[], [], 0, []];
   let shown, bound, drawing;
-  const pass = new Proxy({}, { get: (_, key) => (value) => { if (key === "setPipeline" && typeof value.sky === "number") drawing = value.sky; } });
+  const pass = new Proxy({}, { get: (_, key) => (value) => { if (key === "setPipeline" && typeof value.sky === "number") drawing = value; } });
   const device = new Proxy(Object.assign(new EventTarget(), { lost: new Promise(() => {}), createTexture: texture,
-    createComputePipelineAsync: ({ compute }) => new Promise((resolve) => compiles.push({ sky: compute.constants.SKY, finish: () => resolve({ sky: compute.constants.SKY }) })),
+    createComputePipelineAsync: ({ compute }) => new Promise((resolve) => compiles.push({ sky: compute.constants.SKY, lamps: compute.constants.LAMPS, finish: () => resolve({ sky: compute.constants.SKY, lamps: compute.constants.LAMPS }) })),
     createBindGroup({ label, entries }) { if (label === "bind group for compute texture pass") bound = entries[2].resource.size; },
     createCommandEncoder: () => ({ clearBuffer() {}, beginRenderPass: () => pass, beginComputePass: () => pass, finish() {} }),
     queue: { writeTexture() {}, writeBuffer(_, __, data) { if (data instanceof Uint32Array && data.length >= 14) shown = [data[8], data[9]]; },
-      submit() { frames.push({ sky: drawing, shown, bound }); } } }), { get: (target, key) => {
+      submit() { frames.push({ sky: drawing.sky, lamps: drawing.lamps, shown, bound }); } } }), { get: (target, key) => {
     const value = target[key] ?? (key === "then" ? undefined : any()); return typeof value === "function" && key in EventTarget.prototype ? value.bind(target) : value; } });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { gpu: { requestAdapter: async () => ({ requestDevice: async () => device }) } } });
   const context = { configure() {}, getCurrentTexture: () => texture({ size: [8, 8] }) };
   const engine = new FlexLight({ ...element(), clientWidth: 8, clientHeight: 8, getContext: () => context });
   engine.config.temporal = true;
   prepare(engine.scene);
+  lamps.forEach((light) => engine.scene.addPointLight(light));
   await tick();
   loaded(engine.scene);
   engine.renderer.render();
@@ -77,4 +80,13 @@ engine.scene.environmentMap = map(4, 2);
 const [held, before] = [await draw(1000), averages]; await finish(); await draw(1000);
 check("sky after 2 s, compiled", compiled(), [0, 1]), check("sky after 2 s, drawn", drawn(), ["none 1x1", "sky 4x2"]), whole("sky after 2 s");
 check("sky after 2 s, frames drawn in the 1 s of the compile", held, 10), check("sky after 2 s, averages begun with it", averages - before, 1);
+
+const light = lamp(), byLamps = () => frames.map(({ lamps }) => lamps).filter((lamps, i, all) => lamps !== all[i - 1]);
+engine = await start(undefined, undefined, []); await finish();
+const drawnOn = await draw(1000); await finish(); await draw(500);
+check("no lamp, compiled", compiles.map(({ lamps }) => lamps), [1, 0]), check("no lamp, drawn", byLamps(), [1, 0]), check("no lamp, frames drawn in the 1 s of the compile", drawnOn, 10);
+engine.scene.addPointLight(light); await draw(500); await finish(); await draw(500);
+check("lamp added, drawn", byLamps(), [1, 0, 1]);
+engine.scene.removePointLight(light); await draw(500); await finish(); await draw(500);
+check("lamp taken away, drawn", byLamps(), [1, 0, 1, 0]);
 process.exit(failed ? 1 : 0);
