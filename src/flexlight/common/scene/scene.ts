@@ -105,6 +105,12 @@ export class Scene {
         return false;
     }
 
+    // Whether an instance emits light, which WebGL2's path tracer compiles area-light sampling in for alone
+    get areaLights () {
+        for (const instance of this.instances) if (instance.emissive || instance._material.emissive.x + instance._material.emissive.y + instance._material.emissive.z > 0) return true;
+        return false;
+    }
+
     // Whether a point light shines, which the WebGPU path tracer compiles their sampling in for alone
     get lamps () {
         for (const { intensity, color } of this.pointLights) if (intensity * (color.x + color.y + color.z) > 0) return true;
