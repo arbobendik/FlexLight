@@ -24,6 +24,8 @@
 // path draws, the channels' weights each integrating to one over the spectrum: each channel's mean a half within four
 // standard errors of its pixels, and, its wavelength stratified over each pixel's samples, the pixels' spread about it
 // under 0.01 (0.002 measured, the canvas's rounding; 0.019 to 0.031 drawn unstratified).
+// solid.mjs's rays aimed from inside closed solids at their edges and corners (argument solid) all meet them, and its plate
+// of triangles of 2 mm leaves the floor beneath it black (arguments plate and rasterplate).
 // furnace.mjs's image seen at its border (argument border) shines white in its last column and half as bright in its last
 // row. moved.mjs's square (argument moved) shines white in every column.
 // Under furnace.mjs's coats (arguments coatwhite, coatcolour, coattint and coatleaf) the square holds their values there under
@@ -63,9 +65,9 @@ import { away, LAMPLIT, placed } from "./lamplit.mjs";
 
 const [CASE = "backlit", RESTORED] = process.argv.slice(2);
 // The panes' floor, a mean against half the bare floor's, holds at 16 x 16 pixels after 128 frames, far above its noise
-const LAMP_CASE = CASE.replace(/^raster/, ""), LIT = LAMPLIT[LAMP_CASE] ?? FACES[LAMP_CASE], LOW = LIT !== undefined || CASE === "glasspane" || CASE === "texturedpane";
+const LAMP_CASE = CASE.replace(/^raster/, ""), LIT = LAMPLIT[LAMP_CASE] ?? FACES[LAMP_CASE], CLOSED = CASE === "solid" || CASE === "plate" || CASE === "rasterplate", LOW = LIT !== undefined || CASE === "glasspane" || CASE === "texturedpane";
 const BORDER = CASE === "border", MOVED = CASE === "moved";
-const SIZE = LIT !== undefined && CASE !== LAMP_CASE ? 256 : LOW ? 16 : 64, FRAMES = LIT !== undefined ? CASE !== LAMP_CASE ? 16 : 1364 : LOW || BORDER || MOVED ? 128 : CASE === "leafbox" ? 340 : 1364, S = 2 / Math.hypot(2, 0.25);
+const SIZE = LIT !== undefined && CASE !== LAMP_CASE ? 256 : LOW ? 16 : 64, FRAMES = CLOSED ? 64 : LIT !== undefined ? CASE !== LAMP_CASE ? 16 : 1364 : LOW || BORDER || MOVED ? 128 : CASE === "leafbox" ? 340 : 1364, S = 2 / Math.hypot(2, 0.25);
 const ANISO = { aniso: 0.9778, anisoturned: 0.9176, anisolimit: 0.9722, sheen: 0.2671, velvet: 0.2800 }[CASE];
 // furnace.mjs's coats over the square's base, each channel's value
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712], coatleaf: [1, 1, 1] }[CASE];
@@ -108,6 +110,10 @@ const done = () => {
   fetch("/result", { method: "POST", body: JSON.stringify({ pixels: Array.from(pixels), renderer: gl.getParameter(0x9246) }) });
 };
 const F = await import("/public/build/flexlight/flexlight.js");
+if (${CASE === "solid"}) {
+  const { aimedGl } = await import("/test/solid.mjs"), shaderSource = WebGL2RenderingContext.prototype.shaderSource;
+  WebGL2RenderingContext.prototype.shaderSource = function (shader, source) { shaderSource.call(this, shader, aimedGl(source)); };
+}
 // The sheet in the plane z = 0, its halves x < 0 and x > 0, smooth along n, positions, normals and uvs per triangle
 const n = ${FURNACE ? "[0.95, 0, 0.3122499]" : "[0, 0, 1]"};
 const half = (x) => [[[0, -3, 0], [x, -3, 0], [x, 3, 0]], [[0, -3, 0], [x, 3, 0], [0, 3, 0]]].flatMap((t) =>
@@ -234,6 +240,10 @@ if (${HIDDEN}) {
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-4, -4], [4, -4], [4, 4]], [[-4, -4], [4, 4], [-4, 4]]].flatMap((t) =>
     [...t.flatMap(([x, y]) => [x + 0.7, y, -1]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]), material: material(1, 0), label: "floor" }));
   engine.config.maxBounces = 64;
+} else if (${CLOSED}) {
+  const { instanceSolids, instancePlate } = await import("/test/solid.mjs");
+  await (${CASE === "solid"} ? instanceSolids : instancePlate)(F, engine.scene);
+  if (${CASE === "rasterplate"}) engine.renderer = "rasterizer";
 } else if (${LIT !== undefined}) {
   if (${LAMP_CASE in FACES}) await (await import("/test/faces.mjs")).instanceFace(F, engine.scene, "${LAMP_CASE}");
   else await (await import("/test/lamplit.mjs")).instanceLamplit(F, engine.scene, "${LAMP_CASE}");
@@ -321,13 +331,14 @@ const server = createServer((req, res) => {
         + " of 0.5");
       if (COATED) console.log(`channels ${channels.map(([m]) => m.toFixed(4)).join(", ")} of `
         + COATED.map((c) => (0.9 * c).toFixed(4)).join(", "));
+      if (CLOSED) console.log(`${lit.filter((v) => v > 0).length} of ${lit.length} pixels lit`);
       if (LIT !== undefined) console.log(`lamplit ${mean.toFixed(4)} of ${LIT}`);
       if (PANE) console.log(`floor ${mean.toFixed(4)}`);
       if (HIDDEN || LEANING) console.log(`${HIDDEN ? "wall" : "sheet"} mean ${mean.toExponential(2)}, ${lit.filter((v) => v > 0).length} of ${lit.length} pixels lit`);
       if (GLASS) console.log(`channels ${channels.map(([m]) => m.toFixed(4)).join(", ")} of `
         + TINT.map((a) => (GLASS[0] * a ** GLASS[1]).toFixed(4)).join(", "));
       const within = (v, error, truth) => FURNACE && !GLOSSY ? Math.abs(v - truth) < 4 * error : Math.abs(v / truth - 1) < (SQUARE || LEAFBOX || GLOSSY || PLATE || MIRRORED ? Math.max(0.005, 0.5 / 255 / truth) : 0.02);
-      finish(/SwiftShader/.test(renderer) && (LIT !== undefined ? Math.abs(mean - LIT) <= 0.03 * LIT : HIDDEN || LEANING ? mean < 1e-4 && lit.filter((v) => v > 0).length <= 0.01 * lit.length : CASE === "cylinder" ? deviation(value, SIZE) < 0.02 : RASTER ? Math.abs(difference) < 4 * differenceError
+      finish(/SwiftShader/.test(renderer) && (CLOSED ? mean === 0 : LIT !== undefined ? Math.abs(mean - LIT) <= 0.03 * LIT : HIDDEN || LEANING ? mean < 1e-4 && lit.filter((v) => v > 0).length <= 0.01 * lit.length : CASE === "cylinder" ? deviation(value, SIZE) < 0.02 : RASTER ? Math.abs(difference) < 4 * differenceError
         : PANE ? mean > 0.5 * 5 * Math.SQRT1_2 / (Math.PI * 4.5)
         : DISPERSIVE ? channels.every(([m, e]) => Math.abs(m - 0.5) < 4 * e && e * SIZE < 0.01)
         : COATED ? channels.every(([m], k) => within(m, 0, 0.9 * COATED[k]))
@@ -337,7 +348,7 @@ const server = createServer((req, res) => {
     return;
   }
   if (req.url === "/") return res.setHeader("Content-Type", "text/html"), res.end(PAGE);
-  if (!req.url.startsWith("/public/build/") && !/^\/test\/(cylinder|faces|lamplit|moved)\.mjs$/.test(req.url)) return res.writeHead(404), res.end();
+  if (!req.url.startsWith("/public/build/") && !/^\/test\/(cylinder|faces|lamplit|moved|solid)\.mjs$/.test(req.url)) return res.writeHead(404), res.end();
   res.setHeader("Content-Type", "text/javascript");
   res.end(readFileSync(new URL(".." + req.url, import.meta.url)));
 }).listen(0, () => {
