@@ -99,6 +99,12 @@ export class Scene {
         return false;
     }
 
+    // Whether an instance has a normal map, whose relief the WebGPU path tracer compiles in for alone
+    get relief () {
+        for (const instance of this.instances) if (instance.normal) return true;
+        return false;
+    }
+
     // Whether a point light shines, which the WebGPU path tracer compiles their sampling in for alone
     get lamps () {
         for (const { intensity, color } of this.pointLights) if (intensity * (color.x + color.y + color.z) > 0) return true;
