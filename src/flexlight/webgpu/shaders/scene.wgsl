@@ -129,28 +129,32 @@ fn rayBoundingVolume(min_corner: vec3<f32>, max_corner: vec3<f32>, ray: Ray, max
     }
 }
 
-// Simplified Moeller-Trumbore algorithm for detecting only forward facing triangles, or both sides if two_sided
-fn moellerTrumboreCull(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, l: f32, two_sided: bool) -> bool {
+// The share of a triangle by which each of its edges is let out
+const EDGE_ROOM: f32 = exp2(-14.0f);
+
+// Where a ray meets a triangle: the weights of b and c and the distance along the ray, 0 for no hit. By Moeller and Trumbore, each
+// edge let out a little: triangles that share an edge overlap there, where a gap let light through. One lower, seen along the ray,
+// than 2^-18 of the way to a is no hit, as its place would be rounding, and the ones beside it are met
+fn rayTriangle(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, l: f32, two_sided: bool) -> vec3<f32> {
     let edge1: vec3<f32> = b - a;
     let edge2: vec3<f32> = c - a;
     let pvec: vec3<f32> = cross(ray.unit_direction, edge2);
     let det: f32 = dot(edge1, pvec);
     let inv_det: f32 = 1.0f / det;
-    if(select(det, abs(det), two_sided) < BIAS) {
-        return false;
-    }
     let tvec: vec3<f32> = ray.origin - a;
     let u: f32 = dot(tvec, pvec) * inv_det;
-    if(u < BIAS || u > 1.0f) {
-        return false;
+    let rounding: f32 = exp2(-20.0f) * sqrt(dot(tvec, tvec) * (dot(edge1, edge1) + dot(edge2, edge2))) * abs(inv_det);
+    if (!(rounding <= 0.25f) || !(two_sided || det > 0.0f) || u < - EDGE_ROOM || u > 1.0f + EDGE_ROOM) {
+        return vec3<f32>(0.0f);
     }
     let qvec: vec3<f32> = cross(tvec, edge1);
     let v: f32 = dot(ray.unit_direction, qvec) * inv_det;
-    if(v < BIAS || u + v > 1.0f) {
-        return false;
+    if (v < - EDGE_ROOM || u + v > 1.0f + EDGE_ROOM) {
+        return vec3<f32>(0.0f);
     }
     let s: f32 = dot(edge2, qvec) * inv_det;
-    return (s <= l && s > BIAS);
+    let first: f32 = clamp(u, 0.0f, 1.0f);
+    return select(vec3<f32>(0.0f), vec3<f32>(first, clamp(v, 0.0f, 1.0f - first), s), s <= l && s > BIAS);
 }
 
 // Simplified rayTracer to only test if ray intersects anything
@@ -184,14 +188,14 @@ fn shadowTraverseTriangleBVH(instance_index: u32, ray: Ray, l: f32, two_sided: b
         let bv2 = access_triangle_bounding_vertices(vertex_offset + 2u);
 
         if (indicator_and_children.x == 0u) {
-            if (moellerTrumboreCull(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, max_len, two_sided)) {
+            if (rayTriangle(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, max_len, two_sided).z != 0.0f) {
                 return true;
             }
 
             if (indicator_and_children.z != UINT_MAX) {
                 let bv3 = access_triangle_bounding_vertices(vertex_offset + 3u);
                 let bv4 = access_triangle_bounding_vertices(vertex_offset + 4u);
-                if (moellerTrumboreCull(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, max_len, two_sided)) {
+                if (rayTriangle(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, max_len, two_sided).z != 0.0f) {
                     return true;
                 }
             }

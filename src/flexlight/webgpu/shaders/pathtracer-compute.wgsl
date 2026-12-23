@@ -112,40 +112,6 @@ override SKY: bool = true;
 // Whether ReSTIR reuses the initial samples: without, restir_initial writes the image itself
 override RESTIR_USED: bool = true;
 
-struct Intersect{
-    uv: vec2<f32>,
-    distance: f32
-};
-
-
-fn moellerTrumbore(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, l: f32) -> Intersect {
-    let edge1: vec3<f32> = b - a;
-    let edge2: vec3<f32> = c - a;
-    let pvec: vec3<f32> = cross(ray.unit_direction, edge2);
-    let det: f32 = dot(edge1, pvec);
-    if(abs(det) < BIAS) {
-        return Intersect(vec2<f32>(0.0f, 0.0f), 0.0f);
-    }
-    let inv_det: f32 = 1.0f / det;
-    let tvec: vec3<f32> = ray.origin - a;
-    let u: f32 = dot(tvec, pvec) * inv_det;
-    if(u < BIAS || u > 1.0f) {
-        return Intersect(vec2<f32>(0.0f, 0.0f), 0.0f);
-    }
-    let qvec: vec3<f32> = cross(tvec, edge1);
-    let v: f32 = dot(ray.unit_direction, qvec) * inv_det;
-    let uv_sum: f32 = u + v;
-    if(v < BIAS || uv_sum > 1.0f) {
-        return Intersect(vec2<f32>(0.0f, 0.0f), 0.0f);
-    }
-    let s: f32 = dot(edge2, qvec) * inv_det;
-    if(s <= l && s > BIAS) {
-        return Intersect(vec2<f32>(u, v), s);
-    } else {
-        return Intersect(vec2<f32>(0.0f, 0.0f), 0.0f);
-    }
-}
-
 // Ray sphere intersection test.
 fn raySphere(center: vec3<f32>, radius: f32, ray: Ray, max_len: f32) -> f32 {
     let L: vec3<f32> = center - ray.origin;
@@ -211,24 +177,24 @@ fn traverseTriangleBVH(instance_index: u32, ray: Ray, max_len: f32, skip: Hit) -
         if (indicator_and_children.x == 0u) {
             // Run Moeller-Trumbore algorithm for both triangles
             // Test if ray even intersects
-            let intersect0: Intersect = moellerTrumbore(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, hit.distance * len_factor);
-            if (intersect0.distance != 0.0 && !(instance_index == skip.instance_index
+            let intersect0: vec3<f32> = rayTriangle(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, hit.distance * len_factor, true);
+            if (intersect0.z != 0.0 && !(instance_index == skip.instance_index
                 && triangle_instance_offset / TRIANGLE_SIZE + indicator_and_children.y == skip.triangle_index)) {
                 // Calculate intersection point
-                hit.distance = intersect0.distance * len_factor_inv;
-                hit.uv = intersect0.uv;
+                hit.distance = intersect0.z * len_factor_inv;
+                hit.uv = intersect0.xy;
                 hit.instance_index = instance_index;
                 hit.triangle_index = triangle_instance_offset / TRIANGLE_SIZE + indicator_and_children.y;
             }
 
             if (indicator_and_children.z != UINT_MAX) {
                 // Test if ray even intersects
-                let intersect1: Intersect = moellerTrumbore(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, hit.distance * len_factor);
-                if (intersect1.distance != 0.0 && !(instance_index == skip.instance_index
+                let intersect1: vec3<f32> = rayTriangle(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, hit.distance * len_factor, true);
+                if (intersect1.z != 0.0 && !(instance_index == skip.instance_index
                     && triangle_instance_offset / TRIANGLE_SIZE + indicator_and_children.z == skip.triangle_index)) {
                     // Calculate intersection point
-                    hit.distance = intersect1.distance * len_factor_inv;
-                    hit.uv = intersect1.uv;
+                    hit.distance = intersect1.z * len_factor_inv;
+                    hit.uv = intersect1.xy;
                     hit.instance_index = instance_index;
                     hit.triangle_index = triangle_instance_offset / TRIANGLE_SIZE + indicator_and_children.z;
                 }

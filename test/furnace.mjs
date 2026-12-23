@@ -114,6 +114,8 @@
 // Two samples per pixel in the edge's first third of the frames and one from then on (mode fewer): the frames draw random
 // numbers of their own, so the pixels of none of the later ones correlate with those of any earlier one, within five
 // standard errors, 1 / 64 each over the 4096 pixels, beside which the light's slope over the image is lost.
+// solid.mjs's rays from inside closed solids (argument solid) all meet them, those laid in a face's plane where they say, and its
+// plate of triangles of 2 mm leaves the floor beneath it black (argument plate), path traced and rasterized.
 // moved.mjs's square shines white in every pixel (argument moved).
 // Mode lost counts the frames after the device was lost at the eighth, which a new renderer on a new device draws.
 // A scene without an environment map draws by the path tracer without a sky; in mode sky it expects one that never comes, and
@@ -125,6 +127,7 @@ import { FACES, instanceFace } from "./faces.mjs";
 import { BRIGHT, instanceBright } from "./bright.mjs";
 import { away, instanceLamplit, LAMPLIT, placed } from "./lamplit.mjs";
 import { instanceMoved } from "./moved.mjs";
+import { aimed, instancePlate, instanceSolids, passed } from "./solid.mjs";
 
 // The slab's and the pane's means, against half their light, hold at 16 x 16 pixels after 16 frames, far above their
 // noise; glass keeps 64 x 64, its few black pixels the loss it guards against
@@ -168,7 +171,7 @@ const hookDevice = (d) => {
     for (const [, name, head, body] of desc.code.matchAll(/^fn (\w+)\(([^{]*)\{([^]*?)^\}/gm))
       if (/texture_storage_/.test(head) || /->/.test(head) && /^ {4}loop\b/.test(body.match(/^ {4}[^\s{}].*$/gm)?.at(-1)))
         console.error(`Firefox refuses ${name}`), process.exit(1);
-    return createShaderModule(desc);
+    return createShaderModule(MATERIAL === "solid" ? { ...desc, code: aimed(desc.code) } : desc);
   };
   // ReSTIR's passes are asked for side by side, all before the first is ready, so that the first picture waits for the
   // longest to compile, not for the sum of all; one asked for without a promise holds up all behind it
@@ -283,6 +286,7 @@ if (MODE === "sky") engine.scene.expectsEnvironmentMap = true;
 Object.assign(engine.config, { temporal: true, restir: MODE === "restir" || MODE === "changed", antialiasing: undefined, samplesPerPixel: 1, maxBounces: MODE === "direct" ? 0 : 32, ...(MODE === "reprojections" && { maxReprojections: 4 }), ...(MODE === "fewer" && { samplesPerPixel: 2 }) });
 if (MATERIAL === "cylinder") await instanceCylinders(F, engine.scene);
 else if (MATERIAL === "moved") await instanceMoved(F, engine.scene);
+else if (MATERIAL === "solid" || MATERIAL === "plate") await (MATERIAL === "solid" ? instanceSolids : instancePlate)(F, engine.scene);
 else if (MATERIAL in LAMPLIT) await instanceLamplit(F, engine.scene, MATERIAL);
 else if (MATERIAL in FACES) await instanceFace(F, engine.scene, MATERIAL);
 else if (MATERIAL in BRIGHT) await instanceBright(F, engine.scene, MATERIAL);
@@ -439,14 +443,14 @@ if (MATERIAL === "lit" || MATERIAL === "translucent" || MATERIAL === "glossy" ||
     material: MATERIAL === "lamp" ? new F.Material(new F.Vector(0.25, 0.25, 0.25), new F.Vector(0.75, 0.75, 0.75), 0, 1, 0)
       : new F.Material(new F.Vector(0, 0, 0), new F.Vector(1, 1, 1), 1, 0, 0, 1), label: "box" }));
 }
-engine.scene.ambientLight = GLASS || MATERIAL in BRIGHT || MATERIAL in LAMPLIT || MATERIAL === "moved" || MATERIAL in FACES || MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "border" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
+engine.scene.ambientLight = GLASS || MATERIAL in BRIGHT || MATERIAL in LAMPLIT || MATERIAL === "moved" || MATERIAL === "plate" || MATERIAL in FACES || MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "border" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
 engine.camera.position = new F.Vector(0, 0.5, 3);
 engine.camera.direction = new F.Vector(0, 0.15);
 if (MODE === "raster") engine.renderer = "rasterizer";
 if (MATERIAL === "raster") engine.renderer = "rasterizer",
   engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 1, 2), new F.Vector(1, 1, 1), 10, 0.5));
 // The wall beside the slab, which the hidden face's smooth normals tilt toward
-if (MATERIAL in LAMPLIT || MATERIAL === "moved" || MATERIAL in FACES || MATERIAL in BRIGHT || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" || MATERIAL === "upright" || MATERIAL === "border")
+if (MATERIAL in LAMPLIT || MATERIAL === "moved" || MATERIAL === "plate" || MATERIAL in FACES || MATERIAL in BRIGHT || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" || MATERIAL === "upright" || MATERIAL === "border")
   engine.camera.position = new F.Vector(placed(MATERIAL), 0, away(MATERIAL)), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 1;
 else if (MATERIAL === "hidden") engine.camera.position = new F.Vector(5, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 60;
 else if (square || thin || GLASS || MATERIAL === "lamp" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "cylinder" || MATERIAL === "shell") engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0),
@@ -540,6 +544,7 @@ engine.renderer.renderFrame = async (...args) => {
     console.log(`${pairs.filter(([c]) => Math.abs(c) > bound).length} of ${pairs.length} pairs of frames correlate by more than ${bound.toFixed(4)}, most frame ${later} with ${earlier}, by ${most.toFixed(4)}`);
     process.exit(Math.abs(most) < bound ? 0 : 1);
   }
+  if (MATERIAL === "solid" || MATERIAL === "plate") process.exit((MATERIAL === "solid" ? passed(channels, SIZE, FRAMES) : pixels.every((v) => v === 0)) ? 0 : 1);
   if (MATERIAL in LAMPLIT) console.log(`lamplit ${mean.toFixed(4)} of ${LAMPLIT[MATERIAL]}`), process.exit(Math.abs(mean - LAMPLIT[MATERIAL]) <= 0.03 * LAMPLIT[MATERIAL] ? 0 : 1);
   if (MATERIAL in FACES) console.log(`face ${mean.toFixed(4)} of ${FACES[MATERIAL].toFixed(4)}`), process.exit(Math.abs(mean / FACES[MATERIAL] - 1) < 0.03 ? 0 : 1);
   if (MATERIAL in BRIGHT) console.log(`single frames ${mean.toFixed(1)} and pictures ${still[1][1].toFixed(1)} of ${BRIGHT[MATERIAL].toFixed(1)}`),
