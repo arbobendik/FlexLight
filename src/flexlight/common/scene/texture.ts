@@ -43,7 +43,7 @@ export class Texture {
         return canvas;
     }
 
-    constructor (texture: HTMLImageElement, channels: Channels, width: number | undefined = undefined, height: number | undefined = undefined) {
+    constructor (texture: HTMLImageElement, channels: Channels, width: number | undefined = undefined, height: number | undefined = undefined, turnGreen: boolean = false) {
         this.texture = texture;
         this.width = width ?? texture.width;
         this.height = height ?? texture.height;
@@ -53,6 +53,7 @@ export class Texture {
             const imageData = ctx.getImageData(0, 0, this.width, this.height);
             // Construct data array of pixel values
             const data = imageData.data;
+            if (turnGreen) for (let i = 1; i < data.length; i += 4) data[i] = 255 - data[i]!;
             // Return as Uint8Array view.
             const array = new Uint8Array(data);
 
@@ -87,9 +88,10 @@ export class Texture {
 }
 
 
+// A normal map whose y runs up the image, OpenGL's and glTF's way, or down it, DirectX's, with yDown
 export class NormalTexture extends Texture {
-    constructor(texture: HTMLImageElement, width: number | undefined = undefined, height: number | undefined = undefined) {
-        super(texture, 3, width, height);
+    constructor(texture: HTMLImageElement, width: number | undefined = undefined, height: number | undefined = undefined, yDown: boolean = false) {
+        super(texture, 3, width, height, yDown);
     }
 }
 

@@ -32,7 +32,7 @@ const loadTexture = async (textureUrl: string, textureType: "normal" | "albedo" 
 	let img = await promise;
 	switch (textureType) {
 		case "normal":
-			return new NormalTexture(img);
+			return new NormalTexture(img, undefined, undefined, true);
 		case "albedo":
 			return new AlbedoTexture(img);
 		case "emissive":
