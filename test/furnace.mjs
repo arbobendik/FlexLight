@@ -182,6 +182,10 @@ const hookDevice = (d) => {
     for (const [, name, head, body] of desc.code.matchAll(/^fn (\w+)\(([^{]*)\{([^]*?)^\}/gm))
       if (/texture_storage_/.test(head) || /->/.test(head) && /^ {4}loop\b/.test(body.match(/^ {4}[^\s{}].*$/gm)?.at(-1)))
         console.error(`Firefox refuses ${name}`), process.exit(1);
+    // What a scene has no material for stands in no path tracer of it, as the driver compiles it for seconds: unfolded, a plain
+    // metal's took 30 s in place of 6
+    if (/^fn compute\(/m.test(desc.code) && engine.renderer.type === "pathtracer") for (const [name, used] of [["reliefAhead", engine.scene.relief], ["bounceOn", engine.scene.roughGlass], ["lampLeft", engine.scene.lamps]])
+      if (!used && new RegExp(`^fn ${name}`, "m").test(desc.code)) console.error(`the path tracer compiles ${name} for a scene without`), process.exit(1);
     return createShaderModule(MATERIAL === "solid" ? { ...desc, code: aimed(desc.code) } : desc);
   };
   // ReSTIR's passes are asked for side by side, all before the first is ready, so that the first picture waits for the
