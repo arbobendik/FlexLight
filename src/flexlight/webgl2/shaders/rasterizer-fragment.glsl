@@ -235,7 +235,6 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
         vec2 uv2 = t5.zw;
         mat3 tbn = normalMapTBN(t[0], t[1], t[2], uv0, uv1, uv2, smooth_n);
         vec3 normal_data = normalize(textureSample(normal_texture_id, barycentric).xyz * INV_255 * 2.0 - 1.0);
-        normal_data.y = -normal_data.y;
         smooth_n = normalize(tangentToWorldNormalMap(normal_data, tbn));
     }
 
