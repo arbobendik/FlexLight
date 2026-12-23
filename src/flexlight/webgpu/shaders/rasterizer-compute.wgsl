@@ -266,7 +266,9 @@ fn env_map_sample(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
     var tex_coord: vec2<f32> = vec2(s , ((asin(dir.y) * -2.0 / PI ) + 1.0) * 0.5);
     // return vec3<f32>(0.5f, 0.5f, 0.5f);
     var mip_level: f32 = max(0.0f, ceil(f32(uniforms_uint.env_map_mip_level_count - 1u) * (1.0f - (1.0f - roughness) * (1.0f - roughness))));
-    return textureSampleLevel(environment_map, environment_map_sampler, tex_coord, mip_level).xyz * 255.0f;
+    let texel: vec4<f32> = textureSampleLevel(environment_map, environment_map_sampler, tex_coord, mip_level);
+    // The last channel holds the map's scale
+    return texel.xyz * texel.w * 255.0f;
 }
 
 
