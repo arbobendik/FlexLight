@@ -7,6 +7,7 @@ import { Matrix, moore_penrose, Vector, vector_scale } from "../common/lib/math"
 import { WebGPUAntialiasingType } from "../webgpu/antialiasing/antialiasing-module";
 import { BufferToTexture, R32UI, RGBA16F, RGBA32F, RGBA32UI, RGBA8UI } from "./buffer-to-gpu/buffer-to-texture";
 import { EnvironmentMapWebGL2 } from "./environment-map-webgl2";
+import { foldProgram } from "../common/lib/fold";
 import { AntialiasingModule } from "./antialiasing/antialiasing-module";
 import { FXAA } from "./antialiasing/fxaa";
 import { TAA } from "./antialiasing/taa";
@@ -82,7 +83,7 @@ const CHANGED_SCENE_FRAMES: number = 3;
 export abstract class RendererWGL2 extends Renderer {
   readonly api: ApiType = "webgl2";
   // Fragment shader shading each pixel of the geometry buffer
-  protected abstract readonly shadingShader: string;
+  protected abstract readonly shadingShader: [string, string, string];
   // Average frames while temporal is enabled and the camera is still
   protected abstract readonly accumulate: boolean;
 
@@ -252,7 +253,10 @@ export abstract class RendererWGL2 extends Renderer {
     this.engineState.coat = this.scene.coat;
     this.engineState.roughGlass = this.scene.roughGlass;
     this.engineState.sky = this.scene.sky;
-    return createFullscreenProgram(gl, this.shadingShader.replace("#version 300 es", `#version 300 es\nconst bool TRANSLUCENT = ${this.engineState.translucent};\nconst bool SHEEN = ${this.engineState.sheen};\nconst bool VELVET = ${this.engineState.velvet};\nconst bool ANISOTROPY = ${this.engineState.anisotropic};\nconst bool COAT = ${this.engineState.coat};\nconst bool ROUGH_GLASS = ${this.engineState.roughGlass};\nconst bool SKY = ${this.engineState.sky};`));
+    const { translucent, sheen, velvet, anisotropic, coat, roughGlass, sky } = this.engineState;
+    const constants = { TRANSLUCENT: translucent, SHEEN: sheen, VELVET: velvet, ANISOTROPY: anisotropic, COAT: coat, ROUGH_GLASS: roughGlass, SKY: sky };
+    const declared = Object.entries(constants).map(([name, value]) => `\nconst bool ${name} = ${value};`).join("");
+    return createFullscreenProgram(gl, foldProgram(...this.shadingShader, constants, ["main"]).replace("#version 300 es", `#version 300 es${declared}`));
   }
 
   // Internal render engine Functions
