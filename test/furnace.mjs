@@ -159,6 +159,9 @@ Math.random = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
 Object.assign(globalThis, globals);
 const gpu = create([]);
 let device, estimate, picture;
+// Compiles asked for that are not over. While one is, a scene may be drawn by a path tracer it changes from, one with lamps
+// where it has none say: no frame of that counts, and no row ends with a compile under way, in which Dawn crashes
+let pending = 0;
 // The renderer's own estimate of each frame, layer 0 of its temporal input, kept readable
 const hookDevice = (d) => {
   // Firefox's compiler, naga, refuses a whole shader for a storage texture as a function's argument, and for a function
@@ -181,7 +184,12 @@ const hookDevice = (d) => {
     if (ready || !(pipeline instanceof Promise)) console.error(`${desc.compute.entryPoint} compiles only after another or holds up the next`), process.exit(1);
     return pipeline.then((compiled) => (ready = true, compiled));
   };
-  for (const name of ["createComputePipeline", "createComputePipelineAsync"]) d[name] = passes(d[name].bind(d));
+  const counted = (compile) => (desc) => {
+    const pipeline = compile(desc), ended = () => { pending--; };
+    if (pipeline instanceof Promise) pending++, pipeline.then(ended, ended);
+    return pipeline;
+  };
+  for (const name of ["createComputePipeline", "createComputePipelineAsync"]) d[name] = passes(counted(d[name].bind(d)));
   const createTexture = d.createTexture.bind(d);
   // The picture shown, averaged over the frames, is the last of the path tracer's 2D float textures
   d.createTexture = (desc) => {
@@ -483,6 +491,7 @@ const renderFrame = engine.renderer.renderFrame.bind(engine.renderer);
 engine.renderer.renderFrame = async (...args) => {
   if (frame === FRAMES) return;
   const result = renderFrame(...args);
+  if (pending > 0) return result;
   const buffer = device.createBuffer({ size: 2 * row * SIZE, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
   const encoder = device.createCommandEncoder();
   encoder.copyTextureToBuffer({ texture: estimate }, { buffer, bytesPerRow: row }, [SIZE, SIZE, 1]);
