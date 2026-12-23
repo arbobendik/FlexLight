@@ -101,7 +101,7 @@ override ANISOTROPY: bool = false;
 override COAT: bool = false;
 // Whether the scene has a dispersive material: without, dispersion compiles out
 override DISPERSION: bool = false;
-// Whether the scene has rough glass: without, light's second meeting with it compiles out
+// Whether the scene has rough glass or brushed metal: without, light's bounces between their facets compile out
 override ROUGH_GLASS: bool = false;
 // Whether the scene has closed coloured glass, which absorbs a path's whole way through it: without, that compiles out
 override ABSORPTION: bool = false;

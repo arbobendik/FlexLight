@@ -92,6 +92,7 @@ interface RasterizerGPUBufferManagers {
 
 interface EngineState {
   temporal: boolean;
+  roughGlass: boolean;
   renderResolution: number;
   antialiasing: WebGPUAntialiasingType;
 }
@@ -108,7 +109,7 @@ export class RasterizerWGPU extends RendererWGPU {
   private canvasSizeDependentResources: CanvasSizeDependentResources | undefined;
   private antialiasingModule: AntialiasingModule | undefined;
   private engineState: EngineState = {
-    temporal: false,
+    temporal: false, roughGlass: false,
     renderResolution: 0, antialiasing: undefined
   };
 
@@ -282,7 +283,8 @@ export class RasterizerWGPU extends RendererWGPU {
     // Init pipelines
     const depthPipeline = this.createRenderPipeline(device, UniformsSource + PathtracerDepthShader, "depth pipeline", bindGroupLayouts.depthGroupLayout, bindGroupLayouts.rasterGeometryGroupLayout, bindGroupLayouts.rasterDynamicGroupLayout);
     const rasterPipeline = this.createRenderPipeline(device, UniformsSource + PathtracerRasterShader, "raster pipeline", bindGroupLayouts.rasterRenderGroupLayout, bindGroupLayouts.rasterGeometryGroupLayout, bindGroupLayouts.rasterDynamicGroupLayout);
-    const computePipeline = this.createComputePipeline(device, RASTERIZER_COMPUTE_SHADER, "compute pipeline",
+    // Light's bounces between facets compiled in for a scene with such a material alone
+    const computePipeline = this.createComputePipeline(device, `const ROUGH_GLASS: bool = ${this.engineState.roughGlass};\n` + RASTERIZER_COMPUTE_SHADER, "compute pipeline",
       bindGroupLayouts.computeRenderGroupLayout, bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout);
     // Pipeline for rendering to canvas
     const canvasPipeline = this.createComputePipeline(device, PathtracerCanvasShader, "canvas pipeline", bindGroupLayouts.canvasGroupLayout, bindGroupLayouts.postDynamicGroupLayout);
@@ -296,6 +298,7 @@ export class RasterizerWGPU extends RendererWGPU {
     // Allow frame rendering
     this.isRunning = true;
     // Set engine state to config
+    this.engineState.roughGlass = this.scene.roughGlass;
 
     const bindGroupLayouts = this.createBindGroupLayouts(device);
     const pipelines = this.createPipelines(device, bindGroupLayouts);
@@ -343,7 +346,7 @@ export class RasterizerWGPU extends RendererWGPU {
   ) {
     if (!this.isRunning) return;
     // Check if recompile is required
-    if (this.engineState.temporal !== this.config.temporal || this.engineState.renderResolution !== this.config.renderResolution) {
+    if (this.engineState.temporal !== this.config.temporal || this.engineState.renderResolution !== this.config.renderResolution || this.engineState.roughGlass !== this.scene.roughGlass) {
       this.engineState.temporal = this.config.temporal;
       this.engineState.renderResolution = this.config.renderResolution;
       // Unbind GPUBuffers
