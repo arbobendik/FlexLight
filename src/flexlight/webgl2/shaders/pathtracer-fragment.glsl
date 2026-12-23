@@ -402,7 +402,7 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
         bool refracted = dot(geometry_n, - camera_ray.unit_direction) * dot(geometry_n, l) <= 0.0;
         vec3 throughputs[6];
         float pdfs[6];
-        BSDF(camera_ray.unit_direction, l, smooth_n, material, eta_i, eta_o, refracted, facets, throughputs, pdfs);
+        BSDF(camera_ray.unit_direction, l, smooth_n, material, eta_i, eta_o, refracted, facets, init_random_state, throughputs, pdfs);
         // An area light's point weighed against each lobe's sampling of it by the balance heuristic, as FlexKernels'
         // walk weighs it, the emission the lobe's ray meets taking the rest; a point light, which no ray meets, in full
         // => w_light = p_light / (p_light + PDF_lobe), p_light = d^2 / (A * n * cos_l)
