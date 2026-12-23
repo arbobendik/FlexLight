@@ -1,5 +1,5 @@
 // What the console says of a page without a picture, on stand-ins for the browser, after `bash ./build-script`: after an
-// error of the device, a path tracer that doesn't compile or a lost device it names the failure, a device given up on
+// error of the device, a path tracer that doesn't compile, a lost device or a card that answers no request it names the failure, a device given up on
 // purpose leaving no word, nor a WebGL2 context lost once its renderer has stopped. Of a context given back a new renderer
 // draws, the old one's waiting frame drawing no more. A browser without WebGPU draws by
 // WebGL2 and says so, also when a page asks for WebGPU. The path tracer's shader reads the environment map's size by SKY.
@@ -87,5 +87,15 @@ device.dispatchEvent(Object.assign(new Event("uncapturederror"), { error: { mess
 check("error of the device", "WebGPU failed, the picture may stay black: bad shader");
 await start(new Promise(() => {}), false);
 check("path tracer", "The path tracer failed to compile: no entry point");
+// Requests for the adapter or its device that are never answered, and answered ones, the 10 s the page would wait gone at once
+const waits = new Map(), { setTimeout: wait, clearTimeout: stop } = globalThis;
+Object.assign(globalThis, { setTimeout: (f, ms = 0) => { const id = wait(f, ms); if (ms >= 1000) waits.set(id, f), stop(id); return id; }, clearTimeout: (id) => { waits.delete(id), stop(id); } });
+const never = new Promise(() => {}), silent = "The graphics card doesn't answer, the picture comes once it does, else end the browser and start it again";
+for (const [name, adapter, due] of [["adapter", never, silent], ["device", { requestDevice: () => never }, silent], ["answer", undefined, undefined]]) {
+  if (adapter) Object.defineProperty(globalThis, "navigator", { configurable: true, value: { gpu: { requestAdapter: async () => adapter } } }), new FlexLight({ ...element(), getContext: () => ({}) }), await new Promise((resolve) => wait(resolve, 0));
+  else await start(new Promise(() => {}));
+  waits.forEach((say) => say()), waits.clear();
+  check(`${name} ${due ? "that never comes" : "of the card"}`, due);
+}
 if (!shader.includes("uniforms_uint.environment_map_size, SKY)")) console.log("FlexKernels names the environment map's size otherwise, SKY has no effect"), process.exit(1);
 process.exit(0);
