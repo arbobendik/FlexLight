@@ -192,8 +192,8 @@ export class PathTracerWGPU extends RendererWGPU {
     // Also release environment map
     this.scene.environmentMapManager.releaseGPUBuffer();
 
-    let wasRunning = this.isRunning;
-    this.isRunning = false;
+    let wasRunning = this.isRunning || this.isStarting;
+    this.isRunning = this.isStarting = false;
     this.references = undefined;
     if (this.resizeHook) window.removeEventListener("resize", this.resizeHook);
     return wasRunning;
@@ -257,7 +257,11 @@ export class PathTracerWGPU extends RendererWGPU {
     if (this.isRunning) throw new Error("Renderer already up and running!");
 
     // Request webgpu references
+    this.isStarting = true;
     const { device, context }: WebGPUReferences = await this.references ?? await this.requestWebGPUReferences();
+    // Halted, or started by another call, while it waited
+    if (!this.isStarting) return;
+    this.isStarting = false;
     // Get prefered canvas format
     const preferedCanvasFormat = "rgba8unorm"; // await navigator.gpu.getPreferredCanvasFormat();
     

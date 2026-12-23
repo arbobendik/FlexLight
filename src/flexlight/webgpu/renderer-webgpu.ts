@@ -17,6 +17,10 @@ export abstract class RendererWGPU extends Renderer {
 
     // Track if engine is running
     protected isRunning: boolean = false;
+    // Track if engine waits for its device to run, halted as well
+    protected isStarting: boolean = false;
+    // Kept over a halt, so that the renderer draws on by the same device
+    private granted: Promise<WebGPUReferences> | undefined;
 
     constructor(scene: Scene, canvas: HTMLCanvasElement, camera: Camera, config: Config) {
         super(scene, canvas, camera, config);
@@ -24,7 +28,15 @@ export abstract class RendererWGPU extends Renderer {
         if (!navigator.gpu) throw new Error("WebGPU not supported");
     }
 
-    protected async requestWebGPUReferences(): Promise<WebGPUReferences> {
+    protected requestWebGPUReferences(): Promise<WebGPUReferences> {
+        return this.granted ??= this.requestDevice();
+    }
+
+    override release(): void {
+        this.granted?.then(({ device }) => device.destroy());
+    }
+
+    private async requestDevice(): Promise<WebGPUReferences> {
         let context = this.canvas.getContext("webgpu");
         if (!context) throw new Error("Failed to get webgpu context");
         let adapter = await navigator.gpu.requestAdapter();

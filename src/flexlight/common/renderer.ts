@@ -46,6 +46,8 @@ export abstract class Renderer {
 
     abstract render(): void;
     abstract halt(): boolean;
+    // Gives the graphics device back for good, of which WebGL2 has none
+    release(): void {}
 
     // Whether objects, materials, textures, lights or bounces changed since the last call. The scene's buffers are uploaded in
     // every frame, so their content tells. Not of a new environment map, which the renderers load anew themselves

@@ -40,6 +40,17 @@ export class FlexLight {
     if (sinceLost > RENEWAL_INTERVAL) this.restart();
   }
 
+  // A page that goes stops drawing and, unless the browser keeps it to show it again, gives its device back: browsers ended
+  // with Sponza's frames under way made an NVIDIA driver fault. A page shown again draws on
+  private wasDrawing: boolean = false;
+  private leave = ({ persisted }: PageTransitionEvent): void => {
+    this.wasDrawing = this._renderer.halt();
+    if (!persisted) this._renderer.release();
+  }
+  private comeBack = ({ persisted }: PageTransitionEvent): void => {
+    if (persisted && this.wasDrawing) this._renderer.render();
+  }
+
   constructor (canvas: HTMLCanvasElement) {
     this._api = this.available("webgpu");
     this._canvas = canvas;
@@ -51,6 +62,8 @@ export class FlexLight {
     this._ui = new UI(this._scene, this._camera);
     canvas.addEventListener("webglcontextrestored", this.restart);
     this._renderer.onDeviceLost = this.renewDevice;
+    window.addEventListener("pagehide", this.leave);
+    window.addEventListener("pageshow", this.comeBack);
   }
 
   get api (): ApiType { return this._api; }
