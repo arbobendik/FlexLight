@@ -3,43 +3,7 @@
 import { Vector } from "../common/lib/math";
 import { Scene } from "../common/scene/scene";
 import { EnvironmentMap } from "../flexlight";
-import { environmentTexels } from "../common/scene/environment-map";
-
-// Maximal width of the luminance distribution used to importance sample the environment map
-const CDF_WIDTH = 1024;
-
-// Per row CDFs of texel luminance times solid angle, the last column holds the marginal CDF of the rows.
-// The second channel holds the probability of each cell, respectively each row.
-const luminanceCDF = (device: GPUDevice, source: EnvironmentMap): GPUTexture => {
-    const { x: width, y: height } = source.imageSize;
-    const scale = Math.ceil(width / CDF_WIDTH);
-    const [w, h] = [Math.ceil(width / scale), Math.ceil(height / scale)];
-    const cells = new Float64Array(w * h);
-    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-        const i = (y * width + x) * 3, a = source.imageArray;
-        const light = (0.299 * a[i]! + 0.587 * a[i + 1]! + 0.114 * a[i + 2]!) * Math.sin(Math.PI * (y + 0.5) / height);
-        // The texel as the linear filter spreads it: 1 / 8 over the texel on either side, each way, clamped at the edges
-        for (let dy = -1; dy < 2; dy++) for (let dx = -1; dx < 2; dx++) {
-            const cell = Math.floor(Math.min(Math.max(y + dy, 0), height - 1) / scale) * w + Math.floor(Math.min(Math.max(x + dx, 0), width - 1) / scale);
-            cells[cell] = cells[cell]! + light * (dy ? 0.125 : 0.75) * (dx ? 0.125 : 0.75);
-        }
-    }
-    const rows = Array.from({ length: h }, (_, y) => cells.subarray(y * w, (y + 1) * w).reduce((sum, cell) => sum + cell, 0));
-    const total = rows.reduce((sum, row) => sum + row, 0) || 1;
-    const data = new Float32Array((w + 1) * h * 2);
-    for (let y = 0, row = 0; y < h; y++) {
-        const rowMass = rows[y]! || 1;
-        for (let x = 0, cell = 0; x < w; x++) {
-            cell += cells[y * w + x]!;
-            data.set([cell / rowMass, cells[y * w + x]! / rowMass], (y * (w + 1) + x) * 2);
-        }
-        row += rows[y]!;
-        data.set([row / total, rows[y]! / total], (y * (w + 1) + w) * 2);
-    }
-    const texture = device.createTexture({ size: [w + 1, h], format: "rg32float", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
-    device.queue.writeTexture({ texture }, data, { bytesPerRow: (w + 1) * 8 }, [w + 1, h]);
-    return texture;
-};
+import { environmentTexels, luminanceCDF } from "../common/scene/environment-map";
 
 export class EnvironmentMapWebGPU {
     private gpuTextureSize: Vector<2>;
@@ -94,7 +58,9 @@ export class EnvironmentMapWebGPU {
             this.loadHDRImage(source, mipmapped);  
             // this.copySourcesToCubeMap(device, this.scene.environmentMap.cubeSideImages);
         }
-        this.cdf = luminanceCDF(device, source);
+        const { data, width, height } = luminanceCDF(source);
+        this.cdf = device.createTexture({ size: [width, height], format: "rg32float", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+        device.queue.writeTexture({ texture: this.cdf }, data, { bytesPerRow: width * 8 }, [width, height]);
     }
 
     loadHDRImage(source: EnvironmentMap, mipmapped: boolean) {
