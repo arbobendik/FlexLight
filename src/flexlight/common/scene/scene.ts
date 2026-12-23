@@ -99,7 +99,7 @@ export class Scene {
         return false;
     }
 
-    // Whether an instance has a normal map, whose relief the WebGPU path tracer compiles in for alone
+    // Whether an instance has a normal map, whose relief the path tracers compile in for alone
     get relief () {
         for (const instance of this.instances) if (instance.normal) return true;
         return false;
