@@ -27,10 +27,10 @@
 // row. moved.mjs's square (argument moved) shines white in every column.
 // Under furnace.mjs's coats (arguments coatwhite, coatcolour, coattint and coatleaf) the square holds their values there under
 // the white light, each channel within the 8-bit canvas's rounding where that passes 0.5%. furnace.mjs's slab of rough
-// clear glass above the floor under its point light (argument glasspane) leaves the floor more than half as bright as
-// bare; of smooth clear glass a rough roughness texture covers (argument texturedpane), the same. A point
+// clear glass above the floor under its point light (argument glasspane) leaves the floor 0.205 of the 0.250 it has
+// bare, as furnace.mjs says, within 5%; of smooth clear glass a rough roughness texture covers (argument texturedpane), the same. A point
 // light of intensity 0.7 four behind a sheet of frosted glass of roughness 0.7 and IOR 1.5 seen from the front (argument
-// frosted) shines through as path traced by WebGPU, 0.4947, within 2%, not dropped as behind the normal.
+// frosted) shines through by its facets' refraction, 0.4984 by quadrature, within 2%, not dropped as behind the normal.
 // lamplit.mjs's lamps light a floor in an edge's soft shadow and near them (arguments edge, near, rasteredge and
 // rasternear), and a leaf whose plane cuts one (arguments cut and rastercut), by their whole cones, 300 away from the origin too
 // (arguments nearfar, rasternearfar, cutfar and rastercutfar), and rasterized a leaf shut off by another (arguments rastershut and rastershutfar), a single frame's noise averaged over 256 x 256 pixels in the rasterizer.
@@ -44,8 +44,8 @@
 // within 0.5%: smooth, 1 - F_0 = 0.96, an emitter of 0.9 seen in it, 0.8 behind its face (argument glassemitter), 0.864 a^0.8,
 // and through all of 0.8 of it (argument glassthrough), 0.96 of that; a white sheet in it, 0.5 behind its face, by a lamp of
 // 10 in it, 1 beside and 0.4 above the point seen, at one bounce (argument glasslamp), 3.84 / (PI * 1.16^1.5) a^(0.5 + 1.16^0.5).
-// Of absorption (0.97, 0.84, 0.67) and frosted, the frosted sheet's lamp 4 deep in it (argument glassfrosted), 0.4947 of its
-// fourth power within 2%; the sheet itself of it, a pane built as one plane (argument glasspanel), 0.4947 as before. The
+// Of absorption (0.97, 0.84, 0.67) and frosted, the frosted sheet's lamp 4 deep in it (argument glassfrosted), 0.4984 of its
+// fourth power within 2%; the sheet itself of it, a pane built as one plane (argument glasspanel), 0.4984 as before. The
 // page posts what it read back to the server that serves it; CHROMIUM names the browser, chromium by default.
 // A closed box over a white floor in the white light (argument leafbox), of IOR 1, half of its light refracted, tinted by the
 // root of its albedo of 1/4, the other half scattered, 1/4 before the face and 3/4 behind it, holds 5/7 of the light around
@@ -61,22 +61,22 @@ import { FACES } from "./faces.mjs";
 import { away, LAMPLIT, placed } from "./lamplit.mjs";
 
 const [CASE = "backlit", RESTORED] = process.argv.slice(2);
-// The panes' floor, a mean against half the bare floor's, holds at 16 x 16 pixels after 128 frames, far above its noise
+// The lamplit rows and the panes' floor are means over 16 x 16 pixels, the panes' after 1364 frames, whose noise is 2%
 const LAMP_CASE = CASE.replace(/^raster/, ""), LIT = LAMPLIT[LAMP_CASE] ?? FACES[LAMP_CASE], LOW = LIT !== undefined || CASE === "glasspane" || CASE === "texturedpane";
 const BORDER = CASE === "border", MOVED = CASE === "moved";
-const SIZE = LIT !== undefined && CASE !== LAMP_CASE ? 256 : LOW ? 16 : 64, FRAMES = LIT !== undefined ? CASE !== LAMP_CASE ? 16 : 1364 : LOW || BORDER || MOVED ? 128 : CASE === "leafbox" ? 340 : 1364, S = 2 / Math.hypot(2, 0.25);
+const SIZE = LIT !== undefined && CASE !== LAMP_CASE ? 256 : LOW ? 16 : 64, FRAMES = LIT !== undefined ? CASE !== LAMP_CASE ? 16 : 1364 : LOW && !CASE.endsWith("pane") || BORDER || MOVED ? 128 : CASE === "leafbox" ? 340 : 1364, S = 2 / Math.hypot(2, 0.25);
 const ANISO = { aniso: 1, anisoturned: 1, anisolimit: 1, sheen: 0.2671, velvet: 0.2800 }[CASE];
 // furnace.mjs's coats over the square's base, each channel's value
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712], coatleaf: [1, 1, 1] }[CASE];
 // The glass's value where it absorbs nothing, the way through it, its depth, 0 of a plane, what lies in or behind it, and the bounces
 const TINT = CASE === "glassfrosted" || CASE === "glasspanel" ? [0.97, 0.84, 0.67] : [0.9, 0.5, 0.2];
 const GLASS = { glassemitter: [0.864, 0.8, 2, -0.8, 7], glassthrough: [0.864 * 0.96, 0.8, 0.8, -1, 2], glasslamp: [3.84 / (Math.PI * 1.16 ** 1.5),
-  0.5 + 1.16 ** 0.5, 2, -0.5, 1], glassfrosted: [0.4947, 4, 5, 0, 0], glasspanel: [0.4947, 0, 0, 0, 7] }[CASE];
+  0.5 + 1.16 ** 0.5, 2, -0.5, 1], glassfrosted: [0.4984, 4, 5, 0, 0], glasspanel: [0.4984, 0, 0, 0, 7] }[CASE];
 const HIDDEN = CASE === "hidden", SQUARE = CASE === "scaled" || CASE === "rasterscaled" || ANISO !== undefined
   || COATED !== undefined, RASTER = CASE === "rasterscaled";
 const GLOSSY = CASE === "glossy", DISPERSIVE = CASE === "dispersive", FROSTED = CASE === "frosted", LEANING = CASE === "leaning", PLATE = CASE === "rasterleaning", MIRRORED = CASE === "mirrored" || CASE === "rastermirrored";
 const LEAFBOX = CASE === "leafbox", PANE = CASE === "glasspane" || CASE === "texturedpane";
-const FURNACE = CASE !== "backlit" && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !MIRRORED && !BORDER && !MOVED && !GLASS && !LEAFBOX, [LEFT, RIGHT] = MOVED ? [1, 1] : LEAFBOX ? [0.9, 0.9] : BORDER ? [1, 0.5] : PLATE || MIRRORED ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 1), 0.9 * (ANISO ?? 1)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? k : CASE === "changed" ? k * FRAMES / (FRAMES + 6) : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S));
+const FURNACE = CASE !== "backlit" && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !MIRRORED && !BORDER && !MOVED && !GLASS && !LEAFBOX, [LEFT, RIGHT] = MOVED ? [1, 1] : LEAFBOX ? [0.9, 0.9] : BORDER ? [1, 0.5] : PLATE || MIRRORED ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4984, 0.4984] : SQUARE ? [0.9 * (ANISO ?? 1), 0.9 * (ANISO ?? 1)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? k : CASE === "changed" ? k * FRAMES / (FRAMES + 6) : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S));
 const PAGE = `<!doctype html><style>canvas { width: ${SIZE}px; height: ${SIZE}px }</style><canvas></canvas><script type="module">
 // The drawing buffer is kept for the readback after the last frame, of the canvas WebGL2 replaces the page's with,
 // every animation frame's callbacks dropped once the renderer has rendered a fixed count, its own count, not the
@@ -327,10 +327,10 @@ const server = createServer((req, res) => {
         + TINT.map((a) => (GLASS[0] * a ** GLASS[1]).toFixed(4)).join(", "));
       const WHITE = GLOSSY || SQUARE && !COATED && CASE !== "sheen" && CASE !== "velvet", within = (v, error, truth) => WHITE ? v / truth > 0.99 && v / truth - 1 < 0.5 / 255 / truth : FURNACE ? Math.abs(v - truth) < 4 * error : Math.abs(v / truth - 1) < (SQUARE || LEAFBOX || PLATE || MIRRORED ? Math.max(0.005, 0.5 / 255 / truth) : 0.02);
       finish(/SwiftShader/.test(renderer) && (LIT !== undefined ? Math.abs(mean - LIT) <= 0.03 * LIT : HIDDEN || LEANING ? mean < 1e-4 && lit.filter((v) => v > 0).length <= 0.01 * lit.length : CASE === "cylinder" ? deviation(value, SIZE) < 0.02 : RASTER ? Math.abs(difference) < 4 * differenceError
-        : PANE ? mean > 0.5 * 5 * Math.SQRT1_2 / (Math.PI * 4.5)
+        : PANE ? Math.abs(mean / 0.205 - 1) < 0.05
         : DISPERSIVE ? channels.every(([m, e]) => Math.abs(m - 0.5) < 4 * e && e * SIZE < 0.01)
         : COATED ? channels.every(([m], k) => within(m, 0, 0.9 * COATED[k]))
-        : GLASS ? channels.every(([m], k) => Math.abs(m / (GLASS[0] * TINT[k] ** GLASS[1]) - 1) < (GLASS[0] === 0.4947 ? 0.02 : 0.005))
+        : GLASS ? channels.every(([m], k) => Math.abs(m / (GLASS[0] * TINT[k] ** GLASS[1]) - 1) < (GLASS[0] === 0.4984 ? 0.02 : 0.005))
         : within(left, leftError, LEFT) && within(right, rightError, RIGHT)) ? 0 : 1);
     });
     return;

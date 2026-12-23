@@ -10,7 +10,7 @@
 // beside that reflection's single-scatter albedo, together 1, all it receives, which the mean meets
 // likewise. Its diffuse samples each carry all of the light, so its pixel 0 need not vary. The rasterizer shading a
 // white square in a sphere light's random points (argument raster) has pixel 0 draw other random numbers each frame as
-// well.
+// well, and returns 1.5313 of the lamp and the light around it, within 0.5%.
 // Built in object space and turned by its instance's scale (1, 2, 1), its normals those of the object (mode scaled), the
 // metal's square holds its albedo still, and the rasterizer's, beside one built in world space, the same mean: the
 // halves' difference within four standard errors of it, which the frames' differences give.
@@ -27,8 +27,8 @@
 // through ReSTIR; as well behind a clear sheet of IOR 1 between (argument veiled),
 // which shadow rays pass straight through. Under a white sheen of roughness 0.5 over black (argument sheen), the
 // metal's square holds the sheen's directional albedo at that cosine, 0.2671 by midpoint quadrature, which the
-// mean meets within four standard errors; over white diffuse (argument sheenwhite), no more light than it receives, within
-// four standard errors, and within 1% of it. The sheen's noise lets single pixels of either exceed it. Of anisotropy 1
+// mean meets within four standard errors; over white diffuse (argument sheenwhite), all the light it receives, within
+// four standard errors, and through ReSTIR within 0.5%. The sheen's noise lets single pixels of either exceed it. Of anisotropy 1
 // (argument aniso), its tangent Blender's default, radial about z through the middle of its prototype's bounds, which a
 // triangle of no area at x = 10 moves so that it runs along the view where seen, the white metal returns
 // all it receives too, within the same bounds, and turned a quarter about the normal (argument anisoturned). Of 4096 frames, cylinder.mjs' cylinders (argument
@@ -43,7 +43,7 @@
 // floor seen straight down through a pane 4 x 4 of rough clear glass of IOR 1, 0.25 above it, its normals tilted 37
 // degrees off the face (argument pane), under a point light of intensity 5 at (1.5, 0, 1.5), shows the floor as without the
 // pane, 5 cos(45 deg) / (PI * 4.5) beneath the light: the ray passing straight through starts at the pane, not lifted past
-// the floor, within 3% path traced or through ReSTIR, the rough pane keeping 97.6% of it. As the Sheen BSDF's Ashikhmin
+// the floor, within 1% path traced or through ReSTIR, as glass of IOR 1 bends and returns nothing. As the Sheen BSDF's Ashikhmin
 // distribution over black (argument velvet), the sheen's square holds that sheen's albedo at that cosine, 0.2800 by
 // midpoint quadrature, within four standard errors. The metal's square of roughness 0.15 (argument glossy), white, in
 // the closed box of the lit case, holds all it receives likewise,
@@ -72,8 +72,9 @@
 // colour. A closed slab 4 x 4 x 0.05,
 // smooth, its corner normals the diagonals of the faces meeting there, lets light through from where rays enter it,
 // not from a start lifted past its far side: of white Translucent BSDF lit from behind by the black square emitting
-// white a quarter below it (argument slab), more than half of it; of rough clear glass of IOR 1.5 a quarter above the
-// pane's floor (argument glasspane), the floor more than half as bright as without it, path traced. A closed box whose
+// white a quarter below it (argument slab), 0.987 of it by its corner normals and 0.989 by its faces', traced apart: 0.988 within 1%;
+// of rough clear glass of IOR 1.5 a quarter above the pane's floor (argument glasspane), 0.205 of the floor's light, 0.250 without
+// it, traced apart through facets that keep all light, to 0.003 of it: within 5%, path traced. A closed box whose
 // walls emit 0.75 and mirror 0.25 (argument lamp) comes out white, 0.75 / (1 - 0.25), though each reflected ray passes a
 // black point light: the light's number, 1, is the box's, whose wall behind it the ray going on must still meet.
 // A white opaque sheet whose shading normals lie 108 degrees off its face (argument leaning), over a square behind it
@@ -125,7 +126,7 @@ import { instanceMoved } from "./moved.mjs";
 // The slab's and the pane's means, against half their light, hold at 16 x 16 pixels after 16 frames, far above their
 // noise; glass keeps 64 x 64, its few black pixels the loss it guards against
 const LOW = process.argv[2] === "slab" || process.argv[2] === "glasspane";
-const SIZE = LOW ? 16 : 64, FRAMES = process.argv[2] === "cylinder" ? 4096 : process.argv[3] === "direct" ? 1024 : process.argv[3] === "reprojections" ? 256 : LOW ? 16 : 64, SIDES = 6, DIELECTRIC = 1, [MATERIAL, MODE] = process.argv.slice(2);
+const SIZE = LOW ? 16 : 64, FRAMES = process.argv[2] === "cylinder" ? 4096 : LOW ? 1024 : process.argv[3] === "direct" ? 1024 : process.argv[3] === "reprojections" ? 256 : LOW ? 16 : 64, SIDES = 6, DIELECTRIC = 1, [MATERIAL, MODE] = process.argv.slice(2);
 const S = 2 / Math.hypot(2, 0.25), BACKLIT = 4 / Math.PI * S * Math.atan(S), PANE = 5 * Math.SQRT1_2 / (Math.PI * 4.5), SHEEN = 0.2671, VELVET = 0.2800;
 const TINT = [0.0593, 0.0498, 0.0450];
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712], coatleaf: [1, 1, 1] };
@@ -260,7 +261,7 @@ const material = MATERIAL === "mirror" ? new F.Material(new F.Vector(1, 1, 1), n
     new F.Vector(1, 0.5, 0.25), 0.5)
   : MATERIAL in ROUGH_GLASS ? new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 1, 0, 1, 1.5)
   : MATERIAL === "clearmetal" ? new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0.5, 1, 1)
-  : MATERIAL === "raster" ? new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 1, 0, 0)
+  : MATERIAL === "raster" ? new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 1, 0, 0, 1)
   : MATERIAL === "lit" ? new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 1, 0, 0, 1)
   : thin ? new F.Material(new F.Vector(0, 0, 0), new F.Vector(0, 0, 0), 1, 0, 0, 1, undefined, undefined, undefined, new F.Vector(1, 1, 1))
   : MATERIAL === "dispersive"
@@ -530,9 +531,9 @@ engine.renderer.renderFrame = async (...args) => {
   // Two orders above the trace shadow rays ending short of the light let past occluders that close to it, ninety times
   // below the lifted end's; ReSTIR's reuse spreads that trace over every pixel, so its count bounds the other modes alone
   // Light through a surface letting it through: the slab's half of what it receives, the floor's half under the glass
-  if (MATERIAL === "slab" || MATERIAL === "glasspane") console.log(`${MATERIAL} ${mean.toFixed(4)}`),
-    process.exit(mean > 0.5 * (MATERIAL === "slab" ? 1 : PANE) ? 0 : 1);
-  if (MATERIAL === "pane") console.log(`floor ${(mean / PANE).toFixed(4)} of ${PANE.toFixed(4)}`), process.exit(Math.abs(mean / PANE - 1) < 0.03 ? 0 : 1);
+  const THROUGH = { slab: [0.988, 0.01], glasspane: [0.205, 0.05] }[MATERIAL];
+  if (THROUGH) console.log(`${MATERIAL} ${mean.toFixed(4)} of ${THROUGH[0]}`), process.exit(Math.abs(mean / THROUGH[0] - 1) < THROUGH[1] ? 0 : 1);
+  if (MATERIAL === "pane") console.log(`floor ${(mean / PANE).toFixed(4)} of ${PANE.toFixed(4)}`), process.exit(Math.abs(mean / PANE - 1) < 0.01 ? 0 : 1);
   if (MATERIAL === "border") {
     const [left, right] = [0, 1].map((side) => { const px = pixels.filter((_, i) => Math.floor(i % SIZE / SIZE * 4) === 3 * side); return px.reduce((a, b) => a + b) / px.length; });
     console.log(`last column ${left.toFixed(4)} of 1, last row ${right.toFixed(4)} of 0.5`), process.exit(Math.abs(left - 1) < 0.01 && Math.abs(right - 0.5) < 0.01 ? 0 : 1);
@@ -546,7 +547,8 @@ engine.renderer.renderFrame = async (...args) => {
   if (MATERIAL === "mirrored" || MATERIAL === "leaning" && MODE === "raster") console.log(`${MATERIAL === "mirrored" ? "box" : "plate"} ${mean.toFixed(4)} of ${PLATE.toFixed(4)}`), process.exit(Math.abs(mean / PLATE - 1) < 0.005 ? 0 : 1);
   if (MATERIAL === "hidden" || MATERIAL === "leaning") process.exit(mean < 1e-4 && (MODE === "restir" || pixels.filter((v) => v > 0).length <= 0.01 * pixels.length) ? 0 : 1);
   // The twins' image leaves pixel 0 in the background, which no random number reaches
-  if (MATERIAL === "raster") process.exit((twin ? Math.abs(difference) < 4 * differenceError : first.size > 1) ? 0 : 1);
+  // By a sphere light wholly above it, I cos / (PI d^2) = 0.5313, beside the white light around it
+  if (MATERIAL === "raster") process.exit((twin ? Math.abs(difference) < 4 * differenceError : first.size > 1 && Math.abs(mean / 1.5313 - 1) < 0.005) ? 0 : 1);
   // The halves' means, of the columns left and right of the middle but the two next to it on either side
   const half = (x) => { const side = pixels.filter((_, p) => x * (p % SIZE + 0.5 - SIZE / 2) > 2); return side.reduce((a, b) => a + b) / side.length; };
   if (backlit) console.log(`halves ${half(-1).toFixed(4)} and ${half(1).toFixed(4)} of ${BACKLIT.toFixed(4)} and half of it`),
@@ -580,7 +582,7 @@ engine.renderer.renderFrame = async (...args) => {
       || tinted.every(([m, e], k) => Math.abs(m - COATED[MATERIAL][k]) < 4 * e + 1e-5
       && (MATERIAL !== "coatwhite" || m <= 1 + 4 * e + 1e-5))
     : MATERIAL === "sheen" ? meets(mean, error, SHEEN) : MATERIAL === "velvet" ? meets(mean, error, VELVET)
-    : MATERIAL === "sheenwhite" ? (MODE === "restir" ? mean > 0.98 && mean <= 1 : mean > 0.99 && mean <= 1 + 4 * error)
+    : MATERIAL === "sheenwhite" ? (MODE === "restir" ? Math.abs(mean - 1) < 0.005 : Math.abs(mean - 1) < 4 * error)
     : (thin || MATERIAL === "shell") && MODE !== "restir" ? Math.abs(mean - 1) < 4 * error : Math.abs(mean - 1) < 0.02)
     && (MATERIAL === "lit" || MATERIAL === "lamp" || MATERIAL === "metal" || MATERIAL === "glossy" || aniso || thin || sheen || MATERIAL === "shell"
       || MATERIAL in COATED || MATERIAL === "dispersive" || brightest < 1.05)
