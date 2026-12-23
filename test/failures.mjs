@@ -14,7 +14,7 @@ console.warn = console.error = (...words) => said = words.join(" ");
 const check = (name, expected) => { console.log(`${name}: ${said}`); if (said !== expected) process.exit(1); said = undefined; };
 // A renderer that asked for a device lost as given, compiling the path tracer early unless through ReSTIR
 const start = async (lost, restir = true) => {
-  const device = Object.assign(new EventTarget(), { lost, createShaderModule({ code }) { shader = code; }, createPipelineLayout() {},
+  const device = Object.assign(new EventTarget(), { lost, createShaderModule({ code }) { if (/^fn compute\(/m.test(code)) shader = code; }, createPipelineLayout() {},
     createBindGroupLayout() {},
     createComputePipelineAsync: async () => { throw new Error("no entry point"); } });
   Object.defineProperty(globalThis, "navigator", { configurable: true,
@@ -97,5 +97,6 @@ for (const [name, adapter, due] of [["adapter", never, silent], ["device", { req
   waits.forEach((say) => say()), waits.clear();
   check(`${name} ${due ? "that never comes" : "of the card"}`, due);
 }
-if (!shader.includes("uniforms_uint.environment_map_size, SKY)")) console.log("FlexKernels names the environment map's size otherwise, SKY has no effect"), process.exit(1);
+// By SKY's value, which is worked out in the text already
+if (!/uniforms_uint\.environment_map_size, (SKY|true|false)\)/.test(shader)) console.log("FlexKernels names the environment map's size otherwise, SKY has no effect"), process.exit(1);
 process.exit(0);

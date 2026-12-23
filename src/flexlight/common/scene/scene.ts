@@ -91,10 +91,29 @@ export class Scene {
         return false;
     }
 
-    // Whether an instance's material is rough glass, any roughness texture taken for rough, which light's second meeting with
-    // it is compiled in for alone
+    // Whether light bounces between an instance's facets by draws: rough glass, any roughness texture taken for rough, or
+    // brushed metal, any metallic texture taken for metal, which the renderers compile those bounces in for alone
     get roughGlass () {
-        for (const instance of this.instances) if (instance._material.transmission > 0 && (instance._material.roughness > 0 || instance.roughness)) return true;
+        for (const { _material: { transmission, metallic, anisotropy, roughness }, metallic: metal, roughness: rough } of this.instances)
+            if ((roughness > 0 || rough) && (transmission > 0 || anisotropy !== 0 && (metallic > 0 || metal))) return true;
+        return false;
+    }
+
+    // Whether an instance has a normal map, whose relief the WebGPU path tracer compiles in for alone
+    get relief () {
+        for (const instance of this.instances) if (instance.normal) return true;
+        return false;
+    }
+
+    // Whether an instance emits light, which WebGL2's path tracer compiles area-light sampling in for alone
+    get areaLights () {
+        for (const instance of this.instances) if (instance.emissive || instance._material.emissive.x + instance._material.emissive.y + instance._material.emissive.z > 0) return true;
+        return false;
+    }
+
+    // Whether a point light shines, which the WebGPU path tracer compiles their sampling in for alone
+    get lamps () {
+        for (const { intensity, color } of this.pointLights) if (intensity * (color.x + color.y + color.z) > 0) return true;
         return false;
     }
 
