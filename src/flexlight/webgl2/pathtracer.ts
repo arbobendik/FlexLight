@@ -17,7 +17,7 @@ import PathtracerShader from "./shaders/pathtracer-fragment.glsl";
 
 export class PathTracerWGL2 extends RendererWGL2 {
   readonly type: RendererType = "pathtracer";
-  protected readonly shadingShader: string = CommonShader + FlexKernelsShader + MaterialShader + PathtracerShader;
+  protected readonly shadingShader: [string, string, string] = [CommonShader, FlexKernelsShader, MaterialShader + PathtracerShader];
   protected readonly accumulate: boolean = true;
 
   // Create new PathTracer from canvas

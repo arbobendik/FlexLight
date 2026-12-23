@@ -1,5 +1,7 @@
 "use strict";
 
+import { PathTracerShader } from "../common/lib/fold";
+
 // Reuse texture sizes, different per neighbor to avoid repeating patterns (Sec. 3.2)
 const PAIRING_SIZES = [254, 230, 210];
 // Gaussian standard deviation with the mean distance of a 30 pixel uniform disk (Sec. 7)
@@ -69,7 +71,7 @@ export class ReSTIR {
   private pairing: GPUTexture;
   private keepsLight: boolean;
 
-  constructor(device: GPUDevice, shader: string, sharedLayouts: Array<GPUBindGroupLayout>, constants: Record<string, number>) {
+  constructor(device: GPUDevice, shader: PathTracerShader, sharedLayouts: Array<GPUBindGroupLayout>, constants: Record<string, number>) {
     this.device = device;
     this.keepsLight = constants["DISPERSION"] === 1;
     const texture = (sampleType: GPUTextureSampleType, viewDimension: GPUTextureViewDimension = "2d-array") => ({ texture: { sampleType, viewDimension } });
@@ -80,7 +82,7 @@ export class ReSTIR {
       11: storage("rgba32uint"), 12: texture("uint"), 13: storage("rgba32uint"), 14: texture("sint"), 15: texture("uint"), 16: storage("rgba32uint"),
       17: storage("rgba32uint"), 18: { buffer: { type: "storage" } }, 19: { buffer: { type: "read-only-storage" } }, 20: texture("uint"), 22: storage("rgba32uint"), 23: texture("uint")
     };
-    const module = device.createShaderModule({ code: shader });
+    const module = device.createShaderModule({ code: shader({ ...constants, RESTIR_USED: 1 }, PASSES.map(([entryPoint]) => entryPoint)) });
     this.compiled = Promise.all(PASSES.map(async ([entryPoint, bindings]) => {
       const layout = device.createBindGroupLayout({ entries: bindings.map(binding => ({ binding, visibility: GPUShaderStage.COMPUTE, ...entries[binding] })) });
       const pipeline = await device.createComputePipelineAsync({
