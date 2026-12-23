@@ -122,6 +122,7 @@ import { spawnSync } from "node:child_process";
 import { create, globals } from "webgpu";
 import { deviation, instanceCylinders } from "./cylinder.mjs";
 import { FACES, instanceFace } from "./faces.mjs";
+import { BRIGHT, instanceBright } from "./bright.mjs";
 import { away, instanceLamplit, LAMPLIT, placed } from "./lamplit.mjs";
 import { instanceMoved } from "./moved.mjs";
 
@@ -284,6 +285,7 @@ if (MATERIAL === "cylinder") await instanceCylinders(F, engine.scene);
 else if (MATERIAL === "moved") await instanceMoved(F, engine.scene);
 else if (MATERIAL in LAMPLIT) await instanceLamplit(F, engine.scene, MATERIAL);
 else if (MATERIAL in FACES) await instanceFace(F, engine.scene, MATERIAL);
+else if (MATERIAL in BRIGHT) await instanceBright(F, engine.scene, MATERIAL);
 else if (MATERIAL === "pane") {
   const n = [Math.sin(37 * Math.PI / 180), 0, Math.cos(37 * Math.PI / 180)], black = new F.Vector(0, 0, 0), white = new F.Vector(1, 1, 1);
   const square = (h, z, normal) => [[[-h, -h], [h, -h], [h, h]], [[-h, -h], [h, h], [-h, h]]].flatMap((t) =>
@@ -437,14 +439,14 @@ if (MATERIAL === "lit" || MATERIAL === "translucent" || MATERIAL === "glossy" ||
     material: MATERIAL === "lamp" ? new F.Material(new F.Vector(0.25, 0.25, 0.25), new F.Vector(0.75, 0.75, 0.75), 0, 1, 0)
       : new F.Material(new F.Vector(0, 0, 0), new F.Vector(1, 1, 1), 1, 0, 0, 1), label: "box" }));
 }
-engine.scene.ambientLight = GLASS || MATERIAL in LAMPLIT || MATERIAL === "moved" || MATERIAL in FACES || MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "border" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
+engine.scene.ambientLight = GLASS || MATERIAL in BRIGHT || MATERIAL in LAMPLIT || MATERIAL === "moved" || MATERIAL in FACES || MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "border" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
 engine.camera.position = new F.Vector(0, 0.5, 3);
 engine.camera.direction = new F.Vector(0, 0.15);
 if (MODE === "raster") engine.renderer = "rasterizer";
 if (MATERIAL === "raster") engine.renderer = "rasterizer",
   engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 1, 2), new F.Vector(1, 1, 1), 10, 0.5));
 // The wall beside the slab, which the hidden face's smooth normals tilt toward
-if (MATERIAL in LAMPLIT || MATERIAL === "moved" || MATERIAL in FACES || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" || MATERIAL === "upright" || MATERIAL === "border")
+if (MATERIAL in LAMPLIT || MATERIAL === "moved" || MATERIAL in FACES || MATERIAL in BRIGHT || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" || MATERIAL === "upright" || MATERIAL === "border")
   engine.camera.position = new F.Vector(placed(MATERIAL), 0, away(MATERIAL)), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 1;
 else if (MATERIAL === "hidden") engine.camera.position = new F.Vector(5, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 60;
 else if (square || thin || GLASS || MATERIAL === "lamp" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "cylinder" || MATERIAL === "shell") engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0),
@@ -477,12 +479,14 @@ engine.renderer.renderFrame = async (...args) => {
   const buffer = device.createBuffer({ size: 2 * row * SIZE, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
   const encoder = device.createCommandEncoder();
   encoder.copyTextureToBuffer({ texture: estimate }, { buffer, bytesPerRow: row }, [SIZE, SIZE, 1]);
-  if (MODE === "reprojections" || MODE === "still") encoder.copyTextureToBuffer({ texture: picture }, { buffer, offset: row * SIZE, bytesPerRow: row }, [SIZE, SIZE, 1]);
+  if (MODE === "reprojections" || MODE === "still" || MATERIAL in BRIGHT) encoder.copyTextureToBuffer({ texture: picture }, { buffer, offset: row * SIZE, bytesPerRow: row }, [SIZE, SIZE, 1]);
   device.queue.submit([encoder.finish()]);
   frame++;
   // Two samples per pixel in the middle third of the frames
   if (MODE === "samples") engine.config.samplesPerPixel = frame >= FRAMES / 3 && frame < 2 * FRAMES / 3 ? 2 : 1;
   if (MODE === "fewer") engine.config.samplesPerPixel = frame < FRAMES / 3 ? 2 : 1;
+  // One frame of radiance that is infinite or no number, whose pixels stay black in it and are whole again after it
+  if (MODE === "infinite" || MODE === "undefined") for (const { material } of engine.scene.instances) material.emissive = new F.Vector(...Array(3).fill(frame === 40 ? MODE === "infinite" ? Infinity : NaN : BRIGHT[MATERIAL]));
   if (MODE === "changed") for (const { material } of engine.scene.instances) material.color = new F.Vector(...Array(3).fill(Number(frame === FRAMES - 1)));
   await buffer.mapAsync(GPUMapMode.READ);
   const data = new Float32Array(buffer.getMappedRange());
@@ -498,6 +502,8 @@ engine.renderer.renderFrame = async (...args) => {
     deviations.push(x.map((v) => (v - m) / spread));
   }
   if (MODE === "still" && read >= 96) [0, SIZE].forEach((from, k) => low.forEach((_, p) => { const v = data[(from + (p / SIZE | 0)) * row / 4 + p % SIZE * 4]; still[k][0][p] += v, still[k][1] += v * v; }));
+  // The pictures' mean from the first on that averages 32 frames
+  if (MATERIAL in BRIGHT && read >= 31) low.forEach((_, p) => still[1][1] += data[(SIZE + (p / SIZE | 0)) * row / 4 + p % SIZE * 4] / (FRAMES - 31) / SIZE ** 2);
   if (MODE === "reprojections") {
     const [single, shown] = [0, SIZE].map((from) => Float64Array.from(low, (_, p) => data[(from + (p / SIZE | 0)) * row / 4 + p % SIZE * 4]));
     single.forEach((v, p) => { low[p] = Math.min(low[p], v), high[p] = Math.max(high[p], v); });
@@ -536,6 +542,8 @@ engine.renderer.renderFrame = async (...args) => {
   }
   if (MATERIAL in LAMPLIT) console.log(`lamplit ${mean.toFixed(4)} of ${LAMPLIT[MATERIAL]}`), process.exit(Math.abs(mean - LAMPLIT[MATERIAL]) <= 0.03 * LAMPLIT[MATERIAL] ? 0 : 1);
   if (MATERIAL in FACES) console.log(`face ${mean.toFixed(4)} of ${FACES[MATERIAL].toFixed(4)}`), process.exit(Math.abs(mean / FACES[MATERIAL] - 1) < 0.03 ? 0 : 1);
+  if (MATERIAL in BRIGHT) console.log(`single frames ${mean.toFixed(1)} and pictures ${still[1][1].toFixed(1)} of ${BRIGHT[MATERIAL].toFixed(1)}`),
+    process.exit([mean, still[1][1]].every((v) => Math.abs(v / BRIGHT[MATERIAL] - 1) < 0.03) ? 0 : 1);
   if (MATERIAL === "cylinder") console.log(`columns within ${(100 * deviation((p) => pixels[p], SIZE)).toFixed(2)}% of their mirror images`),
     process.exit(deviation((p) => pixels[p], SIZE) < 0.02 ? 0 : 1);
   if (MATERIAL === "empty" || MATERIAL === "moved") process.exit(pixels.every((v) => Math.abs(v - 1) < 1e-6) ? 0 : 1);
