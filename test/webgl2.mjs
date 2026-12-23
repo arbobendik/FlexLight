@@ -40,6 +40,7 @@
 // Under a sheet facing the lamp or away from it the floor stays black, and a ball shades nothing of itself, rasterized (arguments
 // rasterunder, rasterunderback and rasterball).
 // bumped.mjs's floor under normal maps (arguments bumped and rasterbumped) returns the light of the slopes they show.
+// groove.mjs's floor under a low sun of irradiance 6 (argument groove) sends up what the groove its bumps stand for does.
 // sun.mjs's white floor under its sky at an exposure of 1 / 204000 (argument sun) returns the light of a sky's one bright texel within 2%, and
 // evenly, each half's standard error under 0.001: met by rays' chance alone, it comes as sparks (0.0036).
 // furnace.mjs's sheet whose shading normals lie 108 degrees off its face (argument leaning) hides the light behind it.
@@ -62,6 +63,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bumped } from "./bumped.mjs";
+import { grooved } from "./groove.mjs";
 import { SUNLIT } from "./sun.mjs";
 import { deviation } from "./cylinder.mjs";
 import { FACES } from "./faces.mjs";
@@ -141,6 +143,16 @@ for (let k = 0; k < 3; k++) for (const s of [-1, 1]) {
 }
 const lamp = ${FURNACE} ? box : [[[-2, -2], [2, -2], [2, 2]], [[-2, -2], [2, 2], [-2, 2]]]
   .flatMap((t) => [...t.flatMap(([x, y]) => [x, y, -0.25]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
+// An image of one colour alone, for a normal map
+const image = async (...rgb) => {
+  const texels = document.createElement("canvas"), context = texels.getContext("2d"), image = new Image();
+  texels.width = texels.height = 4;
+  context.fillStyle = "rgb(" + rgb + ")";
+  context.fillRect(0, 0, 4, 4);
+  image.src = texels.toDataURL();
+  await image.decode();
+  return image;
+};
 const material = (albedo, translucent, emissive = 0) => new F.Material(new F.Vector(albedo, albedo, albedo),
   new F.Vector(emissive, emissive, emissive), 1, 0, 0, 1, undefined, undefined, undefined, new F.Vector(translucent, translucent, translucent));
 engine = new F.FlexLight(document.querySelector("canvas"));
@@ -267,16 +279,10 @@ if (${HIDDEN}) {
 } else if (${MOVED}) {
   await (await import("/test/${CASE}.mjs"))["${CASE === "origin" ? "instanceOrigin" : "instanceMoved"}"](F, engine.scene);
 } else if (${BUMPED}) {
-  await (await import("/test/bumped.mjs")).instanceBumped(F, engine.scene, async (...rgb) => {
-    const texels = document.createElement("canvas"), context = texels.getContext("2d"), image = new Image();
-    texels.width = texels.height = 4;
-    context.fillStyle = "rgb(" + rgb + ")";
-    context.fillRect(0, 0, 4, 4);
-    image.src = texels.toDataURL();
-    await image.decode();
-    return image;
-  });
+  await (await import("/test/bumped.mjs")).instanceBumped(F, engine.scene, image);
   if (${CASE === "rasterbumped"}) engine.renderer = "rasterizer";
+} else if (${CASE === "groove"}) {
+  await (await import("/test/groove.mjs")).instanceGroove(F, engine.scene, image, 6);
 } else if (${CASE === "sun"}) {
   await (await import("/test/sun.mjs")).instanceSun(F, engine.scene, 1, 1 / 204000);
 } else if (${CASE === "cylinder"}) {
@@ -371,6 +377,7 @@ const server = createServer((req, res) => {
       const WHITE = GLOSSY || SQUARE && !COATED && CASE !== "sheen" && CASE !== "velvet", within = (v, error, truth) => WHITE ? v / truth > 0.99 && v / truth - 1 < 0.5 / 255 / truth : FURNACE ? Math.abs(v - truth) < 4 * error : Math.abs(v / truth - 1) < (SQUARE || LEAFBOX || PLATE || MIRRORED ? Math.max(0.005, 0.5 / 255 / truth) : 0.02);
       finish(/SwiftShader/.test(renderer) && (FLOATS ? Math.abs(light / BRIGHT[CASE] - 1) < 0.03 : CLOSED ? mean === 0 : LIT !== undefined ? Math.abs(mean - LIT) <= 0.03 * LIT : HIDDEN || LEANING ? mean < 1e-4 && lit.filter((v) => v > 0).length <= 0.01 * lit.length : CASE === "cylinder" ? deviation(value, SIZE) < 0.02 : RASTER ? Math.abs(difference) < 4 * differenceError
         : BUMPED ? bumped(lit, SIZE)
+        : CASE === "groove" ? grooved(lit, SIZE, 6)
         : CASE === "sun" ? (console.log(`sun ${mean.toFixed(4)} of ${(SUNLIT / 800).toFixed(4)}`), Math.abs(mean * 800 / SUNLIT - 1) < 0.02 && Math.max(leftError, rightError) < 0.001)
         : PANE ? mean > 0.5 * 5 * Math.SQRT1_2 / (Math.PI * 4.5)
         : DISPERSIVE ? channels.every(([m, e]) => Math.abs(m - 0.5) < 4 * e && e * SIZE < 0.01)
@@ -381,7 +388,7 @@ const server = createServer((req, res) => {
     return;
   }
   if (req.url === "/") return res.setHeader("Content-Type", "text/html"), res.end(PAGE);
-  if (!req.url.startsWith("/public/build/") && !/^\/test\/(bright|bumped|cylinder|faces|lamplit|moved|origin|solid|sun)\.mjs$/.test(req.url)) return res.writeHead(404), res.end();
+  if (!req.url.startsWith("/public/build/") && !/^\/test\/(bright|bumped|cylinder|faces|lamplit|groove|moved|origin|solid|sun)\.mjs$/.test(req.url)) return res.writeHead(404), res.end();
   res.setHeader("Content-Type", "text/javascript");
   res.end(readFileSync(new URL(".." + req.url, import.meta.url)));
 }).listen(0, () => {
