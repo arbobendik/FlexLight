@@ -268,6 +268,8 @@ let browser;
 const stop = () => browser && spawnSync("pkill", ["-KILL", "-g", String(browser.pid)]);
 const finish = (code) => { stop(); rmSync(profile, { recursive: true, force: true }); process.exit(code); };
 process.on("exit", stop);
+// Ended from outside, by a time limit say, which raises no exit by itself
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, () => finish(1));
 const server = createServer((req, res) => {
   if (req.method === "POST") {
     let body = "";
