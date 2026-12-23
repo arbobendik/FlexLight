@@ -35,6 +35,8 @@
 // lamplit.mjs's lamps light a floor in an edge's soft shadow and near them (arguments edge, near, rasteredge and
 // rasternear), and a leaf whose plane cuts one path traced (argument cut), by their whole cones, 300 away from the origin too (arguments nearfar, rasternearfar and cutfar), a single frame's noise averaged over 256 x 256 pixels in the rasterizer.
 // A row whose graphics context is lost at frame 64 and given back (second argument restored) holds the same value, drawn anew.
+// Under a sheet facing the lamp or away from it the floor stays black, and a ball shades nothing of itself, rasterized (arguments
+// rasterunder, rasterunderback and rasterball).
 // furnace.mjs's sheet whose shading normals lie 108 degrees off its face (argument leaning) hides the light behind it.
 // Its thin plate under a far point light, rasterized (argument rasterleaning), returns 2.5e7 cos(30 deg) / (PI * 4000^2),
 // within 0.5%, as does its box mirrored along x, path traced and rasterized (arguments mirrored and rastermirrored).
@@ -59,9 +61,9 @@ import { away, LAMPLIT, placed } from "./lamplit.mjs";
 
 const [CASE = "backlit", RESTORED] = process.argv.slice(2);
 // The panes' floor, a mean against half the bare floor's, holds at 16 x 16 pixels after 128 frames, far above its noise
-const LAMP_CASE = CASE.replace(/^raster/, ""), LIT = LAMPLIT[LAMP_CASE], LOW = LIT || CASE === "glasspane" || CASE === "texturedpane";
+const LAMP_CASE = CASE.replace(/^raster/, ""), LIT = LAMPLIT[LAMP_CASE], LOW = LIT !== undefined || CASE === "glasspane" || CASE === "texturedpane";
 const BORDER = CASE === "border";
-const SIZE = LIT && CASE !== LAMP_CASE ? 256 : LOW ? 16 : 64, FRAMES = LIT ? CASE !== LAMP_CASE ? 16 : 1364 : LOW || BORDER ? 128 : CASE === "leafbox" ? 340 : 1364, S = 2 / Math.hypot(2, 0.25);
+const SIZE = LIT !== undefined && CASE !== LAMP_CASE ? 256 : LOW ? 16 : 64, FRAMES = LIT !== undefined ? CASE !== LAMP_CASE ? 16 : 1364 : LOW || BORDER ? 128 : CASE === "leafbox" ? 340 : 1364, S = 2 / Math.hypot(2, 0.25);
 const ANISO = { aniso: 0.9778, anisoturned: 0.9176, anisolimit: 0.9722, sheen: 0.2671, velvet: 0.2800 }[CASE];
 // furnace.mjs's coats over the square's base, each channel's value
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.8269, 0.4171, 0.1712], coatleaf: [1, 1, 1] }[CASE];
@@ -312,13 +314,13 @@ const server = createServer((req, res) => {
         + " of 0.5");
       if (COATED) console.log(`channels ${channels.map(([m]) => m.toFixed(4)).join(", ")} of `
         + COATED.map((c) => (0.9 * c).toFixed(4)).join(", "));
-      if (LIT) console.log(`lamplit ${mean.toFixed(4)} of ${LIT}`);
+      if (LIT !== undefined) console.log(`lamplit ${mean.toFixed(4)} of ${LIT}`);
       if (PANE) console.log(`floor ${mean.toFixed(4)}`);
       if (HIDDEN || LEANING) console.log(`${HIDDEN ? "wall" : "sheet"} mean ${mean.toExponential(2)}, ${lit.filter((v) => v > 0).length} of ${lit.length} pixels lit`);
       if (GLASS) console.log(`channels ${channels.map(([m]) => m.toFixed(4)).join(", ")} of `
         + TINT.map((a) => (GLASS[0] * a ** GLASS[1]).toFixed(4)).join(", "));
       const within = (v, error, truth) => FURNACE && !GLOSSY ? Math.abs(v - truth) < 4 * error : Math.abs(v / truth - 1) < (SQUARE || LEAFBOX || GLOSSY || PLATE || MIRRORED ? Math.max(0.005, 0.5 / 255 / truth) : 0.02);
-      finish(/SwiftShader/.test(renderer) && (LIT ? Math.abs(mean / LIT - 1) < 0.03 : HIDDEN || LEANING ? mean < 1e-4 && lit.filter((v) => v > 0).length <= 0.01 * lit.length : CASE === "cylinder" ? deviation(value, SIZE) < 0.02 : RASTER ? Math.abs(difference) < 4 * differenceError
+      finish(/SwiftShader/.test(renderer) && (LIT !== undefined ? Math.abs(mean - LIT) <= 0.03 * LIT : HIDDEN || LEANING ? mean < 1e-4 && lit.filter((v) => v > 0).length <= 0.01 * lit.length : CASE === "cylinder" ? deviation(value, SIZE) < 0.02 : RASTER ? Math.abs(difference) < 4 * differenceError
         : PANE ? mean > 0.5 * 5 * Math.SQRT1_2 / (Math.PI * 4.5)
         : DISPERSIVE ? channels.every(([m, e]) => Math.abs(m - 0.5) < 4 * e && e * SIZE < 0.01)
         : COATED ? channels.every(([m], k) => within(m, 0, 0.9 * COATED[k]))
