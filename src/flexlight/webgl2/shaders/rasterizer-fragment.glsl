@@ -144,7 +144,7 @@ SampledColor sampleLights(Material material, Ray camera_ray, uint init_random_st
             vec3 offset_target = camera_ray.origin + geometry_offset * smooth_n;
             vec3 shadow = camera_ray.origin + light_dir - offset_target;
             Ray light_ray = Ray(offset_target, normalize(shadow));
-            if (!shadowTraverseInstanceBVH(light_ray, length(shadow), false, target)) {
+            if (!shadowTraverseInstanceBVH(light_ray, length(shadow), true, target)) {
                 local_color += color_for_light;
             }
         }
