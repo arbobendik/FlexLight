@@ -476,7 +476,7 @@ engine.renderer.renderFrame = async (...args) => {
     console.log(`${pairs.filter(([c]) => Math.abs(c) > bound).length} of ${pairs.length} pairs of frames correlate by more than ${bound.toFixed(4)}, most frame ${later} with ${earlier}, by ${most.toFixed(4)}`);
     process.exit(Math.abs(most) < bound ? 0 : 1);
   }
-  if (MATERIAL in LAMPLIT) console.log(`lamplit ${mean.toFixed(4)} of ${LAMPLIT[MATERIAL]}`), process.exit(Math.abs(mean / LAMPLIT[MATERIAL] - 1) < 0.03 ? 0 : 1);
+  if (MATERIAL in LAMPLIT) console.log(`lamplit ${mean.toFixed(4)} of ${LAMPLIT[MATERIAL]}`), process.exit(Math.abs(mean - LAMPLIT[MATERIAL]) <= 0.03 * LAMPLIT[MATERIAL] ? 0 : 1);
   if (MATERIAL === "cylinder") console.log(`columns within ${(100 * deviation((p) => pixels[p], SIZE)).toFixed(2)}% of their mirror images`),
     process.exit(deviation((p) => pixels[p], SIZE) < 0.02 ? 0 : 1);
   if (MATERIAL === "empty" || MATERIAL === "moved") process.exit(pixels.every((v) => Math.abs(v - 1) < 1e-6) ? 0 : 1);

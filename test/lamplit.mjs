@@ -6,12 +6,15 @@
 // I * cos / (PI * d^2) = 0.5. In the floor's place a small white leaf, half diffuse and half Translucent BSDF, whose plane
 // cuts a lamp of radius 0.5 beside it, 0.1 below its centre (argument cut): both sides take the light each gets of the
 // lamp's cone, 0.5 / PI * I / (PI 0.5^2) * integral |n . l| dl = 0.4758 by quadrature, 29 % of it from the part beyond.
+// A sheet covering the floor from the lamp, facing it (argument under) or away (argument underback), leaves the floor black.
+// A white ball of 32 x 16 smooth faces under a lamp 84 degrees off its middle, which all of its faces there still see (argument
+// ball), shades nothing of itself: 2 cos(84 deg) = 0.2091.
 // Turned by 37 degrees about y and moved by 300 along x (arguments nearfar and cutfar), where floats lie 3e-5 apart, floor
 // and leaf return the same, as no light changes with a scene's place.
 // A lamp 1000 away and only 2 degrees above the floor, whose light meets again at once whatever part of the floor its rays start
 // below, lights it by 0.5 near the origin (argument low), seen from 30 above (argument lowaway) and turned and moved by 30
 // (argument lowmid), and the leaf there by half of that (argument lowleafmid).
-export const LAMPLIT = { edge: 0.1956, near: 0.5, cut: 0.4758, nearfar: 0.5, cutfar: 0.4758, low: 0.5, lowaway: 0.5, lowmid: 0.5, lowleafmid: 0.25 };
+export const LAMPLIT = { edge: 0.1956, near: 0.5, cut: 0.4758, under: 0, underback: 0, ball: 0.2091, nearfar: 0.5, cutfar: 0.4758, low: 0.5, lowaway: 0.5, lowmid: 0.5, lowleafmid: 0.25 };
 export const placed = (name) => name.endsWith("far") ? 300 : name.endsWith("mid") ? 30 : 0, away = (name) => name === "lowaway" ? 30 : 3;
 const square = ([x, y], [u, v], z, up) => [[[x, y, z], [u, y, z], [u, v, z]], [[x, y, z], [u, v, z], [x, v, z]]].flatMap(([a, b, c]) =>
   [...a, ...(up > 0 ? b : c), ...(up > 0 ? c : b), 0, 0, up, 0, 0, up, 0, 0, up, 0, 0, 0, 0, 0, 0]);
@@ -26,6 +29,20 @@ export const instanceLamplit = async (F, scene, name) => {
     const half = new F.Vector(0.5, 0.5, 0.5);
     await instance(square([-0.3, -0.3], [0.3, 0.3], 0, 1), new F.Material(half, black, 1, 0, 0, 1, undefined, undefined, undefined, half), "leaf");
     return lamp([1, 0, 0.1], 4 * Math.PI, 0.5);
+  }
+  if (name === "ball") {
+    const at = (i, j) => { const u = (i + 0.3) * Math.PI / 16, v = j * Math.PI / 16; return [Math.sin(v) * Math.sin(u), Math.cos(v), Math.sin(v) * Math.cos(u)]; }, triangles = [];
+    for (let i = 0; i < 32; i++) for (let j = 0; j < 16; j++) for (const t of [[at(i, j), at(i, j + 1), at(i + 1, j + 1)], [at(i, j), at(i + 1, j + 1), at(i + 1, j)]].slice(Number(j === 15) * -1, j ? 2 : 1))
+      triangles.push(...t.flat(), ...t.flat(), 0, 0, 0, 0, 0, 0);
+    await instance(triangles, new F.Material(white, black, 1, 0, 0, 1), "ball");
+    const angle = 84 * Math.PI / 180;
+    return lamp([1000 * Math.sin(angle), 0, 1000 * Math.cos(angle)], 2e6 * Math.PI, 1);
+  }
+  if (name.startsWith("under")) {
+    const sheet = [[-9, -6, 4], [9, -6, 4], [0, 9, 4]], up = name === "under" ? 1 : -1;
+    await instance([...(up > 0 ? sheet : sheet.reverse()).flat(), 0, 0, up, 0, 0, up, 0, 0, up, 0, 0, 0, 0, 0, 0], new F.Material(black, black, 1, 0, 0, 1), "sheet");
+    await instance(square([-1, -1], [1, 1], 0, 1), new F.Material(white, black, 1, 0, 0, 1), "floor");
+    return lamp([0.2, 0, 8], 64 * Math.PI, 0.4);
   }
   if (name.startsWith("low")) {
     const angle = 2 * Math.PI / 180, leaf = name.startsWith("lowleaf"), albedo = leaf ? new F.Vector(0.5, 0.5, 0.5) : white;
