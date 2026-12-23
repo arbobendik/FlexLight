@@ -255,11 +255,39 @@ float lightDensity(uint instance_index, float area, float d, float cos_l) {
     return 0.0;
 }
 
+// A bump of an opaque surface stands for the relief it paints, as in FlexKernels' walk: a V groove whose one side has the painted
+// normal m, the other m' = G - m, G = 2 (m.g) g about the mesh's normal g. RELIEF: an instance has a normal map
+// The groove met: G toward the view, the height on the side m = smooth_n, from 0 at the bottom to 1 on top, 0 without a groove,
+// and how many sides the path has met in it before this one
+vec3 relief_n = vec3(0.0);
+float relief_height = 0.0;
+uint relief_turn = 0u;
+// The side the ray left last
+vec3 relief_side = vec3(0.0);
+// Past so many sides roulette ends a path by the share it still carries, and past so many it leaves straight
+const uint RELIEF_BOUNCES = 32u;
+const uint RELIEF_MOST = 1024u;
+const float LEAST_NORMAL = 1.17549435e-38;
+
+// How far up the other side a ray off the side m along d meets it: s' = s (m.d) / -(m'.d), 0 where it leaves
+float reliefAhead(vec3 m, vec3 d) {
+    float toward = dot(m, d) - dot(relief_n, d);
+    float ahead = relief_height * max(dot(m, d), 0.0) / max(toward, LEAST_NORMAL);
+    return toward > 0.0 && ahead <= 1.0 ? max(ahead, LEAST_NORMAL) : 0.0;
+}
+
+// Whether light along d of the side m is stopped by the other side
+bool reliefStops(vec3 m, vec3 d) {
+    float along = dot(m, d);
+    return RELIEF && relief_height != 0.0 && dot(relief_n, d) <= min((1.0 - relief_height) * along, along);
+}
+
 // The start a ray toward point leaves the surface by: lifted by the geometry offset along the smooth normal,
 // translucent and transmitting surfaces to the side of the face the point lies on
 vec3 liftedStart(vec3 origin, vec3 smooth_n, vec3 geometry_n, float geometry_offset, Material material, vec3 point) {
     float side = passesLight(material.roughness > 0.0 ? material.transmission : 0.0, material.translucent) ? sign(dot(geometry_n, point - origin)) : 1.0;
-    return origin + geometry_offset * side * smooth_n;
+    // Off a groove along the mesh's normal, as its sides stand for what is finer than the face
+    return origin + geometry_offset * side * (RELIEF && relief_height != 0.0 ? normalize(relief_n) : smooth_n);
 }
 
 // sigma_a = -ln(absorption) of a glass, by Beer's law e^(-sigma_a * d) through d of it
@@ -426,7 +454,9 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
         vec3 brightness = light.color * intensity / max(len * len, BIAS);
         // Calculate BSDF for light: each lobe's throughput times its PDF_lobe, the lobes that don't reach it left out
         // The light across the face by the geometry normal reaches the lobes that refract or, translucent, pass through
-        bool refracted = dot(geometry_n, - camera_ray.unit_direction) * dot(geometry_n, l) <= 0.0;
+        // Within a groove nothing opaque lets light across, whatever side of the face the ray comes from
+        if (reliefStops(smooth_n, l)) continue;
+        bool refracted = relief_turn == 0u && dot(geometry_n, - camera_ray.unit_direction) * dot(geometry_n, l) <= 0.0;
         vec3 throughputs[6];
         float pdfs[6];
         BSDF(camera_ray.unit_direction, l, smooth_n, material, eta_i, eta_o, refracted, facets, init_random_state, throughputs, pdfs);
@@ -462,8 +492,8 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
     // sampling of it as an area light's is, the sky the lobe's ray escapes to taking the rest
     if (hasSky()) {
         vec3 l = skyDirection(random_state);
-        float density = skyDensity(l);
-        bool refracted = dot(geometry_n, - camera_ray.unit_direction) * dot(geometry_n, l) <= 0.0;
+        float density = reliefStops(smooth_n, l) ? 0.0 : skyDensity(l);
+        bool refracted = relief_turn == 0u && dot(geometry_n, - camera_ray.unit_direction) * dot(geometry_n, l) <= 0.0;
         vec3 throughputs[6];
         float pdfs[6];
         BSDF(camera_ray.unit_direction, l, smooth_n, material, eta_i, eta_o, refracted, facets, init_random_state, throughputs, pdfs);
@@ -520,6 +550,8 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
     // Use additive color mixing technique, so start with black
     vec3 final_color = vec3(0.0);
     vec3 importancy_factor = vec3(1.0);
+    relief_height = 0.0;
+    relief_turn = 0u;
     Hit hit = init_hit;
     Ray ray = Ray(origin, normalize(origin - camera));
     uint random_state = init_random_state;
@@ -548,7 +580,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
         bool point_light_lighting = hit.is_point_light == 1u && direct_light_emission;
         bool current_direct_light_emission = direct_light_emission;
         // Absorbed on its whole way by the closed glass the ray went through, whatever it met
-        if (medium != vec3(0.0)) importancy_factor *= exp(- medium * hit.dist);
+        if (medium != vec3(0.0) && relief_turn == 0u) importancy_factor *= exp(- medium * hit.dist);
 
         if (!point_light_lighting) {
             uint triangle_offset = hit.triangle_index * TRIANGLE_SIZE;
@@ -631,13 +663,14 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 // Yeild random value between 0 and 1 and update state
                 Random transparancy_random_value = pcg(random_state);
                 random_state = transparancy_random_value.state;
-                if (1.0 - albedo_data.w > transparancy_random_value.value) {
+                if (relief_turn == 0u && 1.0 - albedo_data.w > transparancy_random_value.value) {
                     skip_hit = true;
                 }
             }
 
             if (!skip_hit) {
                 uint normal_texture_id = access_instance_uint(hit_instance_location + 4u);
+                vec3 mesh_n = smooth_n;
                 if (normal_texture_id != UINT_MAX) {
                     vec2 uv0 = t4.zw;
                     vec2 uv1 = t5.xy;
@@ -671,7 +704,10 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 geometry_offset = max(geometry_offset, roundingLift(ray.origin, hit.dist)) * sign(dot(smooth_n, geometry_n));
                 // Determine local color considering PBR attributes and lighting
                 // Hybrid method
-                if (current_direct_light_emission) {
+                if (RELIEF && relief_turn > 0u) {
+                    // Another side of the groove the ray is still in, whose emission counted as it was met
+                    direct_light_emission = false;
+                } else if (current_direct_light_emission) {
                     final_color += pathColor(material.emissive * importancy_factor, spectral_weight, wavelength)
                         * max(sign(dot(- ray.unit_direction, smooth_n)), 0.0);
                     direct_light_emission = false;
@@ -701,9 +737,35 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 float facing = material.transmission > 0.0 || dot(geometry_n, ray.unit_direction) < 0.0 ? 1.0 : -1.0;
                 smooth_n *= facing;
                 geometry_n *= facing;
+                if (RELIEF && relief_turn > 0u) {
+                    // The other side, met from within
+                    smooth_n = relief_n - relief_side;
+                    if (dot(geometry_n, relief_n) < 0.0) geometry_n = - geometry_n;
+                    geometry_offset = abs(geometry_offset);
+                } else if (RELIEF && normal_texture_id != UINT_MAX && material.transmission == 0.0 && material.translucent == vec3(0.0)
+                    && dot(material.coat_normal, material.coat_normal) == 0.0) {
+                    // The view v sees of the side m the share x = 2 (m.v) / (G.v), of both 2: a texel shows m by the chance
+                    // min(1, x), else m', at a height even in [1 - min(1, 2 / x), 1], as the other side hides what lies below
+                    mesh_n *= dot(mesh_n, geometry_n) < 0.0 ? -1.0 : 1.0;
+                    vec3 both = 2.0 * dot(smooth_n, mesh_n) * mesh_n;
+                    float up = - dot(both, ray.unit_direction);
+                    if (up > 0.0) {
+                        float shown = - 2.0 * dot(smooth_n, ray.unit_direction) / up;
+                        Random random_side = pcg(random_state);
+                        Random random_height = pcg(random_side.state);
+                        random_state = random_height.state;
+                        if (random_side.value >= shown) {
+                            smooth_n = both - smooth_n;
+                            shown = 2.0 - shown;
+                        }
+                        relief_n = both;
+                        relief_height = 1.0 - random_height.value * min(1.0, 2.0 / shown);
+                        geometry_offset = abs(geometry_offset);
+                    }
+                }
                 // An opaque face's normal painted into it and away from the view is that of the same facet as its opposite, by which the
                 // BSDF shades: lamps are looked for along it too, the lift staying on its side
-                if (material.transmission == 0.0 && dot(smooth_n, geometry_n) < 0.0 && dot(smooth_n, ray.unit_direction) > 0.0) {
+                if (relief_height == 0.0 && material.transmission == 0.0 && dot(smooth_n, geometry_n) < 0.0 && dot(smooth_n, ray.unit_direction) > 0.0) {
                     smooth_n = - smooth_n;
                     geometry_offset = - geometry_offset;
                 }
@@ -733,6 +795,27 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 SampleBSDF bsdf_sampled = sampleBSDF(ray.unit_direction, smooth_n, material, eta_i, eta_o, facets, random_state, vec2(0.0));
                 random_state = bsdf_sampled.random_state;
                 nee_pdf = nee ? bsdf_sampled.pdf : 0.0;
+                if (RELIEF && relief_height != 0.0) {
+                    float ahead = relief_turn < RELIEF_MOST ? reliefAhead(smooth_n, bsdf_sampled.unit_direction) : 0.0;
+                    if (ahead > 0.0) {
+                        // On to the other side at the same hit
+                        importancy_factor *= max(bsdf_sampled.throughput, vec3(0.0));
+                        float stays = relief_turn < RELIEF_BOUNCES ? 1.0 : min(max(importancy_factor.x, max(importancy_factor.y, importancy_factor.z)), 1.0);
+                        Random random_stay = pcg(random_state);
+                        random_state = random_stay.state;
+                        if (importancy_factor == vec3(0.0) || random_stay.value >= stays) {
+                            add_ambient = false;
+                            break;
+                        }
+                        importancy_factor /= stays;
+                        relief_side = smooth_n;
+                        relief_height = ahead;
+                        relief_turn++;
+                        ray.unit_direction = bsdf_sampled.unit_direction;
+                        continue;
+                    }
+                    if (relief_turn == RELIEF_MOST) bsdf_sampled.unit_direction = normalize(relief_n), nee_pdf = 0.0, direct_light_emission = true;
+                }
                 // Meassure if outgoing ray points towards incorrect side of the sphere.
                 bool expected_out_dir_normal_aligned = (!is_inside && !bsdf_sampled.refracted) || (is_inside && bsdf_sampled.refracted);
                 bool out_dir_normal_aligned = dot(bsdf_sampled.unit_direction, geometry_n) > 0.0;
@@ -760,8 +843,11 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 ray.unit_direction = bsdf_sampled.unit_direction;
                 importancy_factor *= max(bsdf_sampled.throughput, vec3(0.0));
 
-                vec3 out_dir_aligned_normal = dot(bsdf_sampled.unit_direction, geometry_n) < 0.0 ? - smooth_n : smooth_n;
+                vec3 lift_n = RELIEF && relief_height != 0.0 ? normalize(relief_n) : smooth_n;
+                vec3 out_dir_aligned_normal = dot(bsdf_sampled.unit_direction, geometry_n) < 0.0 ? - lift_n : lift_n;
                 ray.origin += geometry_offset * out_dir_aligned_normal;
+                relief_height = 0.0;
+                relief_turn = 0u;
             }
         }
 
