@@ -544,7 +544,9 @@ fn env_map_sample(dir: vec3<f32>) -> vec3<f32> {
     s = s / (2.0 * PI);
     var tex_coord: vec2<f32> = vec2(s , ((asin(dir.y) * -2.0 / PI ) + 1.0) * 0.5);
     // return vec3<f32>(0.5f, 0.5f, 0.5f);
-    return textureSampleLevel(environment_map, environment_map_sampler, tex_coord, 0.0f).xyz * 255.0f;
+    let texel: vec4<f32> = textureSampleLevel(environment_map, environment_map_sampler, tex_coord, 0.0f);
+    // The last channel holds the map's scale
+    return texel.xyz * texel.w * 255.0f;
 }
 
 // The path tracer without ReSTIR: FlexKernels' initial pass, writing the image, its reservoirs unstored

@@ -1,7 +1,7 @@
 "use strict";
 
 import { Scene } from "../common/scene/scene";
-import { EnvironmentMap } from "../common/scene/environment-map";
+import { EnvironmentMap, environmentTexels } from "../common/scene/environment-map";
 
 export class EnvironmentMapWebGL2 {
     private _texture: WebGLTexture;
@@ -18,13 +18,7 @@ export class EnvironmentMapWebGL2 {
         const width = source.imageSize.x;
         const height = source.imageSize.y;
         // Expand RGB to RGBA, as only RGBA16F is color renderable for mipmap generation
-        const rgba = new Float16Array(width * height * 4);
-        for (let i = 0, j = 0; i < source.imageArray.length; i += 3, j += 4) {
-            rgba[j] = source.imageArray[i]!;
-            rgba[j + 1] = source.imageArray[i + 1]!;
-            rgba[j + 2] = source.imageArray[i + 2]!;
-            rgba[j + 3] = 1;
-        }
+        const rgba = environmentTexels(source);
         // Mip levels below base level, matching the WebGPU implementation
         this._mipLevelCount = Math.floor(Math.log2(Math.max(width, height)));
 
