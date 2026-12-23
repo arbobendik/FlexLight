@@ -2,6 +2,8 @@
 // Previous frame and count of frames it has accumulated
 uniform sampler2D accumulated;
 uniform float accumulation_count;
+// Luminance CDF of the environment map, rows with the marginal CDF in the last column, probabilities in the second channel
+uniform sampler2D environment_cdf;
 
 // Ray sphere intersection test, where the ray enters it, or if inside where a ray that starts in it leaves it
 float raySphere(vec3 center, float radius, Ray ray, float max_len, bool inside) {
@@ -267,13 +269,70 @@ vec3 glassExtinction(Material material) {
     return - log(max(material.absorption, vec3(BIAS)));
 }
 
+vec3 env_map_sample(vec3 dir) {
+    float len = sqrt(dir.x * dir.x + dir.z * dir.z);
+    float s = acos(dir.x / len);
+    if (dir.z < 0.0) {
+        s = 2.0 * PI - s;
+    }
+
+    s = s / (2.0 * PI);
+    vec2 tex_coord = vec2(s, ((asin(dir.y) * -2.0 / PI) + 1.0) * 0.5);
+    vec4 texel = textureLod(environment_map, tex_coord, 0.0);
+    // The last channel holds the map's scale
+    return texel.xyz * texel.w * 255.0;
+}
+
+// SKY: the scene has a sky or expects one, without which its sampling compiles out
+bool hasSky() {
+    return SKY && environment_map_size.x > 1u && environment_map_size.y > 1u;
+}
+
+// The density by solid angle skySample draws a direction with: its cell's probability over 2 PI^2 cos(latitude) / (w * h)
+float skyDensity(vec3 dir) {
+    ivec2 size = textureSize(environment_cdf, 0) - ivec2(1, 0);
+    float cos_latitude = sqrt(dir.x * dir.x + dir.z * dir.z);
+    float longitude = atan(dir.z, dir.x) / (2.0 * PI);
+    vec2 uv = vec2(longitude < 0.0 ? longitude + 1.0 : longitude, 0.5 - asin(clamp(dir.y, - 1.0, 1.0)) / PI);
+    ivec2 cell = min(ivec2(uv * vec2(size)), size - 1);
+    return texelFetch(environment_cdf, cell, 0).y * texelFetch(environment_cdf, ivec2(size.x, cell.y), 0).y
+        * float(size.x * size.y) / (2.0 * PI * PI * max(cos_latitude, BIAS));
+}
+
+// The first cell of a row, or of the last column, whose CDF passes u
+int skyCell(ivec2 start, ivec2 along, int count, float u) {
+    int low = 0;
+    int high = count - 1;
+    while (low < high) {
+        int middle = (low + high) / 2;
+        if (texelFetch(environment_cdf, start + along * middle, 0).x > u) high = middle;
+        else low = middle + 1;
+    }
+    return low;
+}
+
+// A direction drawn by the sky's luminance
+vec3 skyDirection(inout uint random_state) {
+    Random row = pcg(random_state);
+    Random column = pcg(row.state);
+    Random across = pcg(column.state);
+    Random down = pcg(across.state);
+    random_state = down.state;
+    ivec2 size = textureSize(environment_cdf, 0) - ivec2(1, 0);
+    int y = skyCell(ivec2(size.x, 0), ivec2(0, 1), size.y, row.value);
+    int x = skyCell(ivec2(0, y), ivec2(1, 0), size.x, column.value);
+    vec2 angles = (vec2(x, y) + vec2(across.value, down.value)) / vec2(size) * vec2(2.0 * PI, PI);
+    return vec3(sin(angles.y) * cos(angles.x), cos(angles.y), sin(angles.y) * sin(angles.x));
+}
+
 // Spectral scaling and dispersed IOR compiled in only when the scene has dispersive materials
 vec3 scenePathColor(vec3 f, vec3 w, float wl) { return DISPERSION ? pathColor(f, w, wl) : f; }
 vec2 sceneEta(Material material, float n_dot_v, float wl) { return DISPERSION ? wavelengthEta(material, n_dot_v, wl) : vertexEta(material, n_dot_v); }
 
 // front and behind: the extinction on each side of the face
 SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float eta_i, float eta_o, Ray camera_ray, uint init_random_state, Facets facets, vec3 smooth_n, vec3 geometry_n, float geometry_offset, vec2 light_offset) {
-    uint m = light_count + 1u;
+    // The sky counts as one light more
+    uint m = light_count + (hasSky() ? 2u : 1u);
     // If no lights, return emissive color
     if (m <= 1u) {
         return SampledColor(vec3(0.0), init_random_state);
@@ -405,6 +464,34 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
         }
     }
 
+    // The sky's light from a direction drawn by its luminance, one light more to choose from, weighed against each lobe's
+    // sampling of it as an area light's is, the sky the lobe's ray escapes to taking the rest
+    if (hasSky()) {
+        vec3 l = skyDirection(random_state);
+        float density = skyDensity(l);
+        bool refracted = dot(geometry_n, - camera_ray.unit_direction) * dot(geometry_n, l) <= 0.0;
+        vec3 throughputs[6];
+        float pdfs[6];
+        BSDF(camera_ray.unit_direction, l, smooth_n, material, eta_i, eta_o, refracted, facets, init_random_state, throughputs, pdfs);
+        vec3 color = vec3(0.0);
+        for (int i = 0; i < 6; i++) {
+            if (density > 0.0 && pdfs[i] > 0.0) color += throughputs[i] * pdfs[i] / (density + pdfs[i]);
+        }
+        color *= env_map_sample(l);
+        float w_i = rgb_to_greyscale(color);
+        Random random_value = pcg(random_state);
+        random_state = random_value.state;
+        if (w_i > 0.0) {
+            w_sum += w_i;
+            if (random_value.value * w_sum <= w_i) {
+                reservoir_color = color / w_i;
+                reservoir_dir = l * POW32;
+                reservoir_start = liftedStart(camera_ray.origin, smooth_n, geometry_n, geometry_offset, material, camera_ray.origin + l);
+                reservoir_target = uvec2(UINT_MAX);
+            }
+        }
+    }
+
     // Translucent and transmitting surfaces see light all around, the shadow ray leaving to the side of the face it lies on
     vec3 reservoir_point = reservoir_start + reservoir_dir;
     vec3 lift_n = passesLight(material.transmission, material.translucent)
@@ -432,20 +519,6 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
 vec3 calculatePointLightContrib(uint point_light_index) {
     Light point_light = access_light(point_light_index);
     return pointLightRadiance(point_light.color, point_light.intensity, point_light.variance);
-}
-
-vec3 env_map_sample(vec3 dir) {
-    float len = sqrt(dir.x * dir.x + dir.z * dir.z);
-    float s = acos(dir.x / len);
-    if (dir.z < 0.0) {
-        s = 2.0 * PI - s;
-    }
-
-    s = s / (2.0 * PI);
-    vec2 tex_coord = vec2(s, ((asin(dir.y) * -2.0 / PI) + 1.0) * 0.5);
-    vec4 texel = textureLod(environment_map, tex_coord, 0.0);
-    // The last channel holds the map's scale
-    return texel.xyz * texel.w * 255.0;
 }
 
 // pixel and n, the pixel and its sample n = frame * samples + i, over which FlexKernels stratifies the wavelength
@@ -740,7 +813,9 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
     // Sample environment map if present
     if (add_ambient) {
         if (environment_map_size.x > 1u && environment_map_size.y > 1u) {
-            final_color += scenePathColor(importancy_factor * env_map_sample(ray.unit_direction), spectral_weight,
+            // The vertex the ray left sampled the sky too, unless its emission counts in full
+            float w_bsdf = !SKY || direct_light_emission || nee_pdf <= 0.0 ? 1.0 : nee_pdf / (nee_pdf + skyDensity(ray.unit_direction));
+            final_color += scenePathColor(importancy_factor * env_map_sample(ray.unit_direction) * w_bsdf, spectral_weight,
                 wavelength);
         } else {
             // If no environment map is present, use ambient color
