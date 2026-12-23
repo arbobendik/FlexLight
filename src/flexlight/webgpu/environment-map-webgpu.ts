@@ -3,6 +3,7 @@
 import { Vector } from "../common/lib/math";
 import { Scene } from "../common/scene/scene";
 import { EnvironmentMap } from "../flexlight";
+import { environmentTexels } from "../common/scene/environment-map";
 
 // Maximal width of the luminance distribution used to importance sample the environment map
 const CDF_WIDTH = 1024;
@@ -15,8 +16,13 @@ const luminanceCDF = (device: GPUDevice, source: EnvironmentMap): GPUTexture => 
     const [w, h] = [Math.ceil(width / scale), Math.ceil(height / scale)];
     const cells = new Float64Array(w * h);
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-        const i = (y * width + x) * 3, a = source.imageArray, cell = Math.floor(y / scale) * w + Math.floor(x / scale);
-        cells[cell] = cells[cell]! + (0.299 * a[i]! + 0.587 * a[i + 1]! + 0.114 * a[i + 2]!) * Math.sin(Math.PI * (y + 0.5) / height);
+        const i = (y * width + x) * 3, a = source.imageArray;
+        const light = (0.299 * a[i]! + 0.587 * a[i + 1]! + 0.114 * a[i + 2]!) * Math.sin(Math.PI * (y + 0.5) / height);
+        // The texel as the linear filter spreads it: 1 / 8 over the texel on either side, each way, clamped at the edges
+        for (let dy = -1; dy < 2; dy++) for (let dx = -1; dx < 2; dx++) {
+            const cell = Math.floor(Math.min(Math.max(y + dy, 0), height - 1) / scale) * w + Math.floor(Math.min(Math.max(x + dx, 0), width - 1) / scale);
+            cells[cell] = cells[cell]! + light * (dy ? 0.125 : 0.75) * (dx ? 0.125 : 0.75);
+        }
     }
     const rows = Array.from({ length: h }, (_, y) => cells.subarray(y * w, (y + 1) * w).reduce((sum, cell) => sum + cell, 0));
     const total = rows.reduce((sum, row) => sum + row, 0) || 1;
@@ -92,14 +98,7 @@ export class EnvironmentMapWebGPU {
     }
 
     loadHDRImage(source: EnvironmentMap, mipmapped: boolean) {
-        const f16Array = new Float16Array(source.imageSize.x * source.imageSize.y * 4);
-    
-        for (let i = 0, j = 0; i < source.imageArray.length; i += 3, j += 4) {
-            f16Array[j] = source.imageArray[i]!;
-            f16Array[j + 1] = source.imageArray[i + 1]!;
-            f16Array[j + 2] = source.imageArray[i + 2]!;
-            f16Array[j + 3] = 1;
-        }
+        const f16Array = environmentTexels(source);
 
         // Helper functions for bilinear filtering
         const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
