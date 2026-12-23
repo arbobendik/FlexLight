@@ -77,10 +77,10 @@ export class Material {
 
 export class InstanceMaterial implements Material {
     // ColorR, ColorG, ColorB, EmissiveR, EmissiveG, EmissiveB, Roughness, Metallic, Transmission, IOR, AbsorptionR, AbsorptionG, AbsorptionB, SpecularTintR, SpecularTintG, SpecularTintB, SpecularLevel, TranslucentR, TranslucentG, TranslucentB, Velvet (0 Microfiber, 1 Ashikhmin), SheenR, SheenG, SheenB, SheenRoughness, Anisotropy, AnisotropicRotation, TangentSource (0 radial, 1 UV), the tangent surfaceAt writes once anisotropy shades, Dispersion, Coat, CoatRoughness, CoatIOR, CoatTintR, CoatTintG, CoatTintB, CoatNormalX, CoatNormalY, CoatNormalZ
-    private readonly _materialFloatManager: BufferManager<Float32Array>;
-    readonly materialArray: TypedArrayView<Float32Array>;
+    private readonly _materialFloatManager: BufferManager<Float32Array<ArrayBuffer>>;
+    readonly materialArray: TypedArrayView<Float32Array<ArrayBuffer>>;
 
-    constructor(materialFloatManager: BufferManager<Float32Array>, material: Material, closed: boolean) {
+    constructor(materialFloatManager: BufferManager<Float32Array<ArrayBuffer>>, material: Material, closed: boolean) {
         this._materialFloatManager = materialFloatManager;
         this.materialArray = this._materialFloatManager.allocateArray([
             // Color
