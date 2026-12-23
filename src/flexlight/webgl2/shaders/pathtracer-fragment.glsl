@@ -327,6 +327,18 @@ vec3 skyDirection(inout uint random_state) {
 vec3 scenePathColor(vec3 f, vec3 w, float wl) { return DISPERSION ? pathColor(f, w, wl) : f; }
 vec2 sceneEta(Material material, float n_dot_v, float wl) { return DISPERSION ? wavelengthEta(material, n_dot_v, wl) : vertexEta(material, n_dot_v); }
 
+// Sum of each lobe's throughput * pdf * MIS weight for a light of solid-angle density light_density (0 for point lights)
+vec3 bsdfLight(vec3 view, vec3 l, vec3 n, Material material, float eta_i, float eta_o, bool refracted, Facets facets, uint state, float light_density) {
+    vec3 throughputs[6];
+    float pdfs[6];
+    BSDF(view, l, n, material, eta_i, eta_o, refracted, facets, state, throughputs, pdfs);
+    vec3 total = vec3(0.0);
+    for (int k = 0; k < 6; k++) {
+        if (pdfs[k] > 0.0) total += throughputs[k] * pdfs[k] * (light_density > 0.0 ? light_density / (light_density + pdfs[k]) : 1.0);
+    }
+    return total;
+}
+
 // front and behind: the extinction on each side of the face
 SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float eta_i, float eta_o, Ray camera_ray, uint init_random_state, Facets facets, vec3 smooth_n, vec3 geometry_n, float geometry_offset, vec2 light_offset) {
     // The sky counts as one light more
@@ -428,22 +440,14 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
         vec3 l = dir / len;
         // Apply inverse square law
         vec3 brightness = light.color * intensity / max(len * len, BIAS);
-        // Calculate BSDF for light: each lobe's throughput times its PDF_lobe, the lobes that don't reach it left out
+        // Each lobe's throughput times its PDF_lobe, the lobes that don't reach it left out
         // The light across the face by the geometry normal reaches the lobes that refract or, translucent, pass through
         bool refracted = dot(geometry_n, - camera_ray.unit_direction) * dot(geometry_n, l) <= 0.0;
-        vec3 throughputs[6];
-        float pdfs[6];
-        BSDF(camera_ray.unit_direction, l, smooth_n, material, eta_i, eta_o, refracted, facets, init_random_state, throughputs, pdfs);
         // An area light's point weighed against each lobe's sampling of it by the balance heuristic, as FlexKernels'
         // walk weighs it, the emission the lobe's ray meets taking the rest; a point light, which no ray meets, in full
         // => w_light = p_light / (p_light + PDF_lobe), p_light = d^2 / (A * n * cos_l)
         float light_density = AREA_LIGHTS && light.is_area_light == 1.0 ? len * len / max(intensity, BIAS) : 0.0;
-        vec3 color_with_smooth = vec3(0.0);
-        for (int i = 0; i < 6; i++) {
-            if (pdfs[i] > 0.0) color_with_smooth += throughputs[i] * pdfs[i]
-                * (light.is_area_light == 1.0 ? light_density / (light_density + pdfs[i]) : 1.0);
-        }
-        vec3 color_for_light = color_with_smooth * brightness;
+        vec3 color_for_light = bsdfLight(camera_ray.unit_direction, l, smooth_n, material, eta_i, eta_o, refracted, facets, init_random_state, light_density) * brightness;
         float w_i = rgb_to_greyscale(color_for_light);
         // Skip light if its contribution is too small
         if (w_i <= BIAS) {
@@ -468,13 +472,7 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
         vec3 l = skyDirection(random_state);
         float density = skyDensity(l);
         bool refracted = dot(geometry_n, - camera_ray.unit_direction) * dot(geometry_n, l) <= 0.0;
-        vec3 throughputs[6];
-        float pdfs[6];
-        BSDF(camera_ray.unit_direction, l, smooth_n, material, eta_i, eta_o, refracted, facets, init_random_state, throughputs, pdfs);
-        vec3 color = vec3(0.0);
-        for (int i = 0; i < 6; i++) {
-            if (density > 0.0 && pdfs[i] > 0.0) color += throughputs[i] * pdfs[i] / (density + pdfs[i]);
-        }
+        vec3 color = density > 0.0 ? bsdfLight(camera_ray.unit_direction, l, smooth_n, material, eta_i, eta_o, refracted, facets, init_random_state, density) / density : vec3(0.0);
         color *= env_map_sample(l);
         float w_i = rgb_to_greyscale(color);
         Random random_value = pcg(random_state);
