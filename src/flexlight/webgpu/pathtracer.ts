@@ -121,6 +121,7 @@ interface EngineState {
   coat: boolean;
   dispersion: boolean;
   roughGlass: boolean;
+  lamps: boolean;
   absorption: boolean;
   straightThrough: boolean;
   sky: boolean;
@@ -155,7 +156,7 @@ export class PathTracerWGPU extends RendererWGPU {
   private previousCamera: Array<number> = [];
   private framesAtRest: number = 0;
   private engineState: EngineState = {
-    temporal: false, restir: false, translucent: false, sheen: false, anisotropic: false, coat: false, dispersion: false, roughGlass: false, absorption: false, straightThrough: false, sky: true,
+    temporal: false, restir: false, translucent: false, sheen: false, anisotropic: false, coat: false, dispersion: false, roughGlass: false, lamps: true, absorption: false, straightThrough: false, sky: true,
     environmentMap: undefined, renderResolution: 0, antialiasing: undefined
   };
 
@@ -176,7 +177,7 @@ export class PathTracerWGPU extends RendererWGPU {
     await undefined;
     if (!this.references) return;
     const references = await this.requestWebGPUReferences();
-    if (this.references !== undefined && !this.config.restir) this.compileCompute(references.device, this.createBindGroupLayouts(references.device), this.scene.sky);
+    if (this.references !== undefined && !this.config.restir) this.compileCompute(references.device, this.createBindGroupLayouts(references.device), this.scene.sky, this.scene.lamps);
     return references;
   }
 
@@ -415,8 +416,8 @@ export class PathTracerWGPU extends RendererWGPU {
     }
   }
 
-  private compileCompute(device: GPUDevice, bindGroupLayouts: PathTracerBindGroupLayouts, sky: boolean = this.engineState.sky) {
-    const compute = { entryPoint: "compute", constants: { RESTIR_USED: 0, TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), ROUGH_GLASS: Number(this.engineState.roughGlass), ABSORPTION: Number(this.engineState.absorption), STRAIGHT_THROUGH: Number(this.engineState.straightThrough), SKY: Number(sky) } };
+  private compileCompute(device: GPUDevice, bindGroupLayouts: PathTracerBindGroupLayouts, sky: boolean = this.engineState.sky, lamps: boolean = this.engineState.lamps) {
+    const compute = { entryPoint: "compute", constants: { RESTIR_USED: 0, TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), ROUGH_GLASS: Number(this.engineState.roughGlass), LAMPS: Number(lamps), ABSORPTION: Number(this.engineState.absorption), STRAIGHT_THROUGH: Number(this.engineState.straightThrough), SKY: Number(sky) } };
     const key = JSON.stringify(compute);
     let compiled = this.compiled.get(key);
     if (compiled?.device !== device) {
@@ -472,6 +473,8 @@ export class PathTracerWGPU extends RendererWGPU {
     this.engineState.coat = this.scene.coat;
     this.engineState.dispersion = this.scene.dispersion;
     this.engineState.roughGlass = this.scene.roughGlass;
+    // One path tracer alone compiles for the start, with point lights in only where one shines by now, as a second doubles the wait
+    this.engineState.lamps = this.scene.lamps;
     this.engineState.absorption = this.scene.absorption;
     this.engineState.straightThrough = this.scene.straightThrough;
     // An environment loaded after the start is uploaded by preparing the engine again
@@ -480,7 +483,7 @@ export class PathTracerWGPU extends RendererWGPU {
 
     const bindGroupLayouts = this.createBindGroupLayouts(device);
     const pipelines = this.createPipelines(device, bindGroupLayouts);
-    this.restir = this.engineState.restir ? new ReSTIR(device, PATHTRACER_COMPUTE_SHADER, [bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout], { TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), ROUGH_GLASS: Number(this.engineState.roughGlass), ABSORPTION: Number(this.engineState.absorption), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) }) : undefined;
+    this.restir = this.engineState.restir ? new ReSTIR(device, PATHTRACER_COMPUTE_SHADER, [bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout], { TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), ROUGH_GLASS: Number(this.engineState.roughGlass), LAMPS: Number(this.engineState.lamps), ABSORPTION: Number(this.engineState.absorption), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) }) : undefined;
     // Each frame gives the render passes its attachment to write into
     const renderPassDescriptor: GPURenderPassDescriptor = { colorAttachments: [] };
     // Create uniform buffer for shader uniforms, calculate uniform buffer size
@@ -529,17 +532,19 @@ export class PathTracerWGPU extends RendererWGPU {
     if (!this.isRunning) return;
     // Once the scene gains or loses its sky, it is drawn on by the path tracer it has until the other one has compiled, a new
     // environment map then uploaded by preparing the engine again. ReSTIR's passes hold the sky in either case
-    const { sky } = this.scene;
-    if (this.engineState.sky !== sky) {
-      const ready = this.engineState.restir ? undefined : this.compileCompute(device, bindGroupLayouts, sky).ready;
+    const { sky, lamps } = this.scene, skyChanged = this.engineState.sky !== sky;
+    // So it is with its first point light and its last one, for which ReSTIR's passes compile anew
+    if (skyChanged || !this.engineState.restir && this.engineState.lamps !== lamps) {
+      const ready = this.engineState.restir ? undefined : this.compileCompute(device, bindGroupLayouts, sky, lamps).ready;
       if (ready || this.engineState.restir) {
         pipelines.computePipeline = ready;
         this.engineState.sky = sky;
-        if (sky) this.engineState.environmentMap = undefined;
+        if (ready) this.engineState.lamps = lamps;
+        if (skyChanged && sky) this.engineState.environmentMap = undefined;
       }
     }
     // Check if recompile is required
-    if (this.engineState.temporal !== this.config.temporal || this.engineState.restir !== this.config.restir || this.engineState.renderResolution !== this.config.renderResolution || this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.coat !== this.scene.coat || this.engineState.dispersion !== this.scene.dispersion || this.engineState.roughGlass !== this.scene.roughGlass || this.engineState.absorption !== this.scene.absorption || this.engineState.straightThrough !== this.scene.straightThrough || (this.engineState.environmentMap !== this.scene.environmentMap && (this.engineState.sky || !sky))) {
+    if (this.engineState.temporal !== this.config.temporal || this.engineState.restir !== this.config.restir || this.engineState.renderResolution !== this.config.renderResolution || this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.coat !== this.scene.coat || this.engineState.dispersion !== this.scene.dispersion || this.engineState.roughGlass !== this.scene.roughGlass || this.engineState.restir && this.engineState.lamps !== lamps || this.engineState.absorption !== this.scene.absorption || this.engineState.straightThrough !== this.scene.straightThrough || (this.engineState.environmentMap !== this.scene.environmentMap && (this.engineState.sky || !sky))) {
       // Unbind GPUBuffers
       Prototype.triangleManager.releaseGPUBuffer();
       Prototype.BVHManager.releaseGPUBuffer();
