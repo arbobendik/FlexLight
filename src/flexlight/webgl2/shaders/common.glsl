@@ -191,28 +191,32 @@ float roundingLift(vec3 p, float way) {
     return max(max(max(abs(p.x), abs(p.y)), abs(p.z)), way) * exp2(-21.0);
 }
 
-// Simplified Moeller-Trumbore algorithm for detecting only forward facing triangles, or both sides if two_sided
-bool moellerTrumboreCull(vec3 a, vec3 b, vec3 c, Ray ray, float l, bool two_sided) {
+// The share of a triangle by which each of its edges is let out
+const float EDGE_ROOM = exp2(-14.0);
+
+// Where a ray meets a triangle: the weights of b and c and the distance along the ray, 0 for no hit. By Moeller and Trumbore, each
+// edge let out a little: triangles that share an edge overlap there, where a gap let light through. One lower, seen along the ray,
+// than 2^-18 of the way to a is no hit, as its place would be rounding, and the ones beside it are met
+vec3 rayTriangle(vec3 a, vec3 b, vec3 c, Ray ray, float l, bool two_sided) {
     vec3 edge1 = b - a;
     vec3 edge2 = c - a;
     vec3 pvec = cross(ray.unit_direction, edge2);
     float det = dot(edge1, pvec);
     float inv_det = 1.0 / det;
-    if ((two_sided ? abs(det) : det) < BIAS) {
-        return false;
-    }
     vec3 tvec = ray.origin - a;
     float u = dot(tvec, pvec) * inv_det;
-    if (u < BIAS || u > 1.0) {
-        return false;
+    float rounding = exp2(-20.0) * sqrt(dot(tvec, tvec) * (dot(edge1, edge1) + dot(edge2, edge2))) * abs(inv_det);
+    if (!(rounding <= 0.25) || !(two_sided || det > 0.0) || u < - EDGE_ROOM || u > 1.0 + EDGE_ROOM) {
+        return vec3(0.0);
     }
     vec3 qvec = cross(tvec, edge1);
     float v = dot(ray.unit_direction, qvec) * inv_det;
-    if (v < BIAS || u + v > 1.0) {
-        return false;
+    if (v < - EDGE_ROOM || u + v > 1.0 + EDGE_ROOM) {
+        return vec3(0.0);
     }
     float s = dot(edge2, qvec) * inv_det;
-    return (s <= l && s > BIAS);
+    float first = clamp(u, 0.0, 1.0);
+    return s <= l && s > BIAS ? vec3(first, clamp(v, 0.0, 1.0 - first), s) : vec3(0.0);
 }
 
 // Bounding volume intersection test
@@ -265,14 +269,14 @@ bool shadowTraverseTriangleBVH(uint instance_index, Ray ray, float l, bool two_s
         vec4 bv2 = access_triangle_bounding_vertices(vertex_offset + 2u);
 
         if (indicator_and_children.x == 0u) {
-            if (any(notEqual(uvec2(instance_index, indicator_and_children.y), skip)) && moellerTrumboreCull(bv0.xyz, vec3(bv0.w, bv1.xy), vec3(bv1.zw, bv2.x), t_ray, max_len, two_sided)) {
+            if (any(notEqual(uvec2(instance_index, indicator_and_children.y), skip)) && rayTriangle(bv0.xyz, vec3(bv0.w, bv1.xy), vec3(bv1.zw, bv2.x), t_ray, max_len, two_sided).z != 0.0) {
                 return true;
             }
 
             if (indicator_and_children.z != UINT_MAX) {
                 vec4 bv3 = access_triangle_bounding_vertices(vertex_offset + 3u);
                 vec4 bv4 = access_triangle_bounding_vertices(vertex_offset + 4u);
-                if (any(notEqual(uvec2(instance_index, indicator_and_children.z), skip)) && moellerTrumboreCull(bv2.yzw, bv3.xyz, vec3(bv3.w, bv4.xy), t_ray, max_len, two_sided)) {
+                if (any(notEqual(uvec2(instance_index, indicator_and_children.z), skip)) && rayTriangle(bv2.yzw, bv3.xyz, vec3(bv3.w, bv4.xy), t_ray, max_len, two_sided).z != 0.0) {
                     return true;
                 }
             }

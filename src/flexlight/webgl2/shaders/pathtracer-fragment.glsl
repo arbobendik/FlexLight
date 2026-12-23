@@ -3,39 +3,6 @@
 uniform sampler2D accumulated;
 uniform float accumulation_count;
 
-struct Intersect {
-    vec2 uv;
-    float dist;
-};
-
-Intersect moellerTrumbore(vec3 a, vec3 b, vec3 c, Ray ray, float l) {
-    vec3 edge1 = b - a;
-    vec3 edge2 = c - a;
-    vec3 pvec = cross(ray.unit_direction, edge2);
-    float det = dot(edge1, pvec);
-    if (abs(det) < BIAS) {
-        return Intersect(vec2(0.0, 0.0), 0.0);
-    }
-    float inv_det = 1.0 / det;
-    vec3 tvec = ray.origin - a;
-    float u = dot(tvec, pvec) * inv_det;
-    if (u < BIAS || u > 1.0) {
-        return Intersect(vec2(0.0, 0.0), 0.0);
-    }
-    vec3 qvec = cross(tvec, edge1);
-    float v = dot(ray.unit_direction, qvec) * inv_det;
-    float uv_sum = u + v;
-    if (v < BIAS || uv_sum > 1.0) {
-        return Intersect(vec2(0.0, 0.0), 0.0);
-    }
-    float s = dot(edge2, qvec) * inv_det;
-    if (s <= l && s > BIAS) {
-        return Intersect(vec2(u, v), s);
-    } else {
-        return Intersect(vec2(0.0, 0.0), 0.0);
-    }
-}
-
 // Ray sphere intersection test, where the ray enters it, or if inside where a ray that starts in it leaves it
 float raySphere(vec3 center, float radius, Ray ray, float max_len, bool inside) {
     vec3 L = center - ray.origin;
@@ -106,22 +73,22 @@ Hit traverseTriangleBVH(uint instance_index, Ray ray, float max_len) {
         if (indicator_and_children.x == 0u) {
             // Run Moeller-Trumbore algorithm for both triangles
             // Test if ray even intersects
-            Intersect intersect0 = moellerTrumbore(bv0.xyz, vec3(bv0.w, bv1.xy), vec3(bv1.zw, bv2.x), t_ray, hit.dist * len_factor);
-            if (intersect0.dist != 0.0) {
+            vec3 intersect0 = rayTriangle(bv0.xyz, vec3(bv0.w, bv1.xy), vec3(bv1.zw, bv2.x), t_ray, hit.dist * len_factor, true);
+            if (intersect0.z != 0.0) {
                 // Calculate intersection point
-                hit.dist = intersect0.dist * len_factor_inv;
-                hit.uv = intersect0.uv;
+                hit.dist = intersect0.z * len_factor_inv;
+                hit.uv = intersect0.xy;
                 hit.instance_index = instance_index;
                 hit.triangle_index = triangle_instance_offset / TRIANGLE_SIZE + indicator_and_children.y;
             }
 
             if (indicator_and_children.z != UINT_MAX) {
                 // Test if ray even intersects
-                Intersect intersect1 = moellerTrumbore(bv2.yzw, bv3.xyz, vec3(bv3.w, bv4.xy), t_ray, hit.dist * len_factor);
-                if (intersect1.dist != 0.0) {
+                vec3 intersect1 = rayTriangle(bv2.yzw, bv3.xyz, vec3(bv3.w, bv4.xy), t_ray, hit.dist * len_factor, true);
+                if (intersect1.z != 0.0) {
                     // Calculate intersection point
-                    hit.dist = intersect1.dist * len_factor_inv;
-                    hit.uv = intersect1.uv;
+                    hit.dist = intersect1.z * len_factor_inv;
+                    hit.uv = intersect1.xy;
                     hit.instance_index = instance_index;
                     hit.triangle_index = triangle_instance_offset / TRIANGLE_SIZE + indicator_and_children.z;
                 }
