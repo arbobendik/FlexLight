@@ -15,7 +15,10 @@
 // A lamp 1000 away and only 2 degrees above the floor, whose light meets again at once whatever part of the floor its rays start
 // below, lights it by 0.5 near the origin (argument low), seen from 30 above (argument lowaway) and turned and moved by 30
 // (argument lowmid), and the leaf there by half of that (argument lowleafmid).
-export const LAMPLIT = { edge: 0.1956, near: 0.5, cut: 0.2379, under: 0, underback: 0, ball: 0.2091, nearfar: 0.5, cutfar: 0.2379, low: 0.5, lowaway: 0.5, lowmid: 0.5, lowleafmid: 0.25, shut: 0, shutfar: 0 };
+// A mirror in the floor's place shows three lamps in one line above it, the last two overlapping (argument lamps): lamps are
+// clear, so each adds its radiance I / (PI r^2), 0.5 + 0.25 + 0.125. Or the first one before a face that emits 0.25 (argument
+// glow).
+export const LAMPLIT = { edge: 0.1956, near: 0.5, cut: 0.2379, under: 0, underback: 0, ball: 0.2091, nearfar: 0.5, cutfar: 0.2379, low: 0.5, lowaway: 0.5, lowmid: 0.5, lowleafmid: 0.25, shut: 0, shutfar: 0, lamps: 0.875, glow: 0.75 };
 export const placed = (name) => name.endsWith("far") ? 300 : name.endsWith("mid") ? 30 : 0, away = (name) => name === "lowaway" ? 30 : 3;
 const square = ([x, y], [u, v], z, up) => [[[x, y, z], [u, y, z], [u, v, z]], [[x, y, z], [u, v, z], [x, v, z]]].flatMap(([a, b, c]) =>
   [...a, ...(up > 0 ? b : c), ...(up > 0 ? c : b), 0, 0, up, 0, 0, up, 0, 0, up, 0, 0, 0, 0, 0, 0]);
@@ -54,6 +57,12 @@ export const instanceLamplit = async (F, scene, name) => {
     const angle = 2 * Math.PI / 180, leaf = name.startsWith("lowleaf"), albedo = leaf ? new F.Vector(0.5, 0.5, 0.5) : white;
     await instance(square([-1, -1], [1, 1], 0, 1), new F.Material(albedo, black, 1, 0, 0, 1, undefined, undefined, undefined, leaf ? albedo : undefined), "floor");
     return lamp([1000 * Math.cos(angle), 0, 1000 * Math.sin(angle)], 5e5 * Math.PI / Math.sin(angle), 1);
+  }
+  if (name === "lamps" || name === "glow") {
+    await instance(square([-1, -1], [1, 1], 0, 1), new F.Material(white, black, 0, 1, 0), "mirror");
+    if (name === "glow") await instance(square([-1, -1.5], [2, 1], 8, -1), new F.Material(black, new F.Vector(0.25, 0.25, 0.25), 1, 0, 0, 1), "glow");
+    for (const [z, radius, radiance] of [[5, 0.2, 0.5], [8, 0.5, 0.25], [8.2, 0.5, 0.125]].slice(0, name === "glow" ? 1 : 3)) lamp([0, 0, z], radiance * Math.PI * radius ** 2, radius);
+    return;
   }
   for (const [label, triangles, albedo] of [["plate", square([-3, -3], [0.2, 3], 4, -1), black], ["floor", square([-1, -1], [1, 1], 0, 1), white]].slice(Number(near)))
     await instance(triangles, new F.Material(albedo, black, 1, 0, 0, 1), label);

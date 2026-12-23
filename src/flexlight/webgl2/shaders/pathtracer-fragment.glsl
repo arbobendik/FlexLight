@@ -36,8 +36,8 @@ Intersect moellerTrumbore(vec3 a, vec3 b, vec3 c, Ray ray, float l) {
     }
 }
 
-// Ray sphere intersection test.
-float raySphere(vec3 center, float radius, Ray ray, float max_len) {
+// Ray sphere intersection test, where the ray enters it, or if inside where a ray that starts in it leaves it
+float raySphere(vec3 center, float radius, Ray ray, float max_len, bool inside) {
     vec3 L = center - ray.origin;
     float tca = dot(L, ray.unit_direction);
 
@@ -54,7 +54,7 @@ float raySphere(vec3 center, float radius, Ray ray, float max_len) {
         return t0;
     }
 
-    if (t1 > BIAS && t1 < max_len) {
+    if (inside && t1 > BIAS && t1 < max_len) {
         return t1;
     }
 
@@ -153,7 +153,8 @@ Hit traverseTriangleBVH(uint instance_index, Ray ray, float max_len) {
 }
 
 // Find closest intersection with instances and optionally point lights
-Hit traverseInstanceBVH(Ray ray, bool consider_point_lights) {
+// passed: the lamp the ray goes on from, which it met where it entered it, as it meets every further one; UINT_MAX for none
+Hit traverseInstanceBVH(Ray ray, bool consider_point_lights, uint passed) {
     // Hit object
     // Maximal distance a triangle can be away from the ray origin is POW32 at initialisation
     Hit hit = Hit(vec2(0.0, 0.0), UINT_MAX, UINT_MAX, 0u, POW32);
@@ -178,9 +179,9 @@ Hit traverseInstanceBVH(Ray ray, bool consider_point_lights) {
 
         float dist0 = POW32;
         float dist1 = POW32;
-        if (child0 == UINT_MAX_M1 && consider_point_lights) {
+        if (child0 == UINT_MAX_M1 && consider_point_lights && uint(bv1.y) != passed) {
             // Child 0 is a point light
-            float light_dist = raySphere(bv0.xyz, bv0.w, ray, hit.dist);
+            float light_dist = raySphere(bv0.xyz, bv0.w, ray, hit.dist, passed == UINT_MAX);
             if (light_dist != POW32) {
                 hit.dist = light_dist;
                 hit.is_point_light = 1u;
@@ -191,9 +192,9 @@ Hit traverseInstanceBVH(Ray ray, bool consider_point_lights) {
             dist0 = rayBoundingVolume(bv0.xyz, vec3(bv0.w, bv1.xy), ray, hit.dist);
         }
 
-        if (child1 == UINT_MAX_M1 && consider_point_lights) {
+        if (child1 == UINT_MAX_M1 && consider_point_lights && uint(bv2.w) != passed) {
             // Child 1 is a point light
-            float light_dist = raySphere(vec3(bv1.zw, bv2.x), bv2.y, ray, hit.dist);
+            float light_dist = raySphere(vec3(bv1.zw, bv2.x), bv2.y, ray, hit.dist, passed == UINT_MAX);
             if (light_dist != POW32) {
                 hit.dist = light_dist;
                 hit.is_point_light = 1u;
@@ -745,12 +746,11 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
         if (point_light_lighting && !skip_hit) {
             vec3 point_light = calculatePointLightContrib(hit.instance_index);
             final_color += pathColor(importancy_factor * point_light, spectral_weight, wavelength);
-            direct_light_emission = false;
         }
         // Increment hit iterator
         i = i + 1u;
         // Calculate next intersection
-        hit = traverseInstanceBVH(ray, direct_light_emission);
+        hit = traverseInstanceBVH(ray, direct_light_emission, point_light_lighting ? hit.instance_index : UINT_MAX);
         // Stop loop if there is no intersection and ray goes in the void
         if (hit.instance_index == UINT_MAX) {
             add_ambient = true;
