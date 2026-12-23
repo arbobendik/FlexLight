@@ -40,6 +40,8 @@
 // Under a sheet facing the lamp or away from it the floor stays black, and a ball shades nothing of itself, rasterized (arguments
 // rasterunder, rasterunderback and rasterball).
 // bumped.mjs's floor under normal maps (arguments bumped and rasterbumped) returns the light of the slopes they show.
+// sun.mjs's white floor under its sky at an exposure of 1 / 204000 (argument sun) returns the light of a sky's one bright texel within 2%, and
+// evenly, each half's standard error under 0.001: met by rays' chance alone, it comes as sparks (0.0036).
 // furnace.mjs's sheet whose shading normals lie 108 degrees off its face (argument leaning) hides the light behind it.
 // Its thin plate under a far point light, rasterized (argument rasterleaning), returns 2.5e7 cos(30 deg) / (PI * 4000^2),
 // within 0.5%, as does its box mirrored along x, path traced and rasterized (arguments mirrored and rastermirrored).
@@ -60,6 +62,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bumped } from "./bumped.mjs";
+import { SUNLIT } from "./sun.mjs";
 import { deviation } from "./cylinder.mjs";
 import { FACES } from "./faces.mjs";
 import { BRIGHT } from "./bright.mjs";
@@ -274,6 +277,8 @@ if (${HIDDEN}) {
     return image;
   });
   if (${CASE === "rasterbumped"}) engine.renderer = "rasterizer";
+} else if (${CASE === "sun"}) {
+  await (await import("/test/sun.mjs")).instanceSun(F, engine.scene, 1, 1 / 204000);
 } else if (${CASE === "cylinder"}) {
   await (await import("/test/cylinder.mjs")).instanceCylinders(F, engine.scene);
 } else if (${COATED !== undefined}) {
@@ -366,6 +371,7 @@ const server = createServer((req, res) => {
       const WHITE = GLOSSY || SQUARE && !COATED && CASE !== "sheen" && CASE !== "velvet", within = (v, error, truth) => WHITE ? v / truth > 0.99 && v / truth - 1 < 0.5 / 255 / truth : FURNACE ? Math.abs(v - truth) < 4 * error : Math.abs(v / truth - 1) < (SQUARE || LEAFBOX || PLATE || MIRRORED ? Math.max(0.005, 0.5 / 255 / truth) : 0.02);
       finish(/SwiftShader/.test(renderer) && (FLOATS ? Math.abs(light / BRIGHT[CASE] - 1) < 0.03 : CLOSED ? mean === 0 : LIT !== undefined ? Math.abs(mean - LIT) <= 0.03 * LIT : HIDDEN || LEANING ? mean < 1e-4 && lit.filter((v) => v > 0).length <= 0.01 * lit.length : CASE === "cylinder" ? deviation(value, SIZE) < 0.02 : RASTER ? Math.abs(difference) < 4 * differenceError
         : BUMPED ? bumped(lit, SIZE)
+        : CASE === "sun" ? (console.log(`sun ${mean.toFixed(4)} of ${(SUNLIT / 800).toFixed(4)}`), Math.abs(mean * 800 / SUNLIT - 1) < 0.02 && Math.max(leftError, rightError) < 0.001)
         : PANE ? mean > 0.5 * 5 * Math.SQRT1_2 / (Math.PI * 4.5)
         : DISPERSIVE ? channels.every(([m, e]) => Math.abs(m - 0.5) < 4 * e && e * SIZE < 0.01)
         : COATED ? channels.every(([m], k) => within(m, 0, 0.9 * COATED[k]))
@@ -375,7 +381,7 @@ const server = createServer((req, res) => {
     return;
   }
   if (req.url === "/") return res.setHeader("Content-Type", "text/html"), res.end(PAGE);
-  if (!req.url.startsWith("/public/build/") && !/^\/test\/(bright|bumped|cylinder|faces|lamplit|moved|origin|solid)\.mjs$/.test(req.url)) return res.writeHead(404), res.end();
+  if (!req.url.startsWith("/public/build/") && !/^\/test\/(bright|bumped|cylinder|faces|lamplit|moved|origin|solid|sun)\.mjs$/.test(req.url)) return res.writeHead(404), res.end();
   res.setHeader("Content-Type", "text/javascript");
   res.end(readFileSync(new URL(".." + req.url, import.meta.url)));
 }).listen(0, () => {

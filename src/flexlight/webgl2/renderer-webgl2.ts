@@ -70,6 +70,7 @@ interface EngineState {
   anisotropic: boolean;
   coat: boolean;
   roughGlass: boolean;
+  sky: boolean;
 }
 
 const INSTANCE_UINT_SIZE: number = 9;
@@ -91,7 +92,7 @@ export abstract class RendererWGL2 extends Renderer {
   private resizeHook: (() => void) | undefined;
 
   private antialiasingModule: AntialiasingModule | undefined;
-  private engineState: EngineState = { renderResolution: 0, antialiasing: undefined, translucent: false, sheen: false, velvet: false, anisotropic: false, coat: false, roughGlass: false };
+  private engineState: EngineState = { renderResolution: 0, antialiasing: undefined, translucent: false, sheen: false, velvet: false, anisotropic: false, coat: false, roughGlass: false, sky: false };
   // Count of previous frames the last frame has accumulated and camera state they were rendered with
   private accumulationCount: number = 0;
   private accumulationCameraState: Array<number> = [];
@@ -241,7 +242,7 @@ export abstract class RendererWGL2 extends Renderer {
     requestAnimationFrame(() => this.frameCycle(gl, programs, resources, gpuManagers));
   }
 
-  // The shading shader with translucency, anisotropy and light's bounces between facets compiled in for scenes with such a material alone, as the WebGPU path tracer,
+  // The shading shader with translucency, anisotropy and light's bounces between facets compiled in for scenes with such a material alone, the sampling of the sky for scenes with one, as the WebGPU path tracer,
   // read off the scene as it's built, so that a scene set up before rendering compiles it once
   private createShadingProgram(gl: WebGL2RenderingContext): WebGLProgram {
     this.engineState.translucent = this.scene.translucent;
@@ -250,13 +251,14 @@ export abstract class RendererWGL2 extends Renderer {
     this.engineState.anisotropic = this.scene.anisotropic;
     this.engineState.coat = this.scene.coat;
     this.engineState.roughGlass = this.scene.roughGlass;
-    return createFullscreenProgram(gl, this.shadingShader.replace("#version 300 es", `#version 300 es\nconst bool TRANSLUCENT = ${this.engineState.translucent};\nconst bool SHEEN = ${this.engineState.sheen};\nconst bool VELVET = ${this.engineState.velvet};\nconst bool ANISOTROPY = ${this.engineState.anisotropic};\nconst bool COAT = ${this.engineState.coat};\nconst bool ROUGH_GLASS = ${this.engineState.roughGlass};`));
+    this.engineState.sky = this.scene.sky;
+    return createFullscreenProgram(gl, this.shadingShader.replace("#version 300 es", `#version 300 es\nconst bool TRANSLUCENT = ${this.engineState.translucent};\nconst bool SHEEN = ${this.engineState.sheen};\nconst bool VELVET = ${this.engineState.velvet};\nconst bool ANISOTROPY = ${this.engineState.anisotropic};\nconst bool COAT = ${this.engineState.coat};\nconst bool ROUGH_GLASS = ${this.engineState.roughGlass};\nconst bool SKY = ${this.engineState.sky};`));
   }
 
   // Internal render engine Functions
   private frameCycle (gl: WebGL2RenderingContext, programs: RendererWGL2Programs, resources: CanvasSizeDependentResources, gpuManagers: RendererWGL2GPUBufferManagers) {
     if (!this.isRunning) return;
-    if (this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.velvet !== this.scene.velvet || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.coat !== this.scene.coat || this.engineState.roughGlass !== this.scene.roughGlass) {
+    if (this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.velvet !== this.scene.velvet || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.coat !== this.scene.coat || this.engineState.roughGlass !== this.scene.roughGlass || this.engineState.sky !== this.scene.sky) {
       gl.deleteProgram(programs.shadingProgram);
       programs.shadingProgram = this.createShadingProgram(gl);
     }
@@ -290,6 +292,7 @@ export abstract class RendererWGL2 extends Renderer {
     // Rebuild environment map texture if the scene got a new environment map, e.g. after loading asynchronously
     if (gpuManagers.environmentMapGPUManager.source !== this.scene.environmentMap) {
       gl.deleteTexture(gpuManagers.environmentMapGPUManager.gpuResource);
+      gl.deleteTexture(gpuManagers.environmentMapGPUManager.cdf);
       gpuManagers.environmentMapGPUManager = new EnvironmentMapWebGL2(gl, this.scene);
       this.accumulationCameraState = [];
     }
@@ -389,6 +392,7 @@ export abstract class RendererWGL2 extends Renderer {
       ["texture_data", gl.TEXTURE_2D_ARRAY, gpuManagers.textureDataGPUManager.gpuResource],
       ["texture_instance", gl.TEXTURE_2D_ARRAY, gpuManagers.textureInstanceGPUManager.gpuResource],
       ["environment_map", gl.TEXTURE_2D, gpuManagers.environmentMapGPUManager.gpuResource],
+      ["environment_cdf", gl.TEXTURE_2D, gpuManagers.environmentMapGPUManager.cdf],
       ["triangles", gl.TEXTURE_2D_ARRAY, gpuManagers.triangleGPUManager.gpuResource],
       ["triangle_bvh", gl.TEXTURE_2D_ARRAY, gpuManagers.BVHGPUManager.gpuResource],
       ["triangle_bounding_vertices", gl.TEXTURE_2D_ARRAY, gpuManagers.boundingVertexGPUManager.gpuResource],
