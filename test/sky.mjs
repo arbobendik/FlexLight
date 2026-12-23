@@ -4,7 +4,8 @@
 // first frame shows it from that frame on. One given a map while it draws goes on without the sky, no
 // frame held back, until the other one has compiled, and one whose map is taken away shows none from the next picture on. In
 // every frame the size the shaders read is that of the map bound, and a sky is shown only by the path tracer that samples it.
-// A scene without a point light draws by the path tracer with them until the one without has compiled, back once it gets one.
+// A scene without a point light compiles the path tracer without them alone, and draws by it on until the one with them has compiled
+// once it gets one, back once it loses it.
 const constants = new Proxy({}, { get: () => 1 }), tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 const any = () => new Proxy(() => {}, { get: (_, key) => key === "then" ? undefined : any(), apply: () => any() });
 const element = () => ({ style: {}, addEventListener() {}, removeEventListener() {} });
@@ -84,9 +85,9 @@ check("sky after 2 s, frames drawn in the 1 s of the compile", held, 10), check(
 const light = lamp(), byLamps = () => frames.map(({ lamps }) => lamps).filter((lamps, i, all) => lamps !== all[i - 1]);
 engine = await start(undefined, undefined, []); await finish();
 const drawnOn = await draw(1000); await finish(); await draw(500);
-check("no lamp, compiled", compiles.map(({ lamps }) => lamps), [1, 0]), check("no lamp, drawn", byLamps(), [1, 0]), check("no lamp, frames drawn in the 1 s of the compile", drawnOn, 10);
+check("no lamp, compiled", compiles.map(({ lamps }) => lamps), [0]), check("no lamp, drawn", byLamps(), [0]), check("no lamp, frames drawn in the 1 s of the compile", drawnOn, 10);
 engine.scene.addPointLight(light); await draw(500); await finish(); await draw(500);
-check("lamp added, drawn", byLamps(), [1, 0, 1]);
+check("lamp added, drawn", byLamps(), [0, 1]);
 engine.scene.removePointLight(light); await draw(500); await finish(); await draw(500);
-check("lamp taken away, drawn", byLamps(), [1, 0, 1, 0]);
+check("lamp taken away, drawn", byLamps(), [0, 1, 0]);
 process.exit(failed ? 1 : 0);
