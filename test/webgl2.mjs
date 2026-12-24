@@ -22,7 +22,8 @@
 // sheet of glass of IOR 1.5 dispersing, of Abbe number 20 (argument dispersive), returns a half at every wavelength its
 // path draws, the channels' weights each integrating to one over the spectrum: each channel's mean a half within four
 // standard errors of its pixels, and, its wavelength stratified over each pixel's samples, the pixels' spread about it
-// under 0.01 (0.002 measured, the canvas's rounding; 0.019 to 0.031 drawn unstratified).
+// under 0.01 (0.0006 to 0.0015 measured; 0.018 to 0.030 drawn unstratified). Of the averaged light itself, as cards round a half,
+// which lies between two of the 8-bit canvas's steps, down more often than up.
 // solid.mjs's rays aimed from inside closed solids at their edges and corners (argument solid) all meet them, and its plate
 // of triangles of 2 mm leaves the floor beneath it black (arguments plate and rasterplate).
 // furnace.mjs's image seen at its border (argument border) shines white in its last column and half as bright in its last
@@ -73,7 +74,7 @@ import { away, LAMPLIT, placed } from "./lamplit.mjs";
 const [CASE = "backlit", RESTORED] = process.argv.slice(2);
 // The panes' floor, a mean against half the bare floor's, holds at 16 x 16 pixels after 128 frames, far above its noise
 const LAMP_CASE = CASE.replace(/^raster/, ""), LIT = LAMPLIT[LAMP_CASE] ?? FACES[LAMP_CASE], CLOSED = CASE === "solid" || CASE === "plate" || CASE === "rasterplate", LOW = LIT !== undefined || CASE === "glasspane" || CASE === "texturedpane";
-const BORDER = CASE === "border", MOVED = CASE === "moved" || CASE === "origin", BUMPED = CASE === "bumped" || CASE === "rasterbumped";
+const BORDER = CASE === "border", MOVED = CASE === "moved" || CASE === "origin", BUMPED = CASE === "bumped" || CASE === "rasterbumped", BUMPWHITE = CASE === "bumpwhite";
 const SIZE = LIT !== undefined && CASE !== LAMP_CASE ? 256 : LOW ? 16 : 64, FRAMES = CLOSED ? 64 : LIT !== undefined ? CASE !== LAMP_CASE ? 16 : 1364 : LOW || BORDER || MOVED || BUMPED || CASE in BRIGHT ? 128 : CASE === "leafbox" ? 340 : 1364, S = 2 / Math.hypot(2, 0.25);
 const ANISO = { aniso: 1, anisoturned: 1, anisolimit: 1, sheen: 0.2671, velvet: 0.2800 }[CASE];
 // furnace.mjs's coats over the square's base, each channel's value
@@ -85,8 +86,8 @@ const GLASS = { glassemitter: [0.864, 0.8, 2, -0.8, 7], glassthrough: [0.864 * 0
 const HIDDEN = CASE === "hidden", SQUARE = CASE === "scaled" || CASE === "rasterscaled" || ANISO !== undefined
   || COATED !== undefined, RASTER = CASE === "rasterscaled";
 const GLOSSY = CASE === "glossy", DISPERSIVE = CASE === "dispersive", FROSTED = CASE === "frosted", LEANING = CASE === "leaning", PLATE = CASE === "rasterleaning", MIRRORED = CASE === "mirrored" || CASE === "rastermirrored";
-const LEAFBOX = CASE === "leafbox", FLOATS = CASE in BRIGHT, PANE = CASE === "glasspane" || CASE === "texturedpane";
-const FURNACE = CASE !== "backlit" && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !MIRRORED && !BORDER && !MOVED && !GLASS && !LEAFBOX && !BUMPED, [LEFT, RIGHT] = MOVED ? [1, 1] : LEAFBOX ? [0.9, 0.9] : BORDER ? [1, 0.5] : PLATE || MIRRORED ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 1), 0.9 * (ANISO ?? 1)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? k : CASE === "changed" ? k * FRAMES / (FRAMES + 6) : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S));
+const LEAFBOX = CASE === "leafbox", FLOATS = CASE in BRIGHT || BUMPWHITE || DISPERSIVE, PANE = CASE === "glasspane" || CASE === "texturedpane";
+const FURNACE = CASE !== "backlit" && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !MIRRORED && !BORDER && !MOVED && !GLASS && !LEAFBOX && !BUMPED && !BUMPWHITE, [LEFT, RIGHT] = MOVED ? [1, 1] : LEAFBOX ? [0.9, 0.9] : BORDER ? [1, 0.5] : PLATE || MIRRORED ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 1), 0.9 * (ANISO ?? 1)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? k : CASE === "changed" ? k * FRAMES / (FRAMES + 6) : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S));
 const PAGE = `<!doctype html><style>canvas { width: ${SIZE}px; height: ${SIZE}px }</style><canvas></canvas><script type="module">
 // The drawing buffer is kept for the readback after the last frame, of the canvas WebGL2 replaces the page's with,
 // every animation frame's callbacks dropped once the renderer has rendered a fixed count, its own count, not the
@@ -274,8 +275,14 @@ if (${HIDDEN}) {
   if (${LAMP_CASE in FACES}) await (await import("/test/faces.mjs")).instanceFace(F, engine.scene, "${LAMP_CASE}");
   else await (await import("/test/lamplit.mjs")).instanceLamplit(F, engine.scene, "${LAMP_CASE}");
   if (${CASE !== LAMP_CASE}) engine.renderer = "rasterizer";
-} else if (${FLOATS}) {
+} else if (${CASE in BRIGHT}) {
   await (await import("/test/bright.mjs")).instanceBright(F, engine.scene, "${CASE}");
+} else if (${BUMPWHITE}) {
+  // White matte floor painted 53 degrees aslant over black ground, under a uniform white sky of 1 (texels * 255 = 1)
+  const sheet = (z) => [[[-1, -1], [1, -1], [1, 1]], [[-1, -1], [1, 1], [-1, 1]]].flatMap((t) => [...t.flatMap((c) => [...c, z]), 0, 0, 1, 0, 0, 1, 0, 0, 1, ...t.flat().map((c) => 0.5 + 0.2 * c)]);
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: sheet(-0.01), material: material(0, 0), label: "ground" }));
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: sheet(0), material: material(1, 0), label: "bumps" })).normal = new F.NormalTexture(await image(230, 128, 204));
+  engine.scene.environmentMap = { imageArray: new Float16Array(4 * 2 * 3).fill(1 / 255), imageSize: new F.Vector(4, 2), gamma: 1, exposure: 1 };
 } else if (${MOVED}) {
   await (await import("/test/${CASE}.mjs"))["${CASE === "origin" ? "instanceOrigin" : "instanceMoved"}"](F, engine.scene);
 } else if (${BUMPED}) {
@@ -359,7 +366,7 @@ const server = createServer((req, res) => {
       const lit = Array.from({ length: SIZE * SIZE }, (_, p) => value(p)), mean = lit.reduce((a, b) => a + b) / lit.length;
       // Each channel's mean over the image and its standard error
       const channels = [0, 1, 2].map((k) => {
-        const v = Array.from({ length: SIZE * SIZE }, (_, p) => pixels[4 * p + k] / 255);
+        const v = Array.from({ length: SIZE * SIZE }, (_, p) => DISPERSIVE ? floats[4 * p + k] : pixels[4 * p + k] / 255);
         const m = v.reduce((a, b) => a + b) / v.length;
         return [m, Math.sqrt(v.reduce((a, x) => a + (x - m) ** 2, 0) / v.length / v.length)]; });
       if (DISPERSIVE) console.log(`channels ${channels.map(([m, e]) => `${m.toFixed(4)} ± ${e.toFixed(4)}`).join(", ")}`
@@ -367,7 +374,9 @@ const server = createServer((req, res) => {
       if (COATED) console.log(`channels ${channels.map(([m]) => m.toFixed(4)).join(", ")} of `
         + COATED.map((c) => (0.9 * c).toFixed(4)).join(", "));
       const light = floats.reduce((a, v, i) => a + (i % 4 ? 0 : v), 0) / SIZE ** 2;
-      if (FLOATS) console.log(`light ${light.toFixed(1)} of ${BRIGHT[CASE].toFixed(1)}`);
+      const bumpError = BUMPWHITE ? Math.sqrt(Array.from({ length: SIZE * SIZE }, (_, p) => (floats[4 * p] - light) ** 2).reduce((a, b) => a + b, 0) / SIZE ** 4) : 0;
+      if (CASE in BRIGHT) console.log(`light ${light.toFixed(1)} of ${BRIGHT[CASE].toFixed(1)}`);
+      if (BUMPWHITE) console.log(`bumpwhite ${light.toFixed(4)} ± ${bumpError.toFixed(4)} of 1`);
       if (CLOSED) console.log(`${lit.filter((v) => v > 0).length} of ${lit.length} pixels lit`);
       if (LIT !== undefined) console.log(`lamplit ${mean.toFixed(4)} of ${LIT}`);
       if (PANE) console.log(`floor ${mean.toFixed(4)}`);
@@ -375,7 +384,7 @@ const server = createServer((req, res) => {
       if (GLASS) console.log(`channels ${channels.map(([m]) => m.toFixed(4)).join(", ")} of `
         + TINT.map((a) => (GLASS[0] * a ** GLASS[1]).toFixed(4)).join(", "));
       const WHITE = GLOSSY || SQUARE && !COATED && CASE !== "sheen" && CASE !== "velvet", within = (v, error, truth) => WHITE ? v / truth > 0.99 && v / truth - 1 < 0.5 / 255 / truth : FURNACE ? Math.abs(v - truth) < 4 * error : Math.abs(v / truth - 1) < (SQUARE || LEAFBOX || PLATE || MIRRORED ? Math.max(0.005, 0.5 / 255 / truth) : 0.02);
-      finish(/SwiftShader/.test(renderer) && (FLOATS ? Math.abs(light / BRIGHT[CASE] - 1) < 0.03 : CLOSED ? mean === 0 : LIT !== undefined ? Math.abs(mean - LIT) <= 0.03 * LIT : HIDDEN || LEANING ? mean < 1e-4 && lit.filter((v) => v > 0).length <= 0.01 * lit.length : CASE === "cylinder" ? deviation(value, SIZE) < 0.02 : RASTER ? Math.abs(difference) < 4 * differenceError
+      finish(/SwiftShader/.test(renderer) && (CASE in BRIGHT ? Math.abs(light / BRIGHT[CASE] - 1) < 0.03 : BUMPWHITE ? Math.abs(light - 1) <= 4 * bumpError + 1e-4 : CLOSED ? mean === 0 : LIT !== undefined ? Math.abs(mean - LIT) <= 0.03 * LIT : HIDDEN || LEANING ? mean < 1e-4 && lit.filter((v) => v > 0).length <= 0.01 * lit.length : CASE === "cylinder" ? deviation(value, SIZE) < 0.02 : RASTER ? Math.abs(difference) < 4 * differenceError
         : BUMPED ? bumped(lit, SIZE)
         : CASE === "groove" ? grooved(lit, SIZE, 6)
         : CASE === "sun" ? (console.log(`sun ${mean.toFixed(4)} of ${(SUNLIT / 800).toFixed(4)}`), Math.abs(mean * 800 / SUNLIT - 1) < 0.02 && Math.max(leftError, rightError) < 0.001)
