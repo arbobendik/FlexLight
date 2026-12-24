@@ -146,7 +146,7 @@ const TINT = [0.0593, 0.0498, 0.0450];
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.6652, 0.2577, 0.1242], coatleaf: [1, 1, 1] };
 // The glass's value where it absorbs nothing, the way through it, a lamp's less 2 / 3 of its radius, its depth, 0 of a plane, what lies in or behind it, and the bounces
 const FROST = MATERIAL === "glassfrosted" || MATERIAL === "glasspanel", TINTS = FROST ? [0.97, 0.84, 0.67] : [0.9, 0.5, 0.2];
-const GLASS = { glassemitter: [0.864, 0.8, 2, -0.8, 7], glassthrough: [0.864 * 0.96, 0.8, 0.8, -1, 2], glasslamp: [3.84 / (Math.PI * 1.16 ** 1.5),
+const GLASS = { glassemitter: [0.864, 0.8, 2, -0.8, 7], glassthrough: [0.864 * 0.96, 0.8, 0.8, -1, 2], glasslast: [0.864 * 0.96, 0.8, 0.8, -1, 1], glasslamp: [3.84 / (Math.PI * 1.16 ** 1.5),
   0.5 + 1.16 ** 0.5 - 0.02 / 3, 2, -0.5, 1], glassfrosted: [0.4984, 4 - 0.1 / 3, 5, 0, 0], glasspanel: [0.4984, 0, 0, 0, 7], glasswall: [12 / (Math.PI * 6.25), 0.625 - 0.02 / 3, 1, 0, 7], glasslayer: [12 / (Math.PI * 6.25), 0.625 - 0.02 / 3, 1, 0, 7], glassopen: [12 / (Math.PI * 6.25), 0, 0, 0, 7] }[MATERIAL];
 // The channels' values a coat or the dispersive prism meets
 const CHANNELS = MATERIAL === "dispersive" ? [1, 1, 1] : COATED[MATERIAL];
