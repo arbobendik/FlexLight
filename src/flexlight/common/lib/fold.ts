@@ -33,6 +33,7 @@ const literal = (expression: string, known: Map<string, string>): string | undef
     for (let before = ""; before !== e;) {
         before = e;
         e = e.replace(/(?<!\w)\((true|false)\)/g, "$1").replace(new RegExp(`(?<!\\w)\\((${NUMBER})\\)`, "g"), "$1").replace(/!true/g, "false").replace(/!false/g, "true");
+        e = e.replace(/select\(([^(),]+),([^(),]+),(true|false)\)/g, (_, a, b, c) => c === "true" ? b : a);
         e = e.replace(COMPARED, (_, a, operator, b) => {
             const x = parseFloat(a), y = parseFloat(b);
             return String(operator === "==" ? x === y : operator === "!=" ? x !== y : operator === "<" ? x < y : operator === ">" ? x > y : operator === "<=" ? x <= y : x >= y);
@@ -62,6 +63,9 @@ const written = (body: Array<Statement>, writers: Set<string>): Array<string> =>
     if (words.some((name) => writers.has(name))) return words;
     return [...Array.from(s.matchAll(/&\(*(\w+)/g), ([, name]) => name!), SET.exec(s)?.[2] ?? /^\w+/.exec(s)?.[0] ?? ""];
 });
+
+const continues = (body: Array<Statement>): boolean => body.some((s) => typeof s === "string" ? s === "continue;"
+    : !/^(?:loop|for\b|while\b)/.test(s.head) && (continues(s.body) || continues(s.other ?? [])));
 
 // Follows a body with the literals its variables hold, leaving out the branches they rule out. Returns what holds at its end,
 // nothing where that is never reached; ways out of the innermost loop go to breaks
@@ -99,11 +103,19 @@ const fold = (body: Array<Statement>, before: Known, breaks: Array<Known>, calls
             kept.push({ head: /&/.test(condition.replace(/&&/g, "")) ? s.head : `if(${filled(condition)})`, body: a.body, ...(b.body.length && { other: b.body }) });
             after = both(a.after, b.after);
         } else {
-            // A loop its own end leaves runs once; what any other writes isn't known on its next turn
-            const once = s.head === "loop" && s.body.at(-1) === "break;" && !/^\s*continu/m.test(print(s.body));
-            const start = new Map(known), ways: Array<Known> = [];
-            if (!once) for (const name of written([s], writers)) start.delete(name);
-            const block = fold(s.body, start, ways, calls, writers);
+            // A loop whose first turn always leaves runs once; what any other writes isn't known on its next turn
+            let start = new Map(known), ways: Array<Known> = [], block: { body: Array<Statement>, after?: Known };
+            if (s.head === "loop") {
+                block = fold(s.body, start, ways, calls, writers);
+                if (block.after || continues(block.body)) {
+                    start = new Map(known), ways = [];
+                    for (const name of written([s], writers)) start.delete(name);
+                    block = fold(s.body, start, ways, calls, writers);
+                }
+            } else {
+                for (const name of written([s], writers)) start.delete(name);
+                block = fold(s.body, start, ways, calls, writers);
+            }
             kept.push({ head: s.head, body: block.body });
             after = s.head === "loop" ? ways.reduce<Known | undefined>(both, undefined) : start;
         }
@@ -123,7 +135,7 @@ const fold = (body: Array<Statement>, before: Known, breaks: Array<Known>, calls
 const FUNCTION = /^(?:(?:@[^\n]*\n)*(?:@[^\n]* )?fn|(?!struct\b|const\b|uniform\b|layout\b|return\b|else\b)[A-Za-z]\w*) (\w+)\((?:[^\n;]*\{[^\n]*\}$|[^{;]*\{\n[^]*?^\}$)/gm;
 
 // What FlexKernels' records hold where a constant is off: a coat's frame has no IOR, a sheen's row is none
-const FIELDS: Array<[string, string, string, string]> = [["COAT", "CoatFrame", "ior", "0.0"], ["SHEEN", "SheenRow", "on", "false"], ["SHEEN", "SheenProfile", "on", "false"]];
+const FIELDS: Array<[string, string, string, string]> = [["COAT", "CoatFrame", "ior", "0.0"], ["COAT", "Weights", "p_coat", "0.0"], ["SHEEN", "SheenRow", "on", "false"], ["SHEEN", "SheenProfile", "on", "false"], ["SHEEN", "Weights", "p_sheen_velvet", "0.0"], ["TRANSLUCENT", "Weights", "translucent_share", "0.0"], ["ANISOTROPY", "AnisotropicFrame", "alphas.x", "0.0"], ["ANISOTROPY", "AnisotropicFrame", "alphas.y", "0.0"]];
 
 // calls: the functions that return one literal whatever they are given, which this one joins if it does
 const foldFunction = (name: string, text: string, given: Known, calls: Known, writers: Set<string>): string => {
@@ -132,7 +144,10 @@ const foldFunction = (name: string, text: string, given: Known, calls: Known, wr
         for (const [, wgsl, glsl] of text.matchAll(new RegExp(`\\b(\\w+) : ${type}\\b|\\b${type} (\\w+)\\b(?!\\()`, "g")))
             source = source.replace(new RegExp(`\\b${wgsl ?? glsl}\\.${field}\\b(?! = )`, "g"), held);
     const open = source.indexOf("{\n"), lines = source.slice(open + 2, -1).split("\n").map((l) => l.trim()).filter(Boolean);
-    const printed = print(fold(parse(lines, { line: 0 }), given, [], calls, writers).body);
+    let printed = print(fold(parse(lines, { line: 0 }), given, [], calls, writers).body);
+    const counts = new Map<string, number>();
+    for (const [word] of printed.matchAll(/\b_S\d+\b/g)) counts.set(word, (counts.get(word) ?? 0) + 1);
+    printed = printed.replace(/^\s*(?:var (_S\d+) : (?:Surface|Material|TreeSample|Weights|Facets)|(?:Surface|Material|TreeSample|Weights|Facets) (_S\d+)) = \w+;\n?/gm, (line, a, b) => counts.get(a ?? b) === 1 ? "" : line);
     const returned = new Set(Array.from(printed.matchAll(/^\s*return (.*);$/gm), ([, value]) => value!)), [only] = returned;
     if (returned.size === 1 && /^(true|false)$/.test(only!) && !writers.has(name) && !/ptr</.test(text)) calls.set(name, only!);
     return source.slice(0, open) + "{\n" + printed + "\n}";
