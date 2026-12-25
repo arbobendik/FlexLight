@@ -73,6 +73,8 @@ interface EngineState {
   roughGlass: boolean;
   sky: boolean;
   relief: boolean;
+  dispersion: boolean;
+  areaLights: boolean;
 }
 
 const INSTANCE_UINT_SIZE: number = 9;
@@ -94,7 +96,7 @@ export abstract class RendererWGL2 extends Renderer {
   private resizeHook: (() => void) | undefined;
 
   private antialiasingModule: AntialiasingModule | undefined;
-  private engineState: EngineState = { renderResolution: 0, antialiasing: undefined, translucent: false, sheen: false, velvet: false, anisotropic: false, coat: false, roughGlass: false, sky: false, relief: false };
+  private engineState: EngineState = { renderResolution: 0, antialiasing: undefined, translucent: false, sheen: false, velvet: false, anisotropic: false, coat: false, roughGlass: false, sky: false, relief: false, dispersion: false, areaLights: false };
   // Count of previous frames the last frame has accumulated and camera state they were rendered with
   private accumulationCount: number = 0;
   private accumulationCameraState: Array<number> = [];
@@ -255,8 +257,10 @@ export abstract class RendererWGL2 extends Renderer {
     this.engineState.roughGlass = this.scene.roughGlass;
     this.engineState.sky = this.scene.sky;
     this.engineState.relief = this.scene.relief;
-    const { translucent, sheen, velvet, anisotropic, coat, roughGlass, sky, relief } = this.engineState;
-    const constants = { TRANSLUCENT: translucent, SHEEN: sheen, VELVET: velvet, ANISOTROPY: anisotropic, COAT: coat, ROUGH_GLASS: roughGlass, SKY: sky, RELIEF: relief };
+    this.engineState.dispersion = this.scene.dispersion;
+    this.engineState.areaLights = this.scene.areaLights;
+    const { translucent, sheen, velvet, anisotropic, coat, roughGlass, sky, relief, dispersion, areaLights } = this.engineState;
+    const constants = { TRANSLUCENT: translucent, SHEEN: sheen, VELVET: velvet, ANISOTROPY: anisotropic, COAT: coat, ROUGH_GLASS: roughGlass, SKY: sky, RELIEF: relief, DISPERSION: dispersion, AREA_LIGHTS: areaLights };
     const declared = Object.entries(constants).map(([name, value]) => `\nconst bool ${name} = ${value};`).join("");
     return createFullscreenProgram(gl, foldProgram(...this.shadingShader, constants, ["main"]).replace("#version 300 es", `#version 300 es${declared}`));
   }
@@ -264,7 +268,7 @@ export abstract class RendererWGL2 extends Renderer {
   // Internal render engine Functions
   private frameCycle (gl: WebGL2RenderingContext, programs: RendererWGL2Programs, resources: CanvasSizeDependentResources, gpuManagers: RendererWGL2GPUBufferManagers) {
     if (!this.isRunning) return;
-    if (this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.velvet !== this.scene.velvet || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.coat !== this.scene.coat || this.engineState.roughGlass !== this.scene.roughGlass || this.engineState.sky !== this.scene.sky || this.engineState.relief !== this.scene.relief) {
+    if (this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.velvet !== this.scene.velvet || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.coat !== this.scene.coat || this.engineState.roughGlass !== this.scene.roughGlass || this.engineState.sky !== this.scene.sky || this.engineState.relief !== this.scene.relief || this.engineState.dispersion !== this.scene.dispersion || this.engineState.areaLights !== this.scene.areaLights) {
       gl.deleteProgram(programs.shadingProgram);
       programs.shadingProgram = this.createShadingProgram(gl);
     }

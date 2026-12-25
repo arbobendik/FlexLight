@@ -347,6 +347,10 @@ vec3 skyDirection(inout uint random_state) {
     return vec3(sin(angles.y) * cos(angles.x), cos(angles.y), sin(angles.y) * sin(angles.x));
 }
 
+// Spectral scaling and dispersed IOR compiled in only when the scene has dispersive materials
+vec3 scenePathColor(vec3 f, vec3 w, float wl) { return DISPERSION ? pathColor(f, w, wl) : f; }
+vec2 sceneEta(Material material, float n_dot_v, float wl) { return DISPERSION ? wavelengthEta(material, n_dot_v, wl) : vertexEta(material, n_dot_v); }
+
 // Sum of each lobe's throughput * pdf * MIS weight for a light of solid-angle density light_density (0 for point lights)
 vec3 bsdfLight(vec3 view, vec3 l, vec3 n, Material material, float eta_i, float eta_o, bool refracted, Facets facets, uint state, float light_density) {
     vec3 throughputs[6];
@@ -391,7 +395,7 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
         uvec2 target = uvec2(UINT_MAX);
         vec3 start = camera_ray.origin;
         // Handle if light is an area light
-        if (light.is_area_light == 1.0) {
+        if (AREA_LIGHTS && light.is_area_light == 1.0) {
             // CASE 0: Area ligh
             uint instance_id = uint(light.position.x);
             float triangle_count = light.position.y;
@@ -465,7 +469,7 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
         vec3 l = dir / len;
         // Apply inverse square law
         vec3 brightness = light.color * intensity / max(len * len, BIAS);
-        float light_density = light.is_area_light == 1.0 ? len * len / max(intensity, BIAS) : 0.0;
+        float light_density = AREA_LIGHTS && light.is_area_light == 1.0 ? len * len / max(intensity, BIAS) : 0.0;
         vec3 color_for_light;
         float w_i;
         if (RELIEF && grooved) {
@@ -649,9 +653,9 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
             bool closed = material.tangent.y > 0.0;
             // Anisotropic materials' tangent, Blender's default in its object, transformed into the world as a normal, or
             // the UV map's, the triangle's made normal to the smooth normal
-            if (material.anisotropy != 0.0 && material.tangent.x != 0.0) {
+            if (ANISOTROPY && material.anisotropy != 0.0 && material.tangent.x != 0.0) {
                 material.tangent = normalMapTBN(t[0], t[1], t[2], t4.zw, t5.xy, t5.zw, smooth_n)[0];
-            } else if (material.anisotropy != 0.0) {
+            } else if (ANISOTROPY && material.anisotropy != 0.0) {
                 material.tangent = transpose(access_instance_transform(hit.instance_index * 2u + 1u).rotation)
                     * radialTangent(hit.instance_index, mat3(t0.xyz, vec3(t0.w, t1.xy), vec3(t1.zw, t2.x)) * geometry_uvw);
             }
@@ -694,9 +698,11 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                     smooth_n = normalize(tangentToWorldNormalMap(normal_data, tbn));
                 }
 
-                uint emissive_texture_id = access_instance_uint(hit_instance_location + 5u);
-                if (emissive_texture_id != UINT_MAX) {
-                    material.emissive = textureSample(emissive_texture_id, barycentric).xyz * INV_255;
+                if (AREA_LIGHTS) {
+                    uint emissive_texture_id = access_instance_uint(hit_instance_location + 5u);
+                    if (emissive_texture_id != UINT_MAX) {
+                        material.emissive = textureSample(emissive_texture_id, barycentric).xyz * INV_255;
+                    }
                 }
 
                 uint roughness_texture_id = access_instance_uint(hit_instance_location + 6u);
@@ -719,22 +725,22 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 // Determine local color considering PBR attributes and lighting
                 // Hybrid method
                 if (current_direct_light_emission) {
-                    final_color += pathColor(material.emissive * importancy_factor, spectral_weight, wavelength)
+                    if (AREA_LIGHTS) final_color += scenePathColor(material.emissive * importancy_factor, spectral_weight, wavelength)
                         * max(sign(dot(- ray.unit_direction, smooth_n)), 0.0);
                     direct_light_emission = false;
-                } else if (nee_pdf > 0.0) {
+                } else if (AREA_LIGHTS && nee_pdf > 0.0) {
                     // The vertex the ray left sampled lights too: its BSDF sample weighed against light sampling of
                     // this point by the balance heuristic, both from the lifted start the ray left by
                     // => w_bsdf = p_bsdf / (p_bsdf + p_light)
                     float cos_l = dot(- ray.unit_direction, smooth_n);
                     float light_density = lightDensity(hit.instance_index, length(cross(edge1, edge2)) * 0.5, hit.dist,
                         max(cos_l, 0.0));
-                    final_color += pathColor(material.emissive * importancy_factor, spectral_weight, wavelength)
+                    final_color += scenePathColor(material.emissive * importancy_factor, spectral_weight, wavelength)
                         * max(sign(cos_l), 0.0) * nee_pdf / (nee_pdf + light_density);
                 }
                 // First dispersive hit: λ drawn, which the rest of the path keeps, as FlexKernels' walk does
                 // f_c = integral w_c(λ) f(λ) dλ ≈ w_c(λ) / p(λ) * f(λ)
-                if (wavelength == 0.0 && dispersive(material)) {
+                if (DISPERSION && wavelength == 0.0 && dispersive(material)) {
                     Random random_wavelength = pcg(random_state);
                     random_state = random_wavelength.state;
                     // λ stratified over the pixel's samples, as FlexKernels' walk draws it
@@ -781,7 +787,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 }
 
                 float n_dot_v = dot(smooth_n, - ray.unit_direction);
-                vec2 eta = wavelengthEta(material, n_dot_v, wavelength);
+                vec2 eta = sceneEta(material, n_dot_v, wavelength);
                 float eta_i = eta.x;
                 float eta_o = eta.y;
 
@@ -800,7 +806,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                     // Do NEE once per hit; a grooved hit reuses the unshadowed sample across every side it meets
                     SampledColor local_sampled = reservoirSample(material, front, behind, eta_i, eta_o, ray, random_state, facets, groove_n, geometry_n, geometry_offset, light_offset, grooved, lit_l, lit_rad, lit_pdf);
                     random_state = local_sampled.random_state;
-                    if (!grooved) final_color += pathColor(local_sampled.color * importancy_factor, spectral_weight, wavelength);
+                    if (!grooved) final_color += scenePathColor(local_sampled.color * importancy_factor, spectral_weight, wavelength);
                 } else if (!grooved) {
                     // Sample directly next round
                     direct_light_emission = true;
@@ -811,13 +817,13 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                     if (grooved) {
                         if (turn > 0u) {
                             n_dot_v = dot(smooth_n, - ray.unit_direction);
-                            eta = wavelengthEta(material, n_dot_v, wavelength); eta_i = eta.x; eta_o = eta.y;
+                            eta = sceneEta(material, n_dot_v, wavelength); eta_i = eta.x; eta_o = eta.y;
                             facets = drawFacets(ray.unit_direction, smooth_n, material, random_state);
                             nee = neeDecision(material, n_dot_v, eta_i, eta_o);
                         }
                         direct_light_emission = !nee;
                         if (nee && lit_rad != vec3(0.0) && !reliefStops(smooth_n, lit_l))
-                            final_color += pathColor(bsdfLight(ray.unit_direction, lit_l, smooth_n, material, eta_i, eta_o, false, facets, random_state, lit_pdf) * lit_rad * importancy_factor, spectral_weight, wavelength);
+                            final_color += scenePathColor(bsdfLight(ray.unit_direction, lit_l, smooth_n, material, eta_i, eta_o, false, facets, random_state, lit_pdf) * lit_rad * importancy_factor, spectral_weight, wavelength);
                     }
                     // Attempt ray bounce with material normal first
                     bsdf_sampled = sampleBSDF(ray.unit_direction, smooth_n, material, eta_i, eta_o, facets, random_state, vec2(0.0));
@@ -887,7 +893,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
 
         if (point_light_lighting && !skip_hit) {
             vec3 point_light = calculatePointLightContrib(hit.instance_index);
-            final_color += pathColor(importancy_factor * point_light, spectral_weight, wavelength);
+            final_color += scenePathColor(importancy_factor * point_light, spectral_weight, wavelength);
         }
         // Increment hit iterator
         i = i + 1u;
@@ -906,11 +912,11 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
         if (environment_map_size.x > 1u && environment_map_size.y > 1u) {
             // The vertex the ray left sampled the sky too, unless its emission counts in full
             float w_bsdf = !SKY || direct_light_emission || nee_pdf <= 0.0 ? 1.0 : nee_pdf / (nee_pdf + skyDensity(ray.unit_direction));
-            final_color += pathColor(importancy_factor * env_map_sample(ray.unit_direction) * w_bsdf, spectral_weight,
+            final_color += scenePathColor(importancy_factor * env_map_sample(ray.unit_direction) * w_bsdf, spectral_weight,
                 wavelength);
         } else {
             // If no environment map is present, use ambient color
-            final_color += pathColor(importancy_factor * ambient, spectral_weight, wavelength);
+            final_color += scenePathColor(importancy_factor * ambient, spectral_weight, wavelength);
         }
     }
     // Return final pixel color
