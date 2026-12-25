@@ -684,6 +684,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
 
             if (!skip_hit) {
                 uint normal_texture_id = access_instance_uint(hit_instance_location + 4u);
+                vec3 mesh_n = smooth_n;
                 if (normal_texture_id != UINT_MAX) {
                     vec2 uv0 = t4.zw;
                     vec2 uv1 = t5.xy;
@@ -747,9 +748,34 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 float facing = material.transmission > 0.0 || dot(geometry_n, ray.unit_direction) < 0.0 ? 1.0 : -1.0;
                 smooth_n *= facing;
                 geometry_n *= facing;
+                relief_n = vec3(0.0);
+                relief_height = 0.0;
+                if (RELIEF && normal_texture_id != UINT_MAX && material.transmission == 0.0 && material.translucent == vec3(0.0)
+                    && dot(material.coat_normal, material.coat_normal) == 0.0) {
+                    // The view v sees of the side m the share x = 2 (m.v) / (G.v), of both 2: a texel shows m by the chance
+                    // min(1, x), else m', at a height even in [1 - min(1, 2 / x), 1], as the other side hides what lies below
+                    mesh_n *= dot(mesh_n, geometry_n) < 0.0 ? -1.0 : 1.0;
+                    vec3 both = 2.0 * dot(smooth_n, mesh_n) * mesh_n;
+                    float up = - dot(both, ray.unit_direction);
+                    if (up > 0.0) {
+                        float shown = - 2.0 * dot(smooth_n, ray.unit_direction) / up;
+                        Random random_side = pcg(random_state);
+                        Random random_height = pcg(random_side.state);
+                        random_state = random_height.state;
+                        if (random_side.value >= shown) {
+                            smooth_n = both - smooth_n;
+                            shown = 2.0 - shown;
+                        }
+                        relief_n = both;
+                        relief_height = 1.0 - random_height.value * min(1.0, 2.0 / shown);
+                        if (dot(geometry_n, relief_n) < 0.0) geometry_n = - geometry_n;
+                        geometry_offset = abs(geometry_offset);
+                    }
+                }
+                bool grooved = RELIEF && relief_height != 0.0;
                 // An opaque face's normal painted into it and away from the view is that of the same facet as its opposite, by which the
                 // BSDF shades: lamps are looked for along it too, the lift staying on its side
-                if (material.transmission == 0.0 && dot(smooth_n, geometry_n) < 0.0 && dot(smooth_n, ray.unit_direction) > 0.0) {
+                if (!grooved && material.transmission == 0.0 && dot(smooth_n, geometry_n) < 0.0 && dot(smooth_n, ray.unit_direction) > 0.0) {
                     smooth_n = - smooth_n;
                     geometry_offset = - geometry_offset;
                 }
@@ -766,19 +792,52 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 vec3 behind = encloses ? glassExtinction(material) : medium;
                 vec3 front = encloses && dot(ray.unit_direction, geometry_n) > 0.0 ? vec3(0.0) : medium;
                 bool nee = neeDecision(material, n_dot_v, eta_i, eta_o);
-                if (nee) {
-                    // Do NEE
-                    SampledColor local_sampled = reservoirSample(material, front, behind, eta_i, eta_o, ray, random_state, facets, smooth_n, geometry_n, geometry_offset, light_offset);
+                vec3 lit_l = vec3(0.0);
+                vec3 lit_rad = vec3(0.0);
+                float lit_pdf = 0.0;
+                vec3 groove_n = grooved ? normalize(relief_n) : smooth_n;
+                if (grooved ? (material.roughness > 0.1 || material.metallic < 0.96) : nee) {
+                    // Do NEE once per hit; a grooved hit reuses the unshadowed sample across every side it meets
+                    SampledColor local_sampled = reservoirSample(material, front, behind, eta_i, eta_o, ray, random_state, facets, groove_n, geometry_n, geometry_offset, light_offset, grooved, lit_l, lit_rad, lit_pdf);
                     random_state = local_sampled.random_state;
-                    final_color += pathColor(local_sampled.color * importancy_factor, spectral_weight, wavelength);
-                } else {
+                    if (!grooved) final_color += pathColor(local_sampled.color * importancy_factor, spectral_weight, wavelength);
+                } else if (!grooved) {
                     // Sample directly next round
                     direct_light_emission = true;
                 }
-                // Attempt ray bounce with material normal first
-                SampleBSDF bsdf_sampled = sampleBSDF(ray.unit_direction, smooth_n, material, eta_i, eta_o, facets, random_state, vec2(0.0));
-                random_state = bsdf_sampled.random_state;
-                nee_pdf = nee ? bsdf_sampled.pdf : 0.0;
+                SampleBSDF bsdf_sampled;
+                bool relief_dead = false;
+                for (uint turn = 0u; ; turn++) {
+                    if (grooved) {
+                        if (turn > 0u) {
+                            n_dot_v = dot(smooth_n, - ray.unit_direction);
+                            eta = wavelengthEta(material, n_dot_v, wavelength); eta_i = eta.x; eta_o = eta.y;
+                            facets = drawFacets(ray.unit_direction, smooth_n, material, random_state);
+                            nee = neeDecision(material, n_dot_v, eta_i, eta_o);
+                        }
+                        direct_light_emission = !nee;
+                        if (nee && lit_rad != vec3(0.0) && !reliefStops(smooth_n, lit_l))
+                            final_color += pathColor(bsdfLight(ray.unit_direction, lit_l, smooth_n, material, eta_i, eta_o, false, facets, random_state, lit_pdf) * lit_rad * importancy_factor, spectral_weight, wavelength);
+                    }
+                    // Attempt ray bounce with material normal first
+                    bsdf_sampled = sampleBSDF(ray.unit_direction, smooth_n, material, eta_i, eta_o, facets, random_state, vec2(0.0));
+                    random_state = bsdf_sampled.random_state;
+                    nee_pdf = nee ? bsdf_sampled.pdf : 0.0;
+                    if (!grooved) break;
+                    float ahead = turn < RELIEF_MOST ? reliefAhead(smooth_n, bsdf_sampled.unit_direction) : 0.0;
+                    if (ahead <= 0.0) {
+                        if (turn == RELIEF_MOST) bsdf_sampled.unit_direction = groove_n, nee_pdf = 0.0, direct_light_emission = true;
+                        break;
+                    }
+                    // On to the other side at the same hit
+                    importancy_factor *= max(bsdf_sampled.throughput, vec3(0.0));
+                    float stays = turn < RELIEF_BOUNCES ? 1.0 : min(max(importancy_factor.x, max(importancy_factor.y, importancy_factor.z)), 1.0);
+                    Random random_stay = pcg(random_state); random_state = random_stay.state;
+                    if (importancy_factor == vec3(0.0) || random_stay.value >= stays) { relief_dead = true; break; }
+                    importancy_factor /= stays; smooth_n = relief_n - smooth_n; relief_height = ahead;
+                    ray.unit_direction = bsdf_sampled.unit_direction;
+                }
+                if (grooved && relief_dead) { add_ambient = false; break; }
                 // Meassure if outgoing ray points towards incorrect side of the sphere.
                 bool expected_out_dir_normal_aligned = (!is_inside && !bsdf_sampled.refracted) || (is_inside && bsdf_sampled.refracted);
                 bool out_dir_normal_aligned = dot(bsdf_sampled.unit_direction, geometry_n) > 0.0;
@@ -806,7 +865,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 ray.unit_direction = bsdf_sampled.unit_direction;
                 importancy_factor *= max(bsdf_sampled.throughput, vec3(0.0));
 
-                vec3 out_dir_aligned_normal = dot(bsdf_sampled.unit_direction, geometry_n) < 0.0 ? - smooth_n : smooth_n;
+                vec3 out_dir_aligned_normal = dot(bsdf_sampled.unit_direction, geometry_n) < 0.0 ? - groove_n : groove_n;
                 ray.origin += geometry_offset * out_dir_aligned_normal;
             }
         }
