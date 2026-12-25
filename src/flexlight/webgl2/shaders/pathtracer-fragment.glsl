@@ -255,11 +255,35 @@ float lightDensity(uint instance_index, float area, float d, float cos_l) {
     return 0.0;
 }
 
+// A bump of an opaque surface stands for the relief it paints, as in FlexKernels' walk: a V groove whose one side has the painted
+// normal m, the other m' = G - m, G = 2 (m.g) g about the mesh's normal g. RELIEF: an instance has a normal map
+// The groove met: G toward the view, the height on the side m = smooth_n, from 0 at the bottom to 1 on top, 0 without a groove
+vec3 relief_n = vec3(0.0);
+float relief_height = 0.0;
+// Past so many sides roulette ends a path by the share it still carries, and past so many it leaves straight
+const uint RELIEF_BOUNCES = 32u;
+const uint RELIEF_MOST = 1024u;
+const float LEAST_NORMAL = 1.17549435e-38;
+
+// How far up the other side a ray off the side m along d meets it: s' = s (m.d) / -(m'.d), 0 where it leaves
+float reliefAhead(vec3 m, vec3 d) {
+    float toward = dot(m, d) - dot(relief_n, d);
+    float ahead = relief_height * max(dot(m, d), 0.0) / max(toward, LEAST_NORMAL);
+    return toward > 0.0 && ahead <= 1.0 ? max(ahead, LEAST_NORMAL) : 0.0;
+}
+
+// Whether light along d of the side m is stopped by the other side
+bool reliefStops(vec3 m, vec3 d) {
+    float along = dot(m, d);
+    return RELIEF && relief_height != 0.0 && dot(relief_n, d) <= min((1.0 - relief_height) * along, along);
+}
+
 // The start a ray toward point leaves the surface by: lifted by the geometry offset along the smooth normal,
 // translucent and transmitting surfaces to the side of the face the point lies on
 vec3 liftedStart(vec3 origin, vec3 smooth_n, vec3 geometry_n, float geometry_offset, Material material, vec3 point) {
     float side = passesLight(material.roughness > 0.0 ? material.transmission : 0.0, material.translucent) ? sign(dot(geometry_n, point - origin)) : 1.0;
-    return origin + geometry_offset * side * smooth_n;
+    // Off a groove along the mesh's normal, as its sides stand for what is finer than the face
+    return origin + geometry_offset * side * (RELIEF && relief_height != 0.0 ? normalize(relief_n) : smooth_n);
 }
 
 // sigma_a = -ln(absorption) of a glass, by Beer's law e^(-sigma_a * d) through d of it
@@ -323,8 +347,24 @@ vec3 skyDirection(inout uint random_state) {
     return vec3(sin(angles.y) * cos(angles.x), cos(angles.y), sin(angles.y) * sin(angles.x));
 }
 
-// front and behind: the extinction on each side of the face
-SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float eta_i, float eta_o, Ray camera_ray, uint init_random_state, Facets facets, vec3 smooth_n, vec3 geometry_n, float geometry_offset, vec2 light_offset) {
+// Sum of each lobe's throughput * pdf * MIS weight for a light of solid-angle density light_density (0 for point lights)
+vec3 bsdfLight(vec3 view, vec3 l, vec3 n, Material material, float eta_i, float eta_o, bool refracted, Facets facets, uint state, float light_density) {
+    vec3 throughputs[6];
+    float pdfs[6];
+    BSDF(view, l, n, material, eta_i, eta_o, refracted, facets, state, throughputs, pdfs);
+    vec3 total = vec3(0.0);
+    for (int k = 0; k < 6; k++) {
+        if (pdfs[k] > 0.0) total += throughputs[k] * pdfs[k] * (light_density > 0.0 ? light_density / (light_density + pdfs[k]) : 1.0);
+    }
+    return total;
+}
+
+// front and behind: the extinction on each side of the face; when grooved, draws one unshadowed light sample
+// weighed by the groove's mesh normal (passed in smooth_n) for every side the path meets in the groove
+SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float eta_i, float eta_o, Ray camera_ray, uint init_random_state, Facets facets, vec3 smooth_n, vec3 geometry_n, float geometry_offset, vec2 light_offset, bool grooved, out vec3 lit_l, out vec3 lit_rad, out float lit_pdf) {
+    lit_l = vec3(0.0);
+    lit_rad = vec3(0.0);
+    lit_pdf = 0.0;
     // The sky counts as one light more
     uint m = light_count + (hasSky() ? 2u : 1u);
     // If no lights, return emissive color
@@ -338,6 +378,7 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
     // The kept light's lifted start, which its shadow ray leaves by
     vec3 reservoir_start = camera_ray.origin;
     uvec2 reservoir_target = uvec2(UINT_MAX);
+    float reservoir_pdf = 0.0;
     uint random_state = init_random_state;
     // Iterate over lights
     for (uint i = 0u; i < light_count; i++) {
@@ -424,26 +465,19 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
         vec3 l = dir / len;
         // Apply inverse square law
         vec3 brightness = light.color * intensity / max(len * len, BIAS);
-        // Calculate BSDF for light: each lobe's throughput times its PDF_lobe, the lobes that don't reach it left out
-        // The light across the face by the geometry normal reaches the lobes that refract or, translucent, pass through
-        bool refracted = dot(geometry_n, - camera_ray.unit_direction) * dot(geometry_n, l) <= 0.0;
-        vec3 throughputs[6];
-        float pdfs[6];
-        BSDF(camera_ray.unit_direction, l, smooth_n, material, eta_i, eta_o, refracted, facets, init_random_state, throughputs, pdfs);
-        // An area light's point weighed against each lobe's sampling of it by the balance heuristic, as FlexKernels'
-        // walk weighs it, the emission the lobe's ray meets taking the rest; a point light, which no ray meets, in full
-        // => w_light = p_light / (p_light + PDF_lobe), p_light = d^2 / (A * n * cos_l)
         float light_density = light.is_area_light == 1.0 ? len * len / max(intensity, BIAS) : 0.0;
-        vec3 color_with_smooth = vec3(0.0);
-        for (int i = 0; i < 6; i++) {
-            if (pdfs[i] > 0.0) color_with_smooth += throughputs[i] * pdfs[i]
-                * (light.is_area_light == 1.0 ? light_density / (light_density + pdfs[i]) : 1.0);
-        }
-        vec3 color_for_light = color_with_smooth * brightness;
-        float w_i = rgb_to_greyscale(color_for_light);
-        // Skip light if its contribution is too small
-        if (w_i <= BIAS) {
-            continue;
+        vec3 color_for_light;
+        float w_i;
+        if (RELIEF && grooved) {
+            float cos_g = dot(smooth_n, l);
+            color_for_light = brightness;
+            w_i = cos_g > 0.0 ? rgb_to_greyscale(brightness) * max(cos_g, 1e-4) : 0.0;
+            if (w_i <= 0.0) continue;
+        } else {
+            bool refracted = dot(geometry_n, - camera_ray.unit_direction) * dot(geometry_n, l) <= 0.0;
+            color_for_light = bsdfLight(camera_ray.unit_direction, l, smooth_n, material, eta_i, eta_o, refracted, facets, init_random_state, light_density) * brightness;
+            w_i = rgb_to_greyscale(color_for_light);
+            if (w_i <= BIAS) continue;
         }
 
         w_sum += w_i;
@@ -455,6 +489,7 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
             reservoir_dir = dir;
             reservoir_start = start;
             reservoir_target = target;
+            reservoir_pdf = light_density;
         }
     }
 
@@ -463,16 +498,19 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
     if (hasSky()) {
         vec3 l = skyDirection(random_state);
         float density = skyDensity(l);
-        bool refracted = dot(geometry_n, - camera_ray.unit_direction) * dot(geometry_n, l) <= 0.0;
-        vec3 throughputs[6];
-        float pdfs[6];
-        BSDF(camera_ray.unit_direction, l, smooth_n, material, eta_i, eta_o, refracted, facets, init_random_state, throughputs, pdfs);
         vec3 color = vec3(0.0);
-        for (int i = 0; i < 6; i++) {
-            if (density > 0.0 && pdfs[i] > 0.0) color += throughputs[i] * pdfs[i] / (density + pdfs[i]);
+        float w_i = 0.0;
+        if (RELIEF && grooved) {
+            float cos_g = dot(smooth_n, l);
+            if (density > 0.0 && cos_g > 0.0) {
+                color = env_map_sample(l) / density;
+                w_i = rgb_to_greyscale(color) * max(cos_g, 1e-4);
+            }
+        } else if (density > 0.0) {
+            bool refracted = dot(geometry_n, - camera_ray.unit_direction) * dot(geometry_n, l) <= 0.0;
+            color = bsdfLight(camera_ray.unit_direction, l, smooth_n, material, eta_i, eta_o, refracted, facets, init_random_state, density) * env_map_sample(l) / density;
+            w_i = rgb_to_greyscale(color);
         }
-        color *= env_map_sample(l);
-        float w_i = rgb_to_greyscale(color);
         Random random_value = pcg(random_state);
         random_state = random_value.state;
         if (w_i > 0.0) {
@@ -482,6 +520,7 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
                 reservoir_dir = l * POW32;
                 reservoir_start = liftedStart(camera_ray.origin, smooth_n, geometry_n, geometry_offset, material, camera_ray.origin + l);
                 reservoir_target = uvec2(UINT_MAX);
+                reservoir_pdf = density;
             }
         }
     }
@@ -506,7 +545,14 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
     } else {
         vec3 extinction = dot(geometry_n, shadow) < 0.0 ? behind : front;
         if (extinction != vec3(0.0)) reservoir_color *= exp(- extinction * length(shadow));
-        return SampledColor(reservoir_color * w_sum, random_state);
+        vec3 result = reservoir_color * w_sum;
+        if (RELIEF && grooved) {
+            lit_l = light_ray.unit_direction;
+            lit_rad = result;
+            lit_pdf = reservoir_pdf;
+            return SampledColor(vec3(0.0), random_state);
+        }
+        return SampledColor(result, random_state);
     }
 }
 
