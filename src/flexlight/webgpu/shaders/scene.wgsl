@@ -148,21 +148,29 @@ fn rayTriangle(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, l: f32, two_s
     let edge2: vec3<f32> = c - a;
     let pvec: vec3<f32> = cross(ray.unit_direction, edge2);
     let det: f32 = dot(edge1, pvec);
+    if (!(two_sided || det > 0.0f) || det == 0.0f) {
+        return vec3<f32>(0.0f);
+    }
     let inv_det: f32 = 1.0f / det;
     let tvec: vec3<f32> = ray.origin - a;
     let u: f32 = dot(tvec, pvec) * inv_det;
-    let rounding: f32 = exp2(-20.0f) * sqrt(dot(tvec, tvec) * (dot(edge1, edge1) + dot(edge2, edge2))) * abs(inv_det);
-    if (!(rounding <= 0.25f) || !(two_sided || det > 0.0f) || u < - EDGE_ROOM || u > 1.0f + EDGE_ROOM) {
+    if (!(u >= - EDGE_ROOM && u <= 1.0f + EDGE_ROOM)) {
         return vec3<f32>(0.0f);
     }
     let qvec: vec3<f32> = cross(tvec, edge1);
     let v: f32 = dot(ray.unit_direction, qvec) * inv_det;
-    if (v < - EDGE_ROOM || u + v > 1.0f + EDGE_ROOM) {
+    if (!(v >= - EDGE_ROOM && u + v <= 1.0f + EDGE_ROOM)) {
         return vec3<f32>(0.0f);
     }
     let s: f32 = dot(edge2, qvec) * inv_det;
+    if (!(s <= l && s > BIAS)) {
+        return vec3<f32>(0.0f);
+    }
+    if (!(dot(tvec, tvec) * (dot(edge1, edge1) + dot(edge2, edge2)) <= exp2(36.0f) * det * det)) {
+        return vec3<f32>(0.0f);
+    }
     let first: f32 = clamp(u, 0.0f, 1.0f);
-    return select(vec3<f32>(0.0f), vec3<f32>(first, clamp(v, 0.0f, 1.0f - first), s), s <= l && s > BIAS);
+    return vec3<f32>(first, clamp(v, 0.0f, 1.0f - first), s);
 }
 
 // Simplified rayTracer to only test if ray intersects anything
