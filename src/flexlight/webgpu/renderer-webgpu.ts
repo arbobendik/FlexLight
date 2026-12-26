@@ -33,11 +33,6 @@ export abstract class RendererWGPU extends Renderer {
         const silence = setTimeout(() => console.error("The graphics card doesn't answer, the picture comes once it does, else end the browser and start it again"), SILENCE);
         const adapter = await navigator.gpu.requestAdapter();
         if (!adapter) clearTimeout(silence);
-        /*
-        for (let feature of adapter!.features) {
-            console.log(feature);
-        }
-        */
         if (!adapter) throw new Error("Failed to request adapter");
         const device = await adapter.requestDevice(/*{requiredFeatures: ["float16"]}*//*{ requiredLimits: { maxBufferSize: 1024 * 1024 * 1024 * 4 }}*/).finally(() => clearTimeout(silence));
         // Shaders that don't compile and every other error of the device
