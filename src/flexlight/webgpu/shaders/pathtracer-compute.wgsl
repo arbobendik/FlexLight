@@ -183,7 +183,8 @@ fn traverseTriangleBVH(instance_index: u32, ray: Ray, max_len: f32, skip: Hit) -
     var stack_index: u32 = 0u;
     var node_index: u32 = 0u;
 
-    while (stack_index < 24u) {
+    for (var steps: u32 = 0u; steps < UINT_MAX; steps++) {
+        if (stack_index >= 24u) { break; }
         let bvh_offset: u32 = instance_bvh_offset + node_index * BVH_TRIANGLE_SIZE;
         let vertex_offset: u32 = instance_vertex_offset + node_index * TRIANGLE_BOUNDING_VERTICES_SIZE;
 
@@ -269,7 +270,8 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
     let room: f32 = max(max(max(abs(ray.origin.x), abs(ray.origin.y)), abs(ray.origin.z)), 2048.0f) * exp2(-21.0f);
     let inv_dir: vec3<f32> = 1.0f / (ray.unit_direction + 1e-20f);
 
-    while (stack_index < 16u) {
+    for (var steps: u32 = 0u; steps < UINT_MAX; steps++) {
+        if (stack_index >= 16u) { break; }
         let bvh_offset: u32 = node_index * BVH_INSTANCE_SIZE;
         let vertex_offset: u32 = node_index * INSTANCE_BOUNDING_VERTICES_SIZE;
 
@@ -312,15 +314,10 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
         let far_child = select(child0, child1, dist0 < dist1);
 
         if (indicator == 0u) {
-            // If node is an instance, test for intersection, closest first
-            if (dist_near != POW32) {
-                let new_hit: Hit = traverseTriangleBVH(near_child, ray, hit.distance, skip);
-                if (new_hit.distance < hit.distance) {
-                    hit = new_hit;
-                }
-            }
-            if (dist_far != POW32 && dist_far < hit.distance) {
-                let new_hit: Hit = traverseTriangleBVH(far_child, ray, hit.distance, skip);
+            // If node is an instance, test for intersection, closest first. Both from one place, as two calls take longer
+            for (var turn: u32 = 0u; turn < 2u; turn++) {
+                if (select(dist_near, dist_far, turn == 1u) == POW32 || (turn == 1u && dist_far >= hit.distance)) { break; }
+                let new_hit: Hit = traverseTriangleBVH(select(near_child, far_child, turn == 1u), ray, hit.distance, skip);
                 if (new_hit.distance < hit.distance) {
                     hit = new_hit;
                 }
