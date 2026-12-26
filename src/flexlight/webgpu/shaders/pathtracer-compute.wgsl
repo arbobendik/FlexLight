@@ -122,6 +122,8 @@ const FLAT_LAMPS: bool = false;
 override ABSORPTION: bool = false;
 // Whether the scene has a transmissive material of IOR 1: without, every occluder blocks shadow rays
 override STRAIGHT_THROUGH: bool = false;
+// Whether the scene has a texture with clear texels: without, no shadow ray reads a texture
+override CLEAR_TEXELS: bool = false;
 // Whether the scene has an environment map: without, FlexKernels reads its size as none, and the sampling of the sky compiles out
 override SKY: bool = true;
 // Whether ReSTIR reuses the initial samples: without, restir_initial writes the image itself
@@ -350,7 +352,7 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
 // first the one the ray starts in, by its extinction
 fn shadowTransmittance(ray: Ray, l: f32, extinction: vec3<f32>) -> vec3<f32> {
     if (!shadowTraverseInstanceBVH(ray, l, true)) {
-        return select(vec3<f32>(1.0f), exp(- extinction * l), ABSORPTION);
+        return let_through * select(vec3<f32>(1.0f), exp(- extinction * l), ABSORPTION);
     }
     if (!STRAIGHT_THROUGH) {
         return vec3<f32>(0.0f);
@@ -373,7 +375,9 @@ fn shadowTransmittance(ray: Ray, l: f32, extinction: vec3<f32>) -> vec3<f32> {
             transmitted *= exp(- select(medium, own, surface.encloses && !enters) * hit.distance);
             medium = select(medium, select(vec3<f32>(0.0f), own, enters), surface.encloses);
         }
-        transmitted *= occluderTransmittance(ray.unit_direction, surface.smooth_n, surface.material, 1.0f);
+        let_through = 1.0f;
+        let passes: bool = CLEAR_TEXELS && passesTexel(hit.instance_index, hit.triangle_index - instance_uint[hit.instance_index * INSTANCE_UINT_SIZE] / TRIANGLE_SIZE, hit.uv);
+        transmitted *= mix(occluderTransmittance(ray.unit_direction, surface.smooth_n, surface.material, 1.0f), vec3<f32>(1.0f), select(0.0f, let_through, passes));
         start += ray.unit_direction * hit.distance;
         left -= hit.distance;
     }

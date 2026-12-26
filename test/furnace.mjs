@@ -25,7 +25,8 @@
 // center, 4 / PI * s * atan(s) for s = 2 / hypot(2, 0.25), and its right half half of it, within 2%, of direct light
 // alone (mode direct, 1024 frames, their standard error 0.4%, that of 64 frames 1.5%), path traced or
 // through ReSTIR; as well behind a clear sheet of IOR 1 between (argument veiled),
-// which shadow rays pass straight through. Under a white sheen of roughness 0.5 over black (argument sheen), the
+// which shadow rays pass straight through, and behind one whose texture's texels are all clear (argument leafveiled); behind
+// black ones of alpha 128, 127 / 255 of it (argument leafhalf), and with the sheet of IOR 1 as well (argument leafpane). Under a white sheen of roughness 0.5 over black (argument sheen), the
 // metal's square holds the sheen's directional albedo at that cosine, 0.2671 by midpoint quadrature, which the
 // mean meets within four standard errors; over white diffuse (argument sheenwhite), no more light than it receives, within
 // four standard errors, and within 1% of it. The sheen's noise lets single pixels of either exceed it. Of anisotropy 1
@@ -141,7 +142,7 @@ import { aimed, instancePlate, instanceSolids, passed } from "./solid.mjs";
 // noise; glass keeps 64 x 64, its few black pixels the loss it guards against
 const LOW = process.argv[2] === "slab" || process.argv[2] === "glasspane";
 const SIZE = LOW ? 16 : 64, FRAMES = process.argv[2] === "cylinder" ? 4096 : process.argv[2] === "groove" ? 1024 : process.argv[3] === "direct" ? 1024 : process.argv[3] === "still" ? 288 : process.argv[3] === "reprojections" ? 256 : LOW ? 16 : 64, SIDES = 6, DIELECTRIC = 1, [MATERIAL, MODE] = process.argv.slice(2);
-const S = 2 / Math.hypot(2, 0.25), BACKLIT = 4 / Math.PI * S * Math.atan(S), PANE = 5 * Math.SQRT1_2 / (Math.PI * 4.5), SHEEN = 0.2671, VELVET = 0.2800;
+const S = 2 / Math.hypot(2, 0.25), BACKLIT = 4 / Math.PI * S * Math.atan(S) * (MATERIAL === "leafhalf" || MATERIAL === "leafpane" ? 127 / 255 : 1), PANE = 5 * Math.SQRT1_2 / (Math.PI * 4.5), SHEEN = 0.2671, VELVET = 0.2800;
 const TINT = [0.0593, 0.0498, 0.0450];
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.6652, 0.2577, 0.1242], coatleaf: [1, 1, 1] };
 // The glass's value where it absorbs nothing, the way through it, a lamp's less 2 / 3 of its radius, its depth, 0 of a plane, what lies in or behind it, and the bounces
@@ -286,7 +287,7 @@ if (aniso) push([[10, 0, 0], [10, 0, 0], [10, 0, 0]], [[0, tilt, 0.5], [0, tilt,
 const sheet = (x, z, normal) => [[[0, -3, 0], [x, -3, 0], [x, 3, 0]], [[0, -3, 0], [x, 3, 0], [0, 3, 0]]].forEach((t) =>
   push(z > 0 === x > 0 ? t : [t[0], t[2], t[1]], t.map(() => normal)));
 if (MATERIAL === "glassinside") triangles.length = 0, [[0, 2, 1], [0, 3, 2]].forEach((t) => push(t.map((k) => metal[k]), t.map(() => [0, -tilt, -0.5])));
-const backlit = MATERIAL === "backlit" || MATERIAL === "veiled", thin = MATERIAL === "translucent" || backlit, tilted = MATERIAL === "translucent" ? 0.95 : 0;
+const LEAF = MATERIAL.startsWith("leaf"), backlit = MATERIAL === "backlit" || MATERIAL === "veiled" || LEAF, thin = MATERIAL === "translucent" || backlit, tilted = MATERIAL === "translucent" ? 0.95 : 0;
 const normal = [tilted, 0, Math.sqrt(1 - tilted * tilted)];
 if (thin) triangles.length = 0, sheet(-3, 1, normal);
 const material = MATERIAL === "mirror" ? new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0, 1, 0)
@@ -473,9 +474,14 @@ if (backlit) engine.scene.instance(await F.Prototype.fromTriangleArray({ triangl
   [[-2, -2], [2, 2], [-2, 2]]].flatMap((t) => [...t.flatMap(([x, y]) => [x, y, -0.25]), ...t.flatMap(() => [0, 0, 1]), 0, 0, 0, 0, 0, 0]),
   material: new F.Material(new F.Vector(0, 0, 0), new F.Vector(1, 1, 1), 1, 0, 0, 1), label: "lamp" }));
 // Veiled, a clear sheet of side 8 between, smooth, white, transmissive and of IOR 1, which lets all light through
-if (MATERIAL === "veiled") engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-4, -4], [4, -4], [4, 4]],
+if (MATERIAL === "veiled" || MATERIAL === "leafpane") engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-4, -4], [4, -4], [4, 4]],
   [[-4, -4], [4, 4], [-4, 4]]].flatMap((t) => [...t.flatMap(([x, y]) => [x, y, -0.125]), ...t.flatMap(() => [0, 0, 1]), 0, 0, 0, 0, 0, 0]),
   material: new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0, 0, 1, 1), label: "veil" }));
+// Or a matte one nearer to the lamp, black, whose texture has no texel there or half of each
+if (LEAF) document.createElement = () => ({ getContext: () => ({ drawImage: () => 0, getImageData: () => ({ data: Uint8ClampedArray.from({ length: 64 }, (_, i) => i % 4 === 3 && MATERIAL !== "leafveiled" ? 128 : 0) }) }) }),
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-4, -4], [4, -4], [4, 4]], [[-4, -4], [4, 4], [-4, 4]]].flatMap((t) =>
+    [...t.flatMap(([x, y]) => [x, y, -0.1875]), ...t.flatMap(() => [0, 0, 1]), 0, 0, 0, 0, 0, 0]),
+    material: new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 1, 0, 0, 1), label: "veil" })).albedo = new F.AlbedoTexture({ width: 4, height: 4 });
 // Lit, the prism stands in a closed box whose faces, wound and smooth along the inward normal, emit white
 if (MATERIAL === "lit" || MATERIAL === "translucent" || MATERIAL === "glossy" || MATERIAL === "lamp") {
   const box = [];

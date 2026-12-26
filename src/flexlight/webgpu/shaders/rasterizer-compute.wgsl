@@ -245,7 +245,7 @@ fn sample(material: Material, camera_ray: Ray, init_random_state: u32, smooth_n:
             let shadow: vec3<f32> = camera_ray.origin + light_dir - offset_target;
             let light_ray: Ray = Ray(offset_target, normalize(shadow));
             if (!shadowTraverseInstanceBVH(light_ray, shadowLength(shadow), true)) {
-                local_color += color_for_light;
+                local_color += color_for_light * let_through;
             }
         }
     }
