@@ -72,62 +72,38 @@ fn textureSample(index: u32, uv: vec2<f32>) -> vec4<f32> {
 
     let texel_position: vec2<f32> = uv * vec2<f32>(f32(width), f32(height));
     let texel_position_u32: vec2<u32> = vec2<u32>(u32(texel_position.x), u32(texel_position.y));
-    let texel_position_mat: mat4x2<f32> = mat4x2<f32>(texel_position, texel_position, texel_position, texel_position);
-
-    let texel_pos: mat4x2<f32> = mat4x2<f32>(
-        floor(texel_position + vec2<f32>(0.0f, 0.0f)),
-        floor(texel_position + vec2<f32>(1.0f, 0.0f)),
-        floor(texel_position + vec2<f32>(0.0f, 1.0f)),
-        floor(texel_position + vec2<f32>(1.0f, 1.0f))
-    );
-
-    let difference: mat4x2<f32> = texel_pos - texel_position_mat;
-
-    var texel_weights: vec4<f32> = vec4<f32>(
-        abs(difference[0].x * difference[0].y),
-        abs(difference[1].x * difference[1].y),
-        abs(difference[2].x * difference[2].y),
-        abs(difference[3].x * difference[3].y),
-    );
+    let frac: vec2<f32> = texel_position - floor(texel_position);
     // Convert to index, the neighbours of the last column and row being the first ones, as the texture repeats
     let next_texel: vec2<u32> = select(texel_position_u32 + 1u, vec2<u32>(0u), texel_position_u32 + 1u >= vec2<u32>(width, height));
-    let t_texel_pos_u32_x: vec4<u32> = vec4<u32>(texel_position_u32.x, next_texel.x, texel_position_u32.x, next_texel.x);
-    let t_texel_pos_u32_y: vec4<u32> = vec4<u32>(texel_position_u32.y, texel_position_u32.y, next_texel.y, next_texel.y);
-    let texel_index: vec4<u32> = texture_data_offset + t_texel_pos_u32_x + t_texel_pos_u32_y * width;
+    let row0: u32 = texture_data_offset + texel_position_u32.y * width;
+    let row1: u32 = texture_data_offset + next_texel.y * width;
     // Fetch texel and return result
-    let uint_data_00: vec4<u32> = access_texture_data(texel_index.x);
-    let uint_data_10: vec4<u32> = access_texture_data(texel_index.y);
-    let uint_data_01: vec4<u32> = access_texture_data(texel_index.z);
-    let uint_data_11: vec4<u32> = access_texture_data(texel_index.w);
-
-    let float_data: mat4x4<f32> = mat4x4<f32>(
-        vec4<f32>(uint_data_00),
-        vec4<f32>(uint_data_10),
-        vec4<f32>(uint_data_01),
-        vec4<f32>(uint_data_11)
-    );
-    // Add weighted texels
-    return float_data * texel_weights.wzyx;
+    let c00: vec4<f32> = vec4<f32>(access_texture_data(row0 + texel_position_u32.x));
+    let c10: vec4<f32> = vec4<f32>(access_texture_data(row0 + next_texel.x));
+    let c01: vec4<f32> = vec4<f32>(access_texture_data(row1 + texel_position_u32.x));
+    let c11: vec4<f32> = vec4<f32>(access_texture_data(row1 + next_texel.x));
+    return mix(mix(c00, c10, frac.x), mix(c01, c11, frac.x), frac.y);
 }
 
 // Stacks of the BVH traversals, one of the instances' and one of a triangle BVH, which no two traversals hold at once
 var<private> instance_stack: array<u32, 16>;
 var<private> triangle_stack: array<u32, 24>;
 
+// Bounding volume intersection test with precomputed inverse ray direction
+fn rayBoxInv(min_corner: vec3<f32>, max_corner: vec3<f32>, origin: vec3<f32>, inv_dir: vec3<f32>, max_len: f32) -> f32 {
+    let v0: vec3<f32> = (min_corner - origin) * inv_dir;
+    let v1: vec3<f32> = (max_corner - origin) * inv_dir;
+    let lo: vec3<f32> = min(v0, v1);
+    let hi: vec3<f32> = max(v0, v1);
+    let tmin: f32 = max(max(lo.x, lo.y), lo.z);
+    // Corner less start rounds by its own size alone => a few steps of the distance as room
+    let tmax: f32 = min(min(hi.x, hi.y), hi.z) * (1.0f + exp2(-20.0f));
+    return select(POW32, tmin, tmax >= max(tmin, BIAS) && tmin < max_len);
+}
+
 // Bounding volume intersection test
 fn rayBoundingVolume(min_corner: vec3<f32>, max_corner: vec3<f32>, ray: Ray, max_len: f32) -> f32 {
-    let inv_dir: vec3<f32> = 1.0f / ray.unit_direction;
-    let v0: vec3<f32> = (min_corner - ray.origin) * inv_dir;
-    let v1: vec3<f32> = (max_corner - ray.origin) * inv_dir;
-    let tmin: f32 = max(max(min(v0.x, v1.x), min(v0.y, v1.y)), min(v0.z, v1.z));
-    // Corner less start rounds by its own size alone => a few steps of the distance as room
-    let tmax: f32 = min(min(max(v0.x, v1.x), max(v0.y, v1.y)), max(v0.z, v1.z)) * (1.0f + exp2(-20.0f));
-
-    if (tmax >= max(tmin, BIAS) && tmin < max_len) {
-        return tmin;
-    } else {
-        return POW32;
-    }
+    return rayBoxInv(min_corner, max_corner, ray.origin, 1.0f / ray.unit_direction, max_len);
 }
 
 // Bounding volume intersection test of an instance's box, let out by the room rounding needs between the world and the instance: eight
@@ -180,12 +156,14 @@ fn shadowTraverseTriangleBVH(instance_index: u32, ray: Ray, l: f32, two_sided: b
 
     let inverse_transform: Transform = instance_transform[instance_index * 2u + 1u];
     let inverse_dir = inverse_transform.rotation * ray.unit_direction;
+    let len_factor: f32 = length(inverse_dir);
 
     let t_ray = Ray(
         inverse_transform.rotation * (ray.origin + inverse_transform.shift),
-        normalize(inverse_dir) + 1e-20f // No part is 0 => no 0 * infinity in the boxes' test
+        inverse_dir / len_factor + 1e-20f // No part is 0 => no 0 * infinity in the boxes' test
     );
-    let max_len: f32 = length(inverse_dir) * l;
+    let inv_dir: vec3<f32> = 1.0f / t_ray.unit_direction;
+    let max_len: f32 = len_factor * l;
 
     let instance_bvh_offset: u32 = instance_uint[instance_uint_offset + 1u];
     let instance_vertex_offset: u32 = instance_uint[instance_uint_offset + 2u];
@@ -216,10 +194,10 @@ fn shadowTraverseTriangleBVH(instance_index: u32, ray: Ray, l: f32, two_sided: b
                 }
             }
         } else {
-            let dist0: f32 = rayBoundingVolume(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), t_ray, max_len);
+            let dist0: f32 = rayBoxInv(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), t_ray.origin, inv_dir, max_len);
             var dist1: f32 = POW32;
             if (indicator_and_children.z != UINT_MAX) {
-                dist1 = rayBoundingVolume(vec3<f32>(bv1.zw, bv2.x), bv2.yzw, t_ray, max_len);
+                dist1 = rayBoxInv(vec3<f32>(bv1.zw, bv2.x), bv2.yzw, t_ray.origin, inv_dir, max_len);
             }
 
             let near_child = select(indicator_and_children.z, indicator_and_children.y, dist0 < dist1);
@@ -251,6 +229,8 @@ fn shadowTraverseInstanceBVH(ray: Ray, l: f32, two_sided: bool) -> bool {
     // Get texture size as max iteration value
     var stack_index: u32 = 0u;
     var node_index: u32 = 0u;
+    let room: f32 = max(max(max(abs(ray.origin.x), abs(ray.origin.y)), abs(ray.origin.z)), 2048.0f) * exp2(-21.0f);
+    let inv_dir: vec3<f32> = 1.0f / (ray.unit_direction + 1e-20f);
 
     while (stack_index < 16u) {
         let bvh_offset: u32 = node_index * BVH_INSTANCE_SIZE;
@@ -267,11 +247,11 @@ fn shadowTraverseInstanceBVH(ray: Ray, l: f32, two_sided: bool) -> bool {
         var dist0: f32 = POW32;
         var dist1: f32 = POW32;
         if (child0 != UINT_MAX_M1) {
-            dist0 = rayInstanceBox(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), ray, l);
+            dist0 = rayBoxInv(bv0.xyz - room, vec3<f32>(bv0.w, bv1.xy) + room, ray.origin, inv_dir, l);
         }
 
         if (child1 != UINT_MAX && child1 != UINT_MAX_M1) {
-            dist1 = rayInstanceBox(vec3<f32>(bv1.zw, bv2.x), bv2.yzw, ray, l);
+            dist1 = rayBoxInv(vec3<f32>(bv1.zw, bv2.x) - room, bv2.yzw + room, ray.origin, inv_dir, l);
         }
 
         let dist_near = min(dist0, dist1);
