@@ -267,6 +267,8 @@ float lightDensity(uint instance_index, float area, float d, float cos_l) {
 // The groove met: G toward the view, the height on the side m = smooth_n, from 0 at the bottom to 1 on top, 0 without a groove
 vec3 relief_n = vec3(0.0);
 float relief_height = 0.0;
+// The vertices a path has at most with its passes through lamps and clear texels, but where its bounces are more
+const uint LAST_VERTEX = 30u;
 // Past so many sides roulette ends a path by the share it still carries, and past so many it leaves straight
 const uint RELIEF_BOUNCES = 32u;
 const uint RELIEF_MOST = 1024u;
@@ -587,6 +589,9 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
     // The extinction of the closed glass the path is in
     vec3 medium = vec3(0.0);
     uint i = 0u;
+    // The path's last vertex: its bounces' last, pushed back by each pass through a lamp or a clear texel up to LAST_VERTEX, as
+    // in FlexKernels' walk
+    uint last = max_bounces;
     // Precalculate where in their cones the point lights are sampled
     Random light_offset_u = pcg(random_state);
     Random light_offset_v = pcg(light_offset_u.state);
@@ -736,7 +741,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                         * max(sign(cos_l), 0.0) * nee_pdf / (nee_pdf + light_density);
                 }
                 // Past the last vertex the ray came for this alone
-                if (i > max_bounces) break;
+                if (i > last) break;
                 // First dispersive hit: λ drawn, which the rest of the path keeps, as FlexKernels' walk does
                 // f_c = integral w_c(λ) f(λ) dλ ≈ w_c(λ) / p(λ) * f(λ)
                 if (DISPERSION && wavelength == 0.0 && dispersive(material)) {
@@ -879,6 +884,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
             vec3 point_light = calculatePointLightContrib(hit.instance_index);
             final_color += scenePathColor(importancy_factor * point_light, spectral_weight, wavelength);
         }
+        if (skip_hit || point_light_lighting) last = max(last, min(last + 1u, LAST_VERTEX));
         float survival_probability = 1.0;
         if (!skip_hit) {
             survival_probability = clamp(max(importancy_factor.x, max(importancy_factor.y, importancy_factor.z)), 0.0, 1.0);
@@ -888,7 +894,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
         random_state = random_value.state;
         // Test for early termination. The last vertex's ray goes on for the light it meets, a lamp's, a face's or the sky's, which its
         // light sample leaves to it in part, or in full where there was none, as past smooth glass; it ends there
-        if (survival_probability < random_value.value || i > max_bounces) {
+        if (survival_probability < random_value.value || i > last) {
             add_ambient = false;
             break;
         }
