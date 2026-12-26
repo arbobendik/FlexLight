@@ -5,6 +5,8 @@
 @group(0) @binding(4) var texture_absolute_position: texture_2d<f32>;
 @group(0) @binding(5) var<storage, read> offset_buffer: array<u32>;
 @group(0) @binding(6) var<storage, read_write> shift_lock: array<atomic<u32>>;
+@group(0) @binding(7) var accumulated_state: texture_2d<u32>;
+@group(0) @binding(8) var shift_out_state: texture_storage_2d<r32uint, write>;
 
 @group(1) @binding(0) var<uniform> uniforms_float: UniformFloat;
 @group(1) @binding(1) var<uniform> uniforms_uint: UniformUint;
@@ -26,7 +28,7 @@ fn compute(
 
     let accumulated_uint_0: vec4<u32> = textureLoad(accumulated_uint, screen_pos, 0, 0);
     let accumulated_uint_1: vec4<u32> = textureLoad(accumulated_uint, screen_pos, 1, 0);
-    let accumulated_uint_2: vec4<u32> = textureLoad(accumulated_uint, screen_pos, 2, 0);
+    let accumulated_state_0: vec4<u32> = textureLoad(accumulated_state, screen_pos, 0);
 
     // Extract color value from old position
     /*
@@ -40,8 +42,8 @@ fn compute(
     // let abs_position_old: vec4<f32> = vec4<f32>(unpack2x16float(accumulated_2.z), unpack2x16float(accumulated_2.w));
 
 
-    let old_temporal_target: u32 = accumulated_uint_2.x;
-    let old_instance_index: u32 = accumulated_uint_2.y;
+    let old_temporal_target: u32 = accumulated_state_0.x >> 1u;
+    let old_instance_index: u32 = u32(accumulated_float_0.w);
     // Map postion according to current camera positon and view matrix to clip space
     let transform: Transform = instance_transform[old_instance_index * 2u];
     let absolute_position_old: vec3<f32> = transform.rotation * rel_position_old.xyz + transform.shift;
@@ -85,7 +87,7 @@ fn compute(
         
         textureStore(shift_out_uint, coord, 0, accumulated_uint_0);
         textureStore(shift_out_uint, coord, 1, accumulated_uint_1);
-        textureStore(shift_out_uint, coord, 2, accumulated_uint_2);
+        textureStore(shift_out_state, coord, accumulated_state_0);
 
         // Release lock.
         atomicStore(&shift_lock[buffer_index], 0u);
