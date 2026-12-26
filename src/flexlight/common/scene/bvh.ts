@@ -6,7 +6,7 @@ import { Vector, vector_difference } from "../lib/math";
 
 const BVH_MAX_INSTANCES_PER_LEAF = 2;
 const BVH_MAX_CHILDREN_PER_NODE = 2;
-const BVH_BUCKETS = 12;
+const BVH_BUCKETS = 128;
 
 
 export interface Bounding {
