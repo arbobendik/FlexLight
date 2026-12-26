@@ -138,6 +138,12 @@ export class Scene {
         return false;
     }
 
+    // Whether an instance's texture has clear texels, which shadow rays read for alone
+    get clearTexels () {
+        for (const instance of this.instances) if (instance.albedo?.clear) return true;
+        return false;
+    }
+
     // Whether a point light shines, which the WebGPU path tracer compiles their sampling in for alone
     get lamps () {
         for (const { intensity, color } of this.pointLights) if (intensity * (color.x + color.y + color.z) > 0) return true;
