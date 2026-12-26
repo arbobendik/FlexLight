@@ -26,6 +26,10 @@ const print = (body: Array<Statement>, indent = "    "): string => body.map((s) 
     : `${s.head && `${indent}${s.head}\n`}${indent}{\n${print(s.body, indent + "    ")}\n${indent}}${s.other ? `\n${indent}else\n${indent}{\n${print(s.other, indent + "    ")}\n${indent}}` : ""}`).join("\n");
 
 const NUMBER = String.raw`-?\d+(?:\.\d+)?(?:e[+-]?\d+)?[fuU]?`, COMPARED = new RegExp(`(?<![\\w.)])(${NUMBER})(==|!=|<=|>=|<|>)(${NUMBER})(?![\\w.(])`);
+const SELECT_ARG = String.raw`(?:[^(),]|\([^()]*\))+`;
+const SELECT_CONST = new RegExp(String.raw`\bselect\(\s*(${SELECT_ARG}),\s*(${SELECT_ARG}),\s*(true|false)\s*\)`, "g");
+const SELECT_SAME = new RegExp(String.raw`\bselect\(\s*(${SELECT_ARG}),\s*\1,\s*[\w.]+\s*\)`, "g");
+const PURE_CALL = /\b(?!u32|i32|f32|vec[234]|u?int)\w+\(/;
 
 // The literal an expression of constants alone comes to, a truth or a number, undefined of any other
 const literal = (expression: string, known: Map<string, string>): string | undefined => {
@@ -34,6 +38,10 @@ const literal = (expression: string, known: Map<string, string>): string | undef
         before = e;
         e = e.replace(/(?<!\w)\((true|false)\)/g, "$1").replace(new RegExp(`(?<!\\w)\\((${NUMBER})\\)`, "g"), "$1").replace(/!true/g, "false").replace(/!false/g, "true");
         e = e.replace(/select\(([^(),]+),([^(),]+),(true|false)\)/g, (_, a, b, c) => c === "true" ? b : a);
+        e = e.replace(/select\(([^(),]+),\1,[^(),]+\)/g, "$1");
+        e = e.replace(/(?<!\w)0>>(?:\([^()]*(?:\([^()]*\)[^()]*)*\)|[\w.]+)/g, "0");
+        e = e.replace(/(?<!\w)(\d+)>>(\d+)(?!\w)/g, (_, a, b) => String(Number(a) >>> Number(b)));
+        e = e.replace(/(?<!\w)(?:0&\d+|\d+&0)(?!\w)/g, "0").replace(/(?<!\w)(\d+)&(\d+)(?!\w)/g, (_, a, b) => String((Number(a) & Number(b)) >>> 0));
         e = e.replace(COMPARED, (_, a, operator, b) => {
             const x = parseFloat(a), y = parseFloat(b);
             return String(operator === "==" ? x === y : operator === "!=" ? x !== y : operator === "<" ? x < y : operator === ">" ? x > y : operator === "<=" ? x <= y : x >= y);
@@ -64,14 +72,60 @@ const written = (body: Array<Statement>, writers: Set<string>): Array<string> =>
     return [...Array.from(s.matchAll(/&\(*(\w+)/g), ([, name]) => name!), SET.exec(s)?.[2] ?? /^\w+/.exec(s)?.[0] ?? ""];
 });
 
+const breaksOut = (body: Array<Statement>): boolean => body.some((s) => typeof s === "string" ? s === "break;"
+    : !/^(?:loop|for\b|while\b)/.test(s.head) && (breaksOut(s.body) || breaksOut(s.other ?? [])));
+
 const continues = (body: Array<Statement>): boolean => body.some((s) => typeof s === "string" ? s === "continue;"
     : !/^(?:loop|for\b|while\b)/.test(s.head) && (continues(s.body) || continues(s.other ?? [])));
+
+const unwrapLoop = (stmts: Array<Statement>, jump = "break;"): Array<Statement> | undefined => {
+    const out: Array<Statement> = [], hasJump = jump === "break;" ? breaksOut : continues;
+    const tailJump = (b: Array<Statement>) => b.at(-1) === jump && !hasJump(b.slice(0, -1));
+    for (let i = 0; i < stmts.length; i++) {
+        const s = stmts[i]!;
+        if (typeof s === "string") {
+            if (s === jump) return out;
+            out.push(s);
+            if (JUMP.test(s)) return out;
+            continue;
+        }
+        if (/^(?:loop|for\b|while\b)/.test(s.head) || (!hasJump(s.body) && !hasJump(s.other ?? []))) { out.push(s); continue; }
+        const rest = stmts.slice(i + 1);
+        if (s.head === "" && tailJump(s.body)) return [...out, { head: "", body: s.body.slice(0, -1) }];
+        if (!/^if\(/.test(s.head)) return undefined;
+        const bJ = hasJump(s.body), oJ = hasJump(s.other ?? []);
+        if (bJ && oJ) {
+            const a = unwrapLoop(s.body, jump), b = unwrapLoop(s.other ?? [], jump);
+            return a && b ? [...out, { head: s.head, body: a, ...(b.length && { other: b }) }] : undefined;
+        }
+        if (bJ && tailJump(s.body)) {
+            const b = unwrapLoop([...(s.other?.length ? [{ head: "", body: s.other }] : []), ...rest], jump);
+            return b ? [...out, { head: s.head, body: s.body.slice(0, -1), ...(b.length && { other: b }) }] : undefined;
+        }
+        if (oJ && tailJump(s.other ?? [])) {
+            const a = unwrapLoop([...(s.body.length ? [{ head: "", body: s.body }] : []), ...rest], jump);
+            return a ? [...out, { head: s.head, body: a, ...(s.other!.length > 1 && { other: s.other!.slice(0, -1) }) }] : undefined;
+        }
+        return undefined;
+    }
+    return jump === "continue;" ? out : undefined;
+};
+
+const simplify = (text: string): string => {
+    let out = text;
+    for (let before = ""; before !== out;) {
+        before = out;
+        out = out.replace(SELECT_CONST, (m, a, b, c) => b.includes("environment_map_size") || PURE_CALL.test(a) || PURE_CALL.test(b) ? m : c === "true" ? b : a)
+            .replace(SELECT_SAME, "$1");
+    }
+    return out;
+};
 
 // Follows a body with the literals its variables hold, leaving out the branches they rule out. Returns what holds at its end,
 // nothing where that is never reached; ways out of the innermost loop go to breaks
 const fold = (body: Array<Statement>, before: Known, breaks: Array<Known>, calls: Known, writers: Set<string>): { body: Array<Statement>, after?: Known } => {
     const kept: Array<Statement> = [], known = new Map(before);
-    const filled = (text: string) => text.replace(NAME, (name) => known.get(name)?.replace(/^-.*/, "($&)") ?? name);
+    const filled = (text: string) => simplify(text.replace(NAME, (name) => known.get(name)?.replace(/^-.*/, "($&)") ?? name));
     const value = (text: string) => literal(calls.size ? text.replace(/\b(\w+)\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/g, (call, name) => calls.get(name) ?? call) : text, known);
     for (const s of body) {
         if (typeof s === "string") {
@@ -80,13 +134,15 @@ const fold = (body: Array<Statement>, before: Known, breaks: Array<Known>, calls
                 return { body: [...kept, /^return\b/.test(s) ? filled(s) : s] };
             }
             const set = SET.exec(s), names = written([s], writers), v = set ? value(set[4]!) : undefined;
-            // One that hands an address or a parameter to write stays as it is
+            // One that hands an address or a parameter to write stays as it is, except indexed array writes whose index/value fold
             if (!set || names.some((name) => name !== set[2])) {
-                kept.push(s);
+                const elem = /^(\w+)\[([^\]]+)\] = (.*);$/.exec(s);
+                kept.push(elem && !writers.has(elem[1]!) && !/&/.test(elem[3]!) ? `${elem[1]}[${filled(elem[2]!)}] = ${filled(elem[3]!)};` : s);
                 for (const name of names) known.delete(name);
                 continue;
             }
-            const text = v === "true" || v === "false" ? v : filled(set[4]!);
+            const typed = v !== undefined && /^\d+$/.test(v) && set[3] === " : u32" ? `u32(${v})` : undefined;
+            const text = v === "true" || v === "false" ? v : typed ?? filled(set[4]!);
             kept.push(`${set[1] ?? ""}${set[2]}${set[3] ?? ""} = ${text};`);
             known.delete(set[2]!);
             if (PLAIN.test(text)) known.set(set[2]!, text);
@@ -116,7 +172,10 @@ const fold = (body: Array<Statement>, before: Known, breaks: Array<Known>, calls
                 for (const name of written([s], writers)) start.delete(name);
                 block = fold(s.body, start, ways, calls, writers);
             }
-            kept.push({ head: s.head, body: block.body });
+            const unwrapped = s.head === "loop" && !block.after && !continues(block.body) ? unwrapLoop(block.body) : undefined;
+            if (unwrapped) {
+                if (unwrapped.length) kept.push({ head: "", body: unwrapped });
+            } else kept.push({ head: s.head, body: block.body });
             after = s.head === "loop" ? ways.reduce<Known | undefined>(both, undefined) : start;
         }
         if (!after) {
@@ -135,7 +194,9 @@ const fold = (body: Array<Statement>, before: Known, breaks: Array<Known>, calls
 const FUNCTION = /^(?:(?:@[^\n]*\n)*(?:@[^\n]* )?fn|(?!struct\b|const\b|uniform\b|layout\b|return\b|else\b)[A-Za-z]\w*) (\w+)\((?:[^\n;]*\{[^\n]*\}$|[^{;]*\{\n[^]*?^\}$)/gm;
 
 // What FlexKernels' records hold where a constant is off: a coat's frame has no IOR, a sheen's row is none
-const FIELDS: Array<[string, string, string, string]> = [["COAT", "CoatFrame", "ior", "0.0"], ["COAT", "Weights", "p_coat", "0.0"], ["SHEEN", "SheenRow", "on", "false"], ["SHEEN", "SheenProfile", "on", "false"], ["SHEEN", "Weights", "p_sheen_velvet", "0.0"], ["TRANSLUCENT", "Weights", "translucent_share", "0.0"], ["ANISOTROPY", "AnisotropicFrame", "alphas.x", "0.0"], ["ANISOTROPY", "AnisotropicFrame", "alphas.y", "0.0"]];
+const FIELDS: Array<[string, string, string, string]> = [["COAT", "CoatFrame", "ior", "0.0"], ["COAT", "Weights", "p_coat", "0.0"], ["COAT", "Material", "coat", "0.0"], ["COAT", "Surface", "material\\.coat", "0.0"], ["SHEEN", "SheenRow", "on", "false"], ["SHEEN", "SheenProfile", "on", "false"], ["SHEEN", "Weights", "p_sheen_velvet", "0.0"], ["TRANSLUCENT", "Weights", "translucent_share", "0.0"], ["ANISOTROPY", "AnisotropicFrame", "alphas.x", "0.0"], ["ANISOTROPY", "AnisotropicFrame", "alphas.y", "0.0"], ["ANISOTROPY", "Material", "anisotropy", "0.0"], ["ANISOTROPY", "Surface", "material\\.anisotropy", "0.0"], ["DISPERSION", "Material", "dispersion", "0.0"], ["DISPERSION", "Surface", "material\\.dispersion", "0.0"], ["TRANSMISSION", "Material", "transmission", "0.0"], ["TRANSMISSION", "Surface", "material\\.transmission", "0.0"], ["TRANSMISSION", "Weights", "p_refract", "0.0"], ["METALLIC", "Material", "metallic", "0.0"], ["METALLIC", "Surface", "material\\.metallic", "0.0"]];
+const PURE_FNS = /\b(?:select|array|ManifoldPoint_0|bounceKind|dot|cross|abs|min|max|sign|normalize|length|sqrt|pow|exp|log|clamp|mix|all|any|bitcast|extractBits|insertBits|rgb_to_greyscale|isTranslucent_0|arrivalLobe_0|wrongSide_0|resamplingTarget|NEEVertex_has_0|\w+_x24init_\d+)\b/g;
+const isPure = (expr: string): boolean => !expr.includes("&") && !PURE_CALL.test(expr.replace(PURE_FNS, "u32"));
 
 // calls: the functions that return one literal whatever they are given, which this one joins if it does
 const foldFunction = (name: string, text: string, given: Known, calls: Known, writers: Set<string>): string => {
@@ -143,11 +204,72 @@ const foldFunction = (name: string, text: string, given: Known, calls: Known, wr
     for (const [constant, type, field, held] of FIELDS) if (given.get(constant) === "false")
         for (const [, wgsl, glsl] of text.matchAll(new RegExp(`\\b(\\w+) : ${type}\\b|\\b${type} (\\w+)\\b(?!\\()`, "g")))
             source = source.replace(new RegExp(`\\b${wgsl ?? glsl}\\.${field}\\b(?! = )`, "g"), held);
+    if (given.get("TRANSLUCENT") === "false") source = source.replace(/\brgb_to_greyscale\(\w+(?:\.\w+)*\.translucent\)/g, "0.0");
     const open = source.indexOf("{\n"), lines = source.slice(open + 2, -1).split("\n").map((l) => l.trim()).filter(Boolean);
     let printed = print(fold(parse(lines, { line: 0 }), given, [], calls, writers).body);
-    const counts = new Map<string, number>();
-    for (const [word] of printed.matchAll(/\b_S\d+\b/g)) counts.set(word, (counts.get(word) ?? 0) + 1);
-    printed = printed.replace(/^\s*(?:var (_S\d+) : (?:Surface|Material|TreeSample|Weights|Facets)|(?:Surface|Material|TreeSample|Weights|Facets) (_S\d+)) = \w+;\n?/gm, (line, a, b) => counts.get(a ?? b) === 1 ? "" : line);
+    const outLines = printed.split("\n");
+    const aliasRx = /^\s*var (_S\d+) : (?:Surface|TreeSample|Material|Weights|Facets|Hit|Ray|Reservoir|Domain|array<[^>]+>) = (\w+);$/;
+    for (let i = 0; i < outLines.length; i++) {
+        const m = aliasRx.exec(outLines[i]!);
+        if (!m || m[1] === m[2]) continue;
+        const alias = m[1]!, src = m[2]!;
+        const aWord = new RegExp(`\\b${alias}\\b`, "g"), aWrite = new RegExp(`(?:\\b${alias}(?:\\.[\\w.]+|\\[[^\\]]+\\])*\\s*=|&\\(?${alias}\\b)`);
+        const sWrite = new RegExp(`(?:\\b${src}(?:\\.[\\w.]+|\\[[^\\]]+\\])*\\s*=|&\\(?${src}\\b)`);
+        let last = -1, checkEnd = -1, ok = true, depth = 0;
+        const loopDepths: Array<{ d: number, active: boolean }> = [];
+        for (let j = i + 1; j < outLines.length; j++) {
+            const line = outLines[j]!.trim(), prev = j > i + 1 ? outLines[j - 1]!.trim() : "";
+            if (line === "{") { depth++; if (/^(?:loop|for\b|while\b)/.test(prev)) loopDepths.push({ d: depth, active: false }); }
+            else if (line === "}") {
+                if (loopDepths.length && loopDepths.at(-1)!.d === depth) { if (loopDepths.pop()!.active) checkEnd = Math.max(checkEnd, j); }
+                if (depth === 0) break;
+                depth--;
+            }
+            if (aWord.test(line)) {
+                aWord.lastIndex = 0;
+                if (aWrite.test(line) || new RegExp(`\\bvar\\s+${alias}\\b`).test(line)) { ok = false; break; }
+                last = j; checkEnd = Math.max(checkEnd, j);
+                for (const l of loopDepths) l.active = true;
+            }
+        }
+        if (!ok || last < 0) continue;
+        for (let j = i + 1; j <= checkEnd; j++) if (sWrite.test(outLines[j]!)) { ok = false; break; }
+        if (!ok) continue;
+        outLines[i] = "";
+        for (let j = i + 1; j <= last; j++) outLines[j] = outLines[j]!.replace(aWord, src);
+    }
+    printed = outLines.filter((l) => l.length > 0).join("\n");
+    const isWgsl = /^(?:@|fn\b)/.test(text);
+    const params = new Set(Array.from(source.slice(0, open).matchAll(NAME), ([w]) => w));
+    for (let pass = 0; pass < 8; pass++) {
+        const ls = printed.split("\n"), decls = new Set<string>(), reads = new Set<string>(), impure = new Set<string>();
+        for (const raw of ls) {
+            const t = raw.trim();
+            const d0 = isWgsl ? /^(?:var|const) (\w+) : [^=;]+;$/.exec(t) : null;
+            if (d0) { decls.add(d0[1]!); continue; }
+            const asgn = isWgsl ? /^(?:(var|const) )?(\w+)(?: : [^=]+)? = (.*);$/.exec(t) : /^(?:(?:Surface|Material|TreeSample|Weights|Facets) )?(_S\d+) = (.*);$/.exec(t);
+            if (asgn) {
+                const v = isWgsl ? asgn[2]! : asgn[1]!, rhs = isWgsl ? asgn[3]! : asgn[2]!;
+                if (!isWgsl || asgn[1]) decls.add(v);
+                if (!isPure(rhs)) impure.add(v);
+                for (const [w] of rhs.matchAll(NAME)) reads.add(w);
+                continue;
+            }
+            for (const [w] of t.matchAll(NAME)) reads.add(w);
+        }
+        const dead = new Set([...decls].filter((v) => !params.has(v) && !reads.has(v) && !impure.has(v)));
+        const keptLines = dead.size ? ls.filter((raw) => {
+            const t = raw.trim();
+            const d0 = isWgsl ? /^(?:var|const) (\w+) : [^=;]+;$/.exec(t) : null;
+            if (d0) return !dead.has(d0[1]!);
+            const asgn = isWgsl ? /^(?:(var|const) )?(\w+)(?: : [^=]+)? = (.*);$/.exec(t) : /^(?:(?:Surface|Material|TreeSample|Weights|Facets) )?(_S\d+) = (.*);$/.exec(t);
+            return !(asgn && dead.has(isWgsl ? asgn[2]! : asgn[1]!));
+        }) : ls;
+        let next = keptLines.join("\n");
+        if (isWgsl) next = next.replace(/^([ \t]*)else\n\1\{\n(?:\n)?\1\}\n/gm, "").replace(/^([ \t]*)if\(([^\n]+)\)\n\1\{\n(?:\n)?\1\}\n(?!\1else\b)/gm, (m, _, c) => isPure(c) ? "" : m);
+        if (next === printed) break;
+        printed = next;
+    }
     const returned = new Set(Array.from(printed.matchAll(/^\s*return (.*);$/gm), ([, value]) => value!)), [only] = returned;
     if (returned.size === 1 && /^(true|false)$/.test(only!) && !writers.has(name) && !/ptr</.test(text)) calls.set(name, only!);
     return source.slice(0, open) + "{\n" + printed + "\n}";
