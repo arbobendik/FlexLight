@@ -34,18 +34,6 @@ export class EnvironmentMap implements EnvironmentMap {
 
         // this.imageData = new ImageData(imageArray, hdriData.width, hdriData.height);
         this.imageSize = new Vector(hdriData.width, hdriData.height);
-        /*
-        var canvas = document.createElement('canvas');
-        var ctx = canvas.getContext('2d')!;
-        canvas.width = this.imageData.width;
-        canvas.height = this.imageData.height;
-        ctx.putImageData(this.imageData, 0, 0);
-
-        var image = new Image();
-        image.src = canvas.toDataURL();
-        
-        console.log("Environment map image: ", image);
-        */
     }
 }
 
