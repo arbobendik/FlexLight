@@ -34,6 +34,8 @@ import SceneSource from './shaders/scene.wgsl';
 import RasterizerComputeSource from './shaders/rasterizer-compute.wgsl';
 // @ts-ignore
 import PathtracerCanvasShader from './shaders/canvas.wgsl';
+// @ts-ignore
+import TonemapSource from './shaders/tonemap.wgsl';
 // WGSL has no includes, the shared kernels, the material and the scene precede the rasterizer's shader
 const RASTERIZER_COMPUTE_SHADER = FlexKernelsShader + SceneSource + RasterizerComputeSource;
 
@@ -283,7 +285,7 @@ export class RasterizerWGPU extends RendererWGPU {
     const computePipeline = this.createComputePipeline(device, `const ROUGH_GLASS: bool = ${this.engineState.roughGlass};\n` + RASTERIZER_COMPUTE_SHADER, "compute pipeline",
       bindGroupLayouts.computeRenderGroupLayout, bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout);
     // Pipeline for rendering to canvas
-    const canvasPipeline = this.createComputePipeline(device, PathtracerCanvasShader, "canvas pipeline", bindGroupLayouts.canvasGroupLayout, bindGroupLayouts.postDynamicGroupLayout);
+    const canvasPipeline = this.createComputePipeline(device, TonemapSource + PathtracerCanvasShader, "canvas pipeline", bindGroupLayouts.canvasGroupLayout, bindGroupLayouts.postDynamicGroupLayout);
     
     return { depthPipeline, rasterPipeline, computePipeline, canvasPipeline };
   }
