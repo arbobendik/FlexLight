@@ -735,6 +735,8 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                     final_color += scenePathColor(material.emissive * importancy_factor, spectral_weight, wavelength)
                         * max(sign(cos_l), 0.0) * nee_pdf / (nee_pdf + light_density);
                 }
+                // Past the last vertex the ray came for this alone
+                if (i > max_bounces) break;
                 // First dispersive hit: λ drawn, which the rest of the path keeps, as FlexKernels' walk does
                 // f_c = integral w_c(λ) f(λ) dλ ≈ w_c(λ) / p(λ) * f(λ)
                 if (DISPERSION && wavelength == 0.0 && dispersive(material)) {
@@ -873,6 +875,10 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
             }
         }
 
+        if (point_light_lighting && !skip_hit) {
+            vec3 point_light = calculatePointLightContrib(hit.instance_index);
+            final_color += scenePathColor(importancy_factor * point_light, spectral_weight, wavelength);
+        }
         float survival_probability = 1.0;
         if (!skip_hit) {
             survival_probability = clamp(max(importancy_factor.x, max(importancy_factor.y, importancy_factor.z)), 0.0, 1.0);
@@ -880,18 +886,14 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
 
         Random random_value = pcg(random_state);
         random_state = random_value.state;
-        // Test for early termination, avoiding last bounce
-        if (survival_probability < random_value.value || i >= max_bounces) {
+        // Test for early termination. The last vertex's ray goes on for the light it meets, a lamp's, a face's or the sky's, which its
+        // light sample leaves to it in part, or in full where there was none, as past smooth glass; it ends there
+        if (survival_probability < random_value.value || i > max_bounces) {
             add_ambient = false;
             break;
         }
         // Continue with next bounce
         importancy_factor /= survival_probability;
-
-        if (point_light_lighting && !skip_hit) {
-            vec3 point_light = calculatePointLightContrib(hit.instance_index);
-            final_color += scenePathColor(importancy_factor * point_light, spectral_weight, wavelength);
-        }
         // Increment hit iterator
         i = i + 1u;
         // Calculate next intersection
