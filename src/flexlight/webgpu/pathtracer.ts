@@ -40,9 +40,13 @@ import PathtracerComputeSource from './shaders/pathtracer-compute.wgsl';
 import PathtracerSelectiveAverageShader from './shaders/pathtracer-selective-average.wgsl';
 // @ts-ignore
 import PathtracerCanvasShader from './shaders/canvas.wgsl';
+// @ts-ignore
+import TonemapSource from './shaders/tonemap.wgsl';
 // WGSL has no includes, the shared kernels, the material and the scene precede the shader of the path tracer and of ReSTIR
 // SKY compiles the sampling of the sky out where FlexKernels reads the environment map's size
 const KERNELS = FlexKernelsShader.replaceAll("uniforms_uint.environment_map_size", "select(vec2<u32>(0u), uniforms_uint.environment_map_size, SKY)");
+// The average draws on the canvas itself, but for an antialiasing, which reads it untoned
+const averageShader = (draws: boolean): string => UniformsSource + TonemapSource + `@group(0) @binding(5) var canvas_in: texture_storage_2d<${draws ? "rgba8unorm" : "rgba32float"}, write>;\nconst DRAWS: bool = ${draws};\n` + PathtracerSelectiveAverageShader;
 const pathTracerShader: PathTracerShader = (constants, entries) => foldProgram("", constants["SKY"] === 0 ? KERNELS.replace(/^(fn environmentMapped_\d+\(\) -> bool\n\{)[\s\S]*?^\}/m, "$1\n    return false;\n}") : KERNELS, SceneSource + PathtracerComputeSource, { FLAT_LAMPS: 0, ...constants }, entries);
 
 
@@ -52,7 +56,9 @@ interface PathTracerPipelines {
 
   computePipeline: GPUComputePipeline | undefined;
   shiftPipeline: GPUComputePipeline | undefined;
+  // Compiled once an antialiasing first reads the average
   selectiveAveragePipeline: GPUComputePipeline | undefined;
+  drawnAveragePipeline: GPUComputePipeline | undefined;
   // reprojectPipeline: GPUComputePipeline | undefined;
   canvasPipeline: GPUComputePipeline;
   triangleEmission: TriangleEmission;
@@ -89,6 +95,7 @@ interface PathTracerBindGroupLayouts {
   computeRenderGroupLayout: GPUBindGroupLayout;
   shiftGroupLayout: GPUBindGroupLayout | undefined;
   selectiveAverageGroupLayout: GPUBindGroupLayout | undefined;
+  drawnAverageGroupLayout: GPUBindGroupLayout | undefined;
   // reprojectGroupLayout: GPUBindGroupLayout | undefined;
   temporalDynamicGroupLayout: GPUBindGroupLayout | undefined;
   postDynamicGroupLayout: GPUBindGroupLayout;
@@ -365,6 +372,7 @@ export class PathTracerWGPU extends RendererWGPU {
 
     let shiftGroupLayout: GPUBindGroupLayout | undefined = undefined;
     let selectiveAverageGroupLayout: GPUBindGroupLayout | undefined = undefined;
+    let drawnAverageGroupLayout: GPUBindGroupLayout | undefined = undefined;
     // let reprojectGroupLayout: GPUBindGroupLayout | undefined = undefined;
     let temporalDynamicGroupLayout: GPUBindGroupLayout | undefined = undefined;
     if (this.engineState.temporal) {
@@ -383,18 +391,20 @@ export class PathTracerWGPU extends RendererWGPU {
         ]
       });
 
-      selectiveAverageGroupLayout = device.createBindGroupLayout({
+      const averageGroupLayout = (format: GPUTextureFormat): GPUBindGroupLayout => device.createBindGroupLayout({
         entries: [
           { binding: 0, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float", viewDimension: "2d-array" } },
           { binding: 1, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float", viewDimension: "2d-array" } },
           { binding: 2, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "uint", viewDimension: "2d-array" } },
           { binding: 3, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "rgba32float", viewDimension: "2d-array" } },
           { binding: 4, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "rgba32uint", viewDimension: "2d-array" } },
-          { binding: 5, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "rgba32float", viewDimension: "2d" } },
+          { binding: 5, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format, viewDimension: "2d" } },
           { binding: 6, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "uint", viewDimension: "2d" } },
           { binding: 7, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "r32uint", viewDimension: "2d" } }
         ]
       });
+      selectiveAverageGroupLayout = averageGroupLayout("rgba32float");
+      drawnAverageGroupLayout = averageGroupLayout("rgba8unorm");
       /*
       reprojectGroupLayout = device.createBindGroupLayout({
         entries: [
@@ -431,7 +441,7 @@ export class PathTracerWGPU extends RendererWGPU {
     return {
       depthGroupLayout, rasterRenderGroupLayout, rasterGeometryGroupLayout, rasterDynamicGroupLayout,
       computeGeometryGroupLayout, computeTextureGroupLayout, computeDynamicGroupLayout, computeRenderGroupLayout,
-      shiftGroupLayout, selectiveAverageGroupLayout, /*reprojectGroupLayout,*/ temporalDynamicGroupLayout,
+      shiftGroupLayout, selectiveAverageGroupLayout, drawnAverageGroupLayout, /*reprojectGroupLayout,*/ temporalDynamicGroupLayout,
       postDynamicGroupLayout, canvasGroupLayout
     }
   }
@@ -460,23 +470,23 @@ export class PathTracerWGPU extends RendererWGPU {
     const computePipeline = this.engineState.restir ? undefined : this.compileCompute(device, bindGroupLayouts).pipeline;
 
     let shiftPipeline: GPUComputePipeline | undefined = undefined;
-    let selectiveAveragePipeline: GPUComputePipeline | undefined = undefined;
+    let drawnAveragePipeline: GPUComputePipeline | undefined = undefined;
     // let reprojectPipeline: GPUComputePipeline | undefined = undefined;
 
     if (this.engineState.temporal) {
       // Pipeline for screen space correction of motion before accumulation
       shiftPipeline = this.createComputePipeline(device, UniformsSource + PathtracerShiftShader, "shift pipeline", bindGroupLayouts.shiftGroupLayout!, bindGroupLayouts.temporalDynamicGroupLayout!);
       // Pipeline for temporal accumulation
-      selectiveAveragePipeline = this.createComputePipeline(device, UniformsSource + PathtracerSelectiveAverageShader, "selective average pipeline", bindGroupLayouts.selectiveAverageGroupLayout!, bindGroupLayouts.temporalDynamicGroupLayout!);
+      drawnAveragePipeline = this.createComputePipeline(device, averageShader(true), "drawn average pipeline", bindGroupLayouts.drawnAverageGroupLayout!, bindGroupLayouts.temporalDynamicGroupLayout!);
       // Pipeline for temporal reprojection
       // reprojectPipeline = this.createComputePipeline(device, PathtracerReprojectShader, "reproject pipeline", bindGroupLayouts.reprojectGroupLayout!, bindGroupLayouts.temporalDynamicGroupLayout!);
     }
 
     // Pipeline for rendering to canvas
-    const canvasPipeline = this.createComputePipeline(device, PathtracerCanvasShader, "canvas pipeline", bindGroupLayouts.canvasGroupLayout, bindGroupLayouts.postDynamicGroupLayout);
+    const canvasPipeline = this.createComputePipeline(device, TonemapSource + PathtracerCanvasShader, "canvas pipeline", bindGroupLayouts.canvasGroupLayout, bindGroupLayouts.postDynamicGroupLayout);
     
     const triangleEmission = new TriangleEmission(device, pathTracerShader({}, ["triangle_emissions"]));
-    return { depthPipeline, rasterPipeline, computePipeline: await computePipeline, shiftPipeline, selectiveAveragePipeline, /*reprojectPipeline,*/ canvasPipeline, triangleEmission };
+    return { depthPipeline, rasterPipeline, computePipeline: await computePipeline, shiftPipeline, selectiveAveragePipeline: undefined, drawnAveragePipeline, /*reprojectPipeline,*/ canvasPipeline, triangleEmission };
   }
   
   private async prepareEngine(device: GPUDevice, context: GPUCanvasContext) {
@@ -697,7 +707,7 @@ export class PathTracerWGPU extends RendererWGPU {
     let temporalDynamicGroup: GPUBindGroup | undefined;
     
     if (this.engineState.temporal) {
-      let temporalTargetView = this.antialiasingModule ? this.antialiasingModule.textureInView : this.canvasSizeDependentResources!.canvasIn.createView({ dimension: "2d" });
+      let temporalTargetView = this.antialiasingModule ? this.antialiasingModule.textureInView : canvasTarget.createView();
       // console.log(temporalTargetView);
       if (!temporalTargetView) throw new Error("Could not create temporal target view.");
       // Create shift group with array views
@@ -718,7 +728,7 @@ export class PathTracerWGPU extends RendererWGPU {
       });
       // Create selective average group with array views
       selectiveAverageGroup = device.createBindGroup({ 
-        label: "bind group accumulation pass", layout: bindGroupLayouts.selectiveAverageGroupLayout!, 
+        label: "bind group accumulation pass", layout: this.antialiasingModule ? bindGroupLayouts.selectiveAverageGroupLayout! : bindGroupLayouts.drawnAverageGroupLayout!, 
         entries: [
           { binding: 0, resource: this.canvasSizeDependentResources!.temporalIn!.createView({ dimension: "2d-array", arrayLayerCount: 2 }) },
           { binding: 1, resource: this.canvasSizeDependentResources!.shiftTargetFloat!.createView({ dimension: "2d-array", arrayLayerCount: 1 }) },
@@ -1003,7 +1013,8 @@ export class PathTracerWGPU extends RendererWGPU {
     if (this.engineState.temporal) {
       let selectiveAverageEncoder = commandEncoder.beginComputePass();
       // Set the storage buffers and textures for compute pass
-      selectiveAverageEncoder.setPipeline(pipelines.selectiveAveragePipeline!);
+      if (this.antialiasingModule) pipelines.selectiveAveragePipeline ??= this.createComputePipeline(device, averageShader(false), "selective average pipeline", bindGroupLayouts.selectiveAverageGroupLayout!, bindGroupLayouts.temporalDynamicGroupLayout!);
+      selectiveAverageEncoder.setPipeline(this.antialiasingModule ? pipelines.selectiveAveragePipeline! : pipelines.drawnAveragePipeline!);
       selectiveAverageEncoder.setBindGroup(0, selectiveAverageGroup);
       selectiveAverageEncoder.setBindGroup(1, temporalDynamicGroup);
       selectiveAverageEncoder.dispatchWorkgroups(clusterDims.x, clusterDims.y);
@@ -1016,14 +1027,17 @@ export class PathTracerWGPU extends RendererWGPU {
     }
 
     
-    let canvasEncoder = commandEncoder.beginComputePass();
-    // Set the storage buffers and textures for compute pass
-    canvasEncoder.setPipeline(pipelines.canvasPipeline);
-    canvasEncoder.setBindGroup(0, canvasGroup);
-    canvasEncoder.setBindGroup(1, postDynamicGroup);
-    canvasEncoder.dispatchWorkgroups(clusterDims.x, clusterDims.y);
-    // End compute pass
-    canvasEncoder.end();
+    // The average has drawn on the canvas already where nothing reads it
+    if (!this.engineState.temporal || this.antialiasingModule) {
+      let canvasEncoder = commandEncoder.beginComputePass();
+      // Set the storage buffers and textures for compute pass
+      canvasEncoder.setPipeline(pipelines.canvasPipeline);
+      canvasEncoder.setBindGroup(0, canvasGroup);
+      canvasEncoder.setBindGroup(1, postDynamicGroup);
+      canvasEncoder.dispatchWorkgroups(clusterDims.x, clusterDims.y);
+      // End compute pass
+      canvasEncoder.end();
+    }
     
     
     
