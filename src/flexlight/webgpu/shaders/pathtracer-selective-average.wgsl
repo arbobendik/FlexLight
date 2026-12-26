@@ -15,6 +15,8 @@ const YUV_MATRIX: mat3x3<f32> = mat3x3<f32>(
 @group(0) @binding(3) var accumulated_float: texture_storage_2d_array<rgba32float, write>;
 @group(0) @binding(4) var accumulated_uint: texture_storage_2d_array<rgba32uint, write>;
 @group(0) @binding(5) var canvas_in: texture_storage_2d<rgba32float, write>;
+@group(0) @binding(6) var shift_out_state: texture_2d<u32>;
+@group(0) @binding(7) var accumulated_state: texture_storage_2d<r32uint, write>;
 
 @group(1) @binding(0) var<uniform> uniforms_float: UniformFloat;
 @group(1) @binding(1) var<uniform> uniforms_uint: UniformUint;
@@ -140,21 +142,21 @@ fn compute(
 
             let shift_out_uint_0: vec4<u32> = textureLoad(shift_out_uint, neigh_coord, 0, 0);
             let shift_out_uint_1: vec4<u32> = textureLoad(shift_out_uint, neigh_coord, 1, 0);
-            let shift_out_uint_2: vec4<u32> = textureLoad(shift_out_uint, neigh_coord, 2, 0);
+            let shift_out_state_0: u32 = textureLoad(shift_out_state, neigh_coord, 0).x;
             
             // Extract color values
             let fine_color_acc_i: vec4<f32> = unpack_average(shift_out_uint_0.xy);
-            let fine_color_low_acc_i: vec4<f32> = vec4<f32>(unpack2x16float(shift_out_uint_0.z), unpack2x16float(shift_out_uint_0.w));
+            let fine_color_low_acc_i: vec4<f32> = vec4<f32>(unpack2x16float(shift_out_uint_0.z), unpack2x16float(shift_out_uint_0.w).x, 1.0f);
             let coarse_color_acc_i: vec4<f32> = unpack_average(shift_out_uint_1.xy);
-            let coarse_color_low_acc_i: vec4<f32> = vec4<f32>(unpack2x16float(shift_out_uint_1.z), unpack2x16float(shift_out_uint_1.w));
+            let coarse_color_low_acc_i: vec4<f32> = vec4<f32>(unpack2x16float(shift_out_uint_1.z), unpack2x16float(shift_out_uint_1.w).x, 1.0f);
             // Extract 3d position value
             let rel_position_old_i: vec3<f32> = shift_out_float_0.xyz;
             // let abs_position_old_i: vec3<f32> = shift_out_float_1.xyz;
 
-            let old_temporal_target_i: u32 = shift_out_uint_2.x;
-            let old_instance_index_i: u32 = shift_out_uint_2.y;
-            let old_fine_count_i: u32 = shift_out_uint_2.z & 0xffffu;
-            let old_coarse_count_i: u32 = shift_out_uint_2.w;
+            let old_temporal_target_i: u32 = shift_out_state_0 >> 1u;
+            let old_instance_index_i: u32 = u32(shift_out_float_0.w);
+            let old_fine_count_i: u32 = shift_out_uint_0.w >> 16u;
+            let old_coarse_count_i: u32 = shift_out_uint_1.w >> 16u;
             
             // If absolute position is all zeros then there is nothing to do
             let dist_i: f32 = distance(rel_position_cur, rel_position_old_i);
@@ -183,10 +185,10 @@ fn compute(
                     // Neighbours on any surface whose own two histories differ: chosen by the pixel's own, rare bright samples counted several times
                     for (var j: i32 = 1; j < 9; j++) {
                         let coord: vec2<i32> = neigh_coord + neighs[j];
-                        let neigh: vec4<u32> = textureLoad(shift_out_uint, coord, 2, 0);
+                        let neigh: u32 = textureLoad(shift_out_state, coord, 0).x;
                         // A read outside the texture may return the center
-                        if (neigh.x == uniforms_uint.temporal_target && all(coord >= vec2<i32>(0)) && all(coord < vec2<i32>(uniforms_uint.render_size))) {
-                            unstable += neigh.z >> 16u;
+                        if (neigh >> 1u == uniforms_uint.temporal_target && all(coord >= vec2<i32>(0)) && all(coord < vec2<i32>(uniforms_uint.render_size))) {
+                            unstable += neigh & 1u;
                         }
                     }
                     break;
@@ -246,23 +248,23 @@ fn compute(
         || abs(length(fine_color_low) - length(coarse_color_low)) > low_variance_color_length
     );
     
-    // Write to accumulate buffer
-    textureStore(accumulated_float, screen_pos, 0, vec4<f32>(rel_position_cur, 1.0f));
+    // Write to accumulate buffer: beside the position its instance, beside each low average, whose alpha is 1, its count of
+    // frames, and alone the frame it is for with whether it is unstable, which is all that is read of a neighbour
+    textureStore(accumulated_float, screen_pos, 0, vec4<f32>(rel_position_cur, f32(instance_index)));
 
 
     textureStore(accumulated_uint, screen_pos, 0, vec4<u32>(
         pack_average(fine_color.xyz),
-        pack2x16float(fine_color_low.xy), pack2x16float(fine_color_low.zw)
+        pack2x16float(fine_color_low.xy), (pack2x16float(vec2<f32>(fine_color_low.z, 0.0f)) & 0xffffu) | (u32(fine_count) << 16u)
     ));
 
     textureStore(accumulated_uint, screen_pos, 1, vec4<u32>(
         pack_average(coarse_color.xyz),
-        pack2x16float(coarse_color_low.xy), pack2x16float(coarse_color_low.zw)
+        pack2x16float(coarse_color_low.xy), (pack2x16float(vec2<f32>(coarse_color_low.z, 0.0f)) & 0xffffu) | (u32(coarse_count) << 16u)
     ));
 
-    textureStore(accumulated_uint, screen_pos, 2, vec4<u32>(
-        (uniforms_uint.temporal_target + 1u) % uniforms_uint.temporal_max, instance_index,
-        u32(fine_count) | (u32(is_unstable) << 16u), u32(coarse_count)
+    textureStore(accumulated_state, screen_pos, vec4<u32>(
+        (((uniforms_uint.temporal_target + 1u) % uniforms_uint.temporal_max) << 1u) | u32(is_unstable), 0u, 0u, 0u
     ));
 
     textureStore(canvas_in, screen_pos, vec4<f32>(fine_color.xyz, 1.0f));
