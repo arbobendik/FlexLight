@@ -406,15 +406,6 @@ export class PathTracerWGPU extends RendererWGPU {
       });
       selectiveAverageGroupLayout = averageGroupLayout("rgba32float");
       drawnAverageGroupLayout = averageGroupLayout("rgba8unorm");
-      /*
-      reprojectGroupLayout = device.createBindGroupLayout({
-        entries: [
-          { binding: 0, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float", viewDimension: "2d-array" } },
-          { binding: 1, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "uint", viewDimension: "2d-array" } },
-          { binding: 2, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "rgba32float", viewDimension: "2d" } }
-        ]
-      });
-      */
 
       temporalDynamicGroupLayout = device.createBindGroupLayout({
         entries: [
@@ -951,15 +942,6 @@ export class PathTracerWGPU extends RendererWGPU {
     depthEncoder.setBindGroup(2, rasterDynamicGroup);
     // Draw vertices using the previously set pipeline
     depthEncoder.draw(3, totalTriangleCount);
-    /*
-    if (this.frameCounter % 100 === 0) {
-      // console.log("totalTriangleCount", totalTriangleCount);
-      // console.log(this.scene.instanceUintManager.bufferView);
-      // console.log(this.scene.instanceBVHManager.bufferView);
-      // console.log(this.scene.instanceBoundingVertexManager.bufferView);
-      // console.log(Prototype.triangleManager.bufferView);
-    }
-    */
     // End the render pass
     depthEncoder.end();
 

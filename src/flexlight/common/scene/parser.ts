@@ -156,14 +156,4 @@ export class Parser implements Parser {
         return Math.min(u, v) > BIAS_32 && u + v < 1.0 - BIAS_32;
         // return (u >= 0) && (v >= 0) && (u + v <= 1);
     };
-
-    /*
-    protected static fanTriangulate(vertices: Array<Vertex>): Array<Triangle> {
-        let triangles: Array<Triangle> = [];
-        for (let i = 2; i < vertices.length; i++) {
-            triangles.push([vertices[0]!, vertices[i - 1]!, vertices[i]!]);
-        }
-        return triangles;
-    }
-    */
 }
