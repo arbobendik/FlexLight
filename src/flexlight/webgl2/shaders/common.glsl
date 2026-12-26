@@ -164,6 +164,27 @@ vec4 textureSample(uint index, vec2 uv) {
     return mix(mix(c00, c10, frac.x), mix(c01, c11, frac.x), frac.y);
 }
 
+#if CLEAR_TEXELS
+// The share of a shadow ray's light that the clear texels on its way let through
+float let_through = 1.0;
+
+// Whether a shadow ray goes on through the texel of a triangle that it met at uv: let_through keeps the share that passes, by
+// which a path's ray passes at random
+bool passesTexel(uint instance_index, uint triangle_index, vec2 uv) {
+    uint instance_uint_offset = instance_index * INSTANCE_UINT_SIZE;
+    uint albedo_texture_id = access_instance_uint(instance_uint_offset + 3u);
+    if (albedo_texture_id == UINT_MAX || access_texture_instance(albedo_texture_id * TEXTURE_INSTANCE_SIZE + 1u) != 4u) {
+        return false;
+    }
+    uint triangle_offset = access_instance_uint(instance_uint_offset) + triangle_index * TRIANGLE_SIZE;
+    vec4 t4 = access_triangle(triangle_offset + 4u);
+    vec4 t5 = access_triangle(triangle_offset + 5u);
+    vec2 barycentric = fract(mat3x2(t4.zw, t5.xy, t5.zw) * vec3(1.0 - uv.x - uv.y, uv));
+    let_through *= 1.0 - textureSample(albedo_texture_id, barycentric).w * INV_255;
+    return let_through > 0.0;
+}
+
+#endif
 // The least a ray leaves a face at p by, where another came to it a way long: four steps of the larger of that way and p's largest
 // coordinate, by which p and the face may lie apart by rounding
 float roundingLift(vec3 p, float way) {
@@ -264,16 +285,30 @@ bool shadowTraverseTriangleBVH(uint instance_index, Ray ray, float l, bool two_s
         vec4 bv2 = access_triangle_bounding_vertices(vertex_offset + 2u);
 
         if (indicator_and_children.x == 0u) {
+#if CLEAR_TEXELS
+            if (any(notEqual(uvec2(instance_index, indicator_and_children.y), skip))) {
+                vec3 met = rayTriangle(bv0.xyz, vec3(bv0.w, bv1.xy), vec3(bv1.zw, bv2.x), t_ray, max_len, two_sided);
+                if (met.z != 0.0 && !passesTexel(instance_index, indicator_and_children.y, met.xy)) return true;
+            }
+#else
             if (any(notEqual(uvec2(instance_index, indicator_and_children.y), skip)) && rayTriangle(bv0.xyz, vec3(bv0.w, bv1.xy), vec3(bv1.zw, bv2.x), t_ray, max_len, two_sided).z != 0.0) {
                 return true;
             }
+#endif
 
             if (indicator_and_children.z != UINT_MAX) {
                 vec4 bv3 = access_triangle_bounding_vertices(vertex_offset + 3u);
                 vec4 bv4 = access_triangle_bounding_vertices(vertex_offset + 4u);
+#if CLEAR_TEXELS
+                if (any(notEqual(uvec2(instance_index, indicator_and_children.z), skip))) {
+                    vec3 met = rayTriangle(bv2.yzw, bv3.xyz, vec3(bv3.w, bv4.xy), t_ray, max_len, two_sided);
+                    if (met.z != 0.0 && !passesTexel(instance_index, indicator_and_children.z, met.xy)) return true;
+                }
+#else
                 if (any(notEqual(uvec2(instance_index, indicator_and_children.z), skip)) && rayTriangle(bv2.yzw, bv3.xyz, vec3(bv3.w, bv4.xy), t_ray, max_len, two_sided).z != 0.0) {
                     return true;
                 }
+#endif
             }
         } else {
             float dist0 = rayBoxInv(bv0.xyz, vec3(bv0.w, bv1.xy), t_ray.origin, inv_dir, max_len);
@@ -305,6 +340,9 @@ bool shadowTraverseTriangleBVH(uint instance_index, Ray ray, float l, bool two_s
 
 // Simplified rayTracer to only test if ray intersects anything
 bool shadowTraverseInstanceBVH(Ray ray, float l, bool two_sided, uvec2 skip) {
+#if CLEAR_TEXELS
+    let_through = 1.0;
+#endif
     uint stack[16];
     uint stack_index = 0u;
     uint node_index = 0u;
