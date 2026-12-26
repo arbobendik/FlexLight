@@ -292,7 +292,7 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
             if (light_dist != POW32) {
                 hit = Hit(vec2<f32>(0.0f, 0.0f), u32(bv2.w), UINT_MAX, 1u, light_dist);
             }
-        } else if (child0 != UINT_MAX && child1 != UINT_MAX_M1) {
+        } else if (child1 != UINT_MAX && child1 != UINT_MAX_M1) {
             // Child 1 is an instance
             dist1 = rayBoxInv(vec3<f32>(bv1.zw, bv2.x) - room, bv2.yzw + room, ray.origin, inv_dir, hit.distance);
         }
