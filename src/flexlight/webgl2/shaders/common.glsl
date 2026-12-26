@@ -219,20 +219,21 @@ vec3 rayTriangle(vec3 a, vec3 b, vec3 c, Ray ray, float l, bool two_sided) {
     return s <= l && s > BIAS ? vec3(first, clamp(v, 0.0, 1.0 - first), s) : vec3(0.0);
 }
 
+// Bounding volume intersection test with precomputed inverse ray direction
+float rayBoxInv(vec3 min_corner, vec3 max_corner, vec3 origin, vec3 inv_dir, float max_len) {
+    vec3 v0 = (min_corner - origin) * inv_dir;
+    vec3 v1 = (max_corner - origin) * inv_dir;
+    vec3 lo = min(v0, v1);
+    vec3 hi = max(v0, v1);
+    float tmin = max(max(lo.x, lo.y), lo.z);
+    // Corner less start rounds by its own size alone => a few steps of the distance as room
+    float tmax = min(min(hi.x, hi.y), hi.z) * (1.0 + exp2(-20.0));
+    return tmax >= max(tmin, BIAS) && tmin < max_len ? tmin : POW32;
+}
+
 // Bounding volume intersection test
 float rayBoundingVolume(vec3 min_corner, vec3 max_corner, Ray ray, float max_len) {
-    vec3 inv_dir = 1.0 / ray.unit_direction;
-    vec3 v0 = (min_corner - ray.origin) * inv_dir;
-    vec3 v1 = (max_corner - ray.origin) * inv_dir;
-    float tmin = max(max(min(v0.x, v1.x), min(v0.y, v1.y)), min(v0.z, v1.z));
-    // Corner less start rounds by its own size alone => a few steps of the distance as room
-    float tmax = min(min(max(v0.x, v1.x), max(v0.y, v1.y)), max(v0.z, v1.z)) * (1.0 + exp2(-20.0));
-
-    if (tmax >= max(tmin, BIAS) && tmin < max_len) {
-        return tmin;
-    } else {
-        return POW32;
-    }
+    return rayBoxInv(min_corner, max_corner, ray.origin, 1.0 / ray.unit_direction, max_len);
 }
 
 // Bounding volume intersection test of an instance's box, let out by the room rounding needs between the world and the instance: eight
@@ -249,12 +250,14 @@ bool shadowTraverseTriangleBVH(uint instance_index, Ray ray, float l, bool two_s
 
     Transform inverse_transform = access_instance_transform(instance_index * 2u + 1u);
     vec3 inverse_dir = inverse_transform.rotation * ray.unit_direction;
+    float len_factor = length(inverse_dir);
 
     Ray t_ray = Ray(
         inverse_transform.rotation * (ray.origin + inverse_transform.shift),
-        normalize(inverse_dir) + 1e-20 // No part is 0 => no 0 * infinity in the boxes' test
+        inverse_dir / len_factor + 1e-20 // No part is 0 => no 0 * infinity in the boxes' test
     );
-    float max_len = length(inverse_dir) * l;
+    vec3 inv_dir = 1.0 / t_ray.unit_direction;
+    float max_len = len_factor * l;
 
     uint instance_bvh_offset = access_instance_uint(instance_uint_offset + 1u);
     uint instance_vertex_offset = access_instance_uint(instance_uint_offset + 2u);
@@ -289,10 +292,10 @@ bool shadowTraverseTriangleBVH(uint instance_index, Ray ray, float l, bool two_s
                 }
             }
         } else {
-            float dist0 = rayBoundingVolume(bv0.xyz, vec3(bv0.w, bv1.xy), t_ray, max_len);
+            float dist0 = rayBoxInv(bv0.xyz, vec3(bv0.w, bv1.xy), t_ray.origin, inv_dir, max_len);
             float dist1 = POW32;
             if (indicator_and_children.z != UINT_MAX) {
-                dist1 = rayBoundingVolume(vec3(bv1.zw, bv2.x), bv2.yzw, t_ray, max_len);
+                dist1 = rayBoxInv(vec3(bv1.zw, bv2.x), bv2.yzw, t_ray.origin, inv_dir, max_len);
             }
 
             uint near_child = dist0 < dist1 ? indicator_and_children.y : indicator_and_children.z;
@@ -318,6 +321,8 @@ bool shadowTraverseInstanceBVH(Ray ray, float l, bool two_sided, uvec2 skip) {
     uint stack[16];
     stack[0] = 0u;
     uint stack_index = 1u;
+    float room = max(max(max(abs(ray.origin.x), abs(ray.origin.y)), abs(ray.origin.z)), 2048.0) * exp2(-21.0);
+    vec3 inv_dir = 1.0 / (ray.unit_direction + 1e-20);
 
     while (stack_index > 0u && stack_index < 16u) {
         stack_index -= 1u;
@@ -337,11 +342,11 @@ bool shadowTraverseInstanceBVH(Ray ray, float l, bool two_sided, uvec2 skip) {
         float dist0 = POW32;
         float dist1 = POW32;
         if (child0 != UINT_MAX_M1) {
-            dist0 = rayInstanceBox(bv0.xyz, vec3(bv0.w, bv1.xy), ray, l);
+            dist0 = rayBoxInv(bv0.xyz - room, vec3(bv0.w, bv1.xy) + room, ray.origin, inv_dir, l);
         }
 
         if (child1 != UINT_MAX && child1 != UINT_MAX_M1) {
-            dist1 = rayInstanceBox(vec3(bv1.zw, bv2.x), bv2.yzw, ray, l);
+            dist1 = rayBoxInv(vec3(bv1.zw, bv2.x) - room, bv2.yzw + room, ray.origin, inv_dir, l);
         }
 
         float dist_near = min(dist0, dist1);
