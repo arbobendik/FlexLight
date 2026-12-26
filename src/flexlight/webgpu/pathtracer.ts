@@ -122,6 +122,8 @@ interface EngineState {
   anisotropic: boolean;
   coat: boolean;
   dispersion: boolean;
+  transmission: boolean;
+  metallic: boolean;
   roughGlass: boolean;
   relief: boolean;
   lamps: boolean;
@@ -159,7 +161,7 @@ export class PathTracerWGPU extends RendererWGPU {
   private previousCamera: Array<number> = [];
   private framesAtRest: number = 0;
   private engineState: EngineState = {
-    temporal: false, restir: false, translucent: false, sheen: false, anisotropic: false, coat: false, dispersion: false, roughGlass: false, relief: false, lamps: true, absorption: false, straightThrough: false, sky: true,
+    temporal: false, restir: false, translucent: false, sheen: false, anisotropic: false, coat: false, dispersion: false, transmission: false, metallic: false, roughGlass: false, relief: false, lamps: true, absorption: false, straightThrough: false, sky: true,
     environmentMap: undefined, renderResolution: 0, antialiasing: undefined
   };
 
@@ -420,7 +422,7 @@ export class PathTracerWGPU extends RendererWGPU {
   }
 
   private compileCompute(device: GPUDevice, bindGroupLayouts: PathTracerBindGroupLayouts, sky: boolean = this.engineState.sky, lamps: boolean = this.engineState.lamps) {
-    const compute = { entryPoint: "compute", constants: { RESTIR_USED: 0, TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), ROUGH_GLASS: Number(this.engineState.roughGlass), RELIEF: Number(this.engineState.relief), LAMPS: Number(lamps), ABSORPTION: Number(this.engineState.absorption), STRAIGHT_THROUGH: Number(this.engineState.straightThrough), SKY: Number(sky) } };
+    const compute = { entryPoint: "compute", constants: { RESTIR_USED: 0, TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), TRANSMISSION: Number(this.engineState.transmission), METALLIC: Number(this.engineState.metallic), ROUGH_GLASS: Number(this.engineState.roughGlass), RELIEF: Number(this.engineState.relief), LAMPS: Number(lamps), ABSORPTION: Number(this.engineState.absorption), STRAIGHT_THROUGH: Number(this.engineState.straightThrough), SKY: Number(sky) } };
     const key = JSON.stringify(compute);
     let compiled = this.compiled.get(key);
     if (compiled?.device !== device) {
@@ -475,6 +477,8 @@ export class PathTracerWGPU extends RendererWGPU {
     this.engineState.anisotropic = this.scene.anisotropic;
     this.engineState.coat = this.scene.coat;
     this.engineState.dispersion = this.scene.dispersion;
+    this.engineState.transmission = this.scene.transmission;
+    this.engineState.metallic = this.scene.metallic;
     this.engineState.roughGlass = this.scene.roughGlass;
     this.engineState.relief = this.scene.relief;
     // One path tracer alone compiles for the start, with point lights in only where one shines by now, as a second doubles the wait
@@ -487,7 +491,7 @@ export class PathTracerWGPU extends RendererWGPU {
 
     const bindGroupLayouts = this.createBindGroupLayouts(device);
     const pipelines = this.createPipelines(device, bindGroupLayouts);
-    this.restir = this.engineState.restir ? new ReSTIR(device, pathTracerShader, [bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout], { TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), ROUGH_GLASS: Number(this.engineState.roughGlass), RELIEF: Number(this.engineState.relief), LAMPS: Number(this.engineState.lamps), ABSORPTION: Number(this.engineState.absorption), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) }) : undefined;
+    this.restir = this.engineState.restir ? new ReSTIR(device, pathTracerShader, [bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout], { TRANSLUCENT: Number(this.engineState.translucent), SHEEN: Number(this.engineState.sheen), ANISOTROPY: Number(this.engineState.anisotropic), COAT: Number(this.engineState.coat), DISPERSION: Number(this.engineState.dispersion), TRANSMISSION: Number(this.engineState.transmission), METALLIC: Number(this.engineState.metallic), ROUGH_GLASS: Number(this.engineState.roughGlass), RELIEF: Number(this.engineState.relief), LAMPS: Number(this.engineState.lamps), ABSORPTION: Number(this.engineState.absorption), STRAIGHT_THROUGH: Number(this.engineState.straightThrough) }) : undefined;
     // Each frame gives the render passes its attachment to write into
     const renderPassDescriptor: GPURenderPassDescriptor = { colorAttachments: [] };
     // Create uniform buffer for shader uniforms, calculate uniform buffer size
@@ -548,7 +552,7 @@ export class PathTracerWGPU extends RendererWGPU {
       }
     }
     // Check if recompile is required
-    if (this.engineState.temporal !== this.config.temporal || this.engineState.restir !== this.config.restir || this.engineState.renderResolution !== this.config.renderResolution || this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.coat !== this.scene.coat || this.engineState.dispersion !== this.scene.dispersion || this.engineState.roughGlass !== this.scene.roughGlass || this.engineState.relief !== this.scene.relief || this.engineState.restir && this.engineState.lamps !== lamps || this.engineState.absorption !== this.scene.absorption || this.engineState.straightThrough !== this.scene.straightThrough || (this.engineState.environmentMap !== this.scene.environmentMap && (this.engineState.sky || !sky))) {
+    if (this.engineState.temporal !== this.config.temporal || this.engineState.restir !== this.config.restir || this.engineState.renderResolution !== this.config.renderResolution || this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.coat !== this.scene.coat || this.engineState.dispersion !== this.scene.dispersion || this.engineState.transmission !== this.scene.transmission || this.engineState.metallic !== this.scene.metallic || this.engineState.roughGlass !== this.scene.roughGlass || this.engineState.relief !== this.scene.relief || this.engineState.restir && this.engineState.lamps !== lamps || this.engineState.absorption !== this.scene.absorption || this.engineState.straightThrough !== this.scene.straightThrough || (this.engineState.environmentMap !== this.scene.environmentMap && (this.engineState.sky || !sky))) {
       // Unbind GPUBuffers
       Prototype.triangleManager.releaseGPUBuffer();
       Prototype.BVHManager.releaseGPUBuffer();
