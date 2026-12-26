@@ -22,7 +22,8 @@
 // sheet of glass of IOR 1.5 dispersing, of Abbe number 20 (argument dispersive), returns a half at every wavelength its
 // path draws, the channels' weights each integrating to one over the spectrum: each channel's mean a half within four
 // standard errors of its pixels, and, its wavelength stratified over each pixel's samples, the pixels' spread about it
-// under 0.01 (0.002 measured, the canvas's rounding; 0.019 to 0.031 drawn unstratified).
+// under 0.01 (0.0006 to 0.0015 measured; 0.018 to 0.030 drawn unstratified). Of the averaged light itself, as cards round a half,
+// which lies between two of the 8-bit canvas's steps, down more often than up.
 // solid.mjs's rays aimed from inside closed solids at their edges and corners (argument solid) all meet them, and its plate
 // of triangles of 2 mm leaves the floor beneath it black (arguments plate and rasterplate).
 // furnace.mjs's image seen at its border (argument border) shines white in its last column and half as bright in its last
@@ -85,7 +86,7 @@ const GLASS = { glassemitter: [0.864, 0.8, 2, -0.8, 7], glassthrough: [0.864 * 0
 const HIDDEN = CASE === "hidden", SQUARE = CASE === "scaled" || CASE === "rasterscaled" || ANISO !== undefined
   || COATED !== undefined, RASTER = CASE === "rasterscaled";
 const GLOSSY = CASE === "glossy", DISPERSIVE = CASE === "dispersive", FROSTED = CASE === "frosted", LEANING = CASE === "leaning", PLATE = CASE === "rasterleaning", MIRRORED = CASE === "mirrored" || CASE === "rastermirrored";
-const LEAFBOX = CASE === "leafbox", FLOATS = CASE in BRIGHT || BUMPWHITE, PANE = CASE === "glasspane" || CASE === "texturedpane";
+const LEAFBOX = CASE === "leafbox", FLOATS = CASE in BRIGHT || BUMPWHITE || DISPERSIVE, PANE = CASE === "glasspane" || CASE === "texturedpane";
 const FURNACE = CASE !== "backlit" && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !MIRRORED && !BORDER && !MOVED && !GLASS && !LEAFBOX && !BUMPED && !BUMPWHITE, [LEFT, RIGHT] = MOVED ? [1, 1] : LEAFBOX ? [0.9, 0.9] : BORDER ? [1, 0.5] : PLATE || MIRRORED ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 1), 0.9 * (ANISO ?? 1)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? k : CASE === "changed" ? k * FRAMES / (FRAMES + 6) : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S));
 const PAGE = `<!doctype html><style>canvas { width: ${SIZE}px; height: ${SIZE}px }</style><canvas></canvas><script type="module">
 // The drawing buffer is kept for the readback after the last frame, of the canvas WebGL2 replaces the page's with,
@@ -365,7 +366,7 @@ const server = createServer((req, res) => {
       const lit = Array.from({ length: SIZE * SIZE }, (_, p) => value(p)), mean = lit.reduce((a, b) => a + b) / lit.length;
       // Each channel's mean over the image and its standard error
       const channels = [0, 1, 2].map((k) => {
-        const v = Array.from({ length: SIZE * SIZE }, (_, p) => pixels[4 * p + k] / 255);
+        const v = Array.from({ length: SIZE * SIZE }, (_, p) => DISPERSIVE ? floats[4 * p + k] : pixels[4 * p + k] / 255);
         const m = v.reduce((a, b) => a + b) / v.length;
         return [m, Math.sqrt(v.reduce((a, x) => a + (x - m) ** 2, 0) / v.length / v.length)]; });
       if (DISPERSIVE) console.log(`channels ${channels.map(([m, e]) => `${m.toFixed(4)} ± ${e.toFixed(4)}`).join(", ")}`
