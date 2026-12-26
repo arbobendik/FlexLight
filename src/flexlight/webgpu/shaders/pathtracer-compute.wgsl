@@ -111,6 +111,11 @@ override ROUGH_GLASS: bool = false;
 override LAMPS: bool = true;
 // Whether an instance has a normal map: without, light within the relief its bumps stand for compiles out
 override RELIEF: bool = false;
+// Whether an instance emits light or carries emissive, roughness or metallic textures
+override AREA_LIGHTS: bool = false;
+override EMISSIVE_TEX: bool = false;
+override ROUGHNESS_TEX: bool = false;
+override METALLIC_TEX: bool = false;
 // Whether a point light may be other than a ball, which none here is
 const FLAT_LAMPS: bool = false;
 // Whether the scene has closed coloured glass, which absorbs a path's whole way through it: without, that compiles out
@@ -292,7 +297,7 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
             if (light_dist != POW32) {
                 hit = Hit(vec2<f32>(0.0f, 0.0f), u32(bv2.w), UINT_MAX, 1u, light_dist);
             }
-        } else if (child0 != UINT_MAX && child1 != UINT_MAX_M1) {
+        } else if (child1 != UINT_MAX && child1 != UINT_MAX_M1) {
             // Child 1 is an instance
             dist1 = rayBoxInv(vec3<f32>(bv1.zw, bv2.x) - room, bv2.yzw + room, ray.origin, inv_dir, hit.distance);
         }
@@ -442,7 +447,7 @@ fn radialTangent(instance_index: u32, p: vec3<f32>) -> vec3<f32> {
 // Fetch geometry and textured material of a triangle hit, transparent texels are skipped stochastically
 fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
     // A point light's sphere at origin, as FlexKernels' light samples shade it: its radiance, facing out
-    if (hit.is_point_light == 1u) {
+    if (LAMPS && hit.is_point_light == 1u) {
         var lamp: Surface;
         lamp.material.emissive = calculatePointLightContrib(hit.instance_index);
         lamp.smooth_n = normalize(origin - lights[hit.instance_index].position);
@@ -479,13 +484,24 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
     let geometry_offset: f32 = geometryOffset(t[0], t[1], t[2], normals[0], normals[1], normals[2], geometry_n, geometry_uvw, offset_ray_target);
     // Interpolate final barycentric texture coordinates between UV's of the respective vertices
     let barycentric: vec2<f32> = fract(mat3x2<f32>(t4.zw, t5.xy, t5.zw) * geometry_uvw);
-    // Sample material
-    var material: Material = instance_material[hit.instance_index];
+    // Load only the material fields active in this scene so disabled lobes never fetch or occupy registers
+    var material: Material;
+    let mi: u32 = hit.instance_index;
+    material.albedo = instance_material[mi].albedo;
+    if (AREA_LIGHTS) { material.emissive = instance_material[mi].emissive; }
+    material.roughness = instance_material[mi].roughness;
+    if (METALLIC) { material.metallic = instance_material[mi].metallic; }
+    if (TRANSMISSION) { material.transmission = instance_material[mi].transmission; material.absorption = instance_material[mi].absorption; }
+    material.ior = instance_material[mi].ior;
+    material.specular_tint = instance_material[mi].specular_tint;
+    material.specular_level = instance_material[mi].specular_level;
+    if (TRANSLUCENT) { material.translucent = instance_material[mi].translucent; }
+    if (SHEEN) { material.sheen = instance_material[mi].sheen; material.sheen_roughness = instance_material[mi].sheen_roughness; material.velvet = instance_material[mi].velvet; }
+    if (ANISOTROPY) { material.anisotropy = instance_material[mi].anisotropy; material.anisotropic_rotation = instance_material[mi].anisotropic_rotation; material.tangent = instance_material[mi].tangent; }
+    if (DISPERSION) { material.dispersion = instance_material[mi].dispersion; }
+    if (COAT) { material.coat = instance_material[mi].coat; material.coat_roughness = instance_material[mi].coat_roughness; material.coat_ior = instance_material[mi].coat_ior; material.coat_tint = instance_material[mi].coat_tint; material.coat_normal = instance_material[mi].coat_normal; }
     // Closed glass encloses what absorbs, the tangent's y telling a closed mesh until the tangent is written
-    let encloses: bool = ABSORPTION && material.tangent.y > 0.0f && material.transmission > 0.0f;
-    material.translucent = select(vec3<f32>(0.0f), material.translucent, TRANSLUCENT);
-    material.sheen = select(vec3<f32>(0.0f), material.sheen, SHEEN);
-    material.anisotropy = select(0.0f, material.anisotropy, ANISOTROPY);
+    let encloses: bool = ABSORPTION && instance_material[mi].tangent.y > 0.0f && material.transmission > 0.0f;
     // Anisotropic materials' tangent, Blender's default in its object, transformed into the world as a normal, or the UV
     // map's, the triangle's made normal to the smooth normal
     if (ANISOTROPY && material.anisotropy != 0.0f && material.tangent.x != 0.0f) {
@@ -525,17 +541,21 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
             }
         }
 
-        let emissive_texture_id: u32 = instance_uint[hit_instance_location + 5u];
-        if (emissive_texture_id != UINT_MAX) {
-            material.emissive = textureSample(emissive_texture_id, barycentric).xyz * INV_255;
+        if (EMISSIVE_TEX) {
+            let emissive_texture_id: u32 = instance_uint[hit_instance_location + 5u];
+            if (emissive_texture_id != UINT_MAX) {
+                material.emissive = textureSample(emissive_texture_id, barycentric).xyz * INV_255;
+            }
         }
 
-        let roughness_texture_id: u32 = instance_uint[hit_instance_location + 6u];
-        if (roughness_texture_id != UINT_MAX) {
-            material.roughness = textureSample(roughness_texture_id, barycentric).x * INV_255;
+        if (ROUGHNESS_TEX) {
+            let roughness_texture_id: u32 = instance_uint[hit_instance_location + 6u];
+            if (roughness_texture_id != UINT_MAX) {
+                material.roughness = textureSample(roughness_texture_id, barycentric).x * INV_255;
+            }
         }
 
-        if (METALLIC) {
+        if (METALLIC_TEX) {
             let metallic_texture_id: u32 = instance_uint[hit_instance_location + 7u];
             if (metallic_texture_id != UINT_MAX) {
                 material.metallic = textureSample(metallic_texture_id, barycentric).x * INV_255;
@@ -543,7 +563,7 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
         }
     }
     // Rays leave a translucent or rough transmitting surface from the hit, lifted by its rounding alone, not by the geometry offset
-    let passes: bool = passesLight(select(0.0f, material.transmission, material.roughness > 0.0f),
+    let passes: bool = (TRANSMISSION || TRANSLUCENT) && passesLight(select(0.0f, material.transmission, material.roughness > 0.0f),
         material.translucent);
     // Rays leave on the face's side: against the smooth normal where it, by the mesh or a normal map, points to the face's back
     return Surface(smooth_n, geometry_n, max(select(geometry_offset, 0.0f, passes), roundingLift(origin, hit.distance)) * sign(dot(smooth_n, geometry_n)),

@@ -117,9 +117,23 @@ export class Scene {
         return false;
     }
 
-    // Whether an instance emits light, which WebGL2's path tracer compiles area-light sampling in for alone
+    // Whether an instance emits light, which the path tracers compile area-light sampling and emission loads in for alone
     get areaLights () {
         for (const instance of this.instances) if (instance.emissive || instance._material.emissive.x + instance._material.emissive.y + instance._material.emissive.z > 0) return true;
+        return false;
+    }
+
+    // Whether an instance has an emissive, roughness or metallic texture, compiled into surface shading for such scenes alone
+    get emissiveTexture () {
+        for (const instance of this.instances) if (instance.emissive) return true;
+        return false;
+    }
+    get roughnessTexture () {
+        for (const instance of this.instances) if (instance.roughness) return true;
+        return false;
+    }
+    get metallicTexture () {
+        for (const instance of this.instances) if (instance.metallic) return true;
         return false;
     }
 
