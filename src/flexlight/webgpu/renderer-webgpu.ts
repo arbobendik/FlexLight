@@ -4,7 +4,6 @@ import { ApiType, Renderer } from "../common/renderer";
 import { Scene } from "../common/scene/scene";
 import { Camera } from "../common/scene/camera";
 import { Config } from "../common/config";
-import { Vector } from "../common/lib/math";
 
 
 export interface WebGPUReferences {
@@ -72,43 +71,5 @@ export abstract class RendererWGPU extends Renderer {
             layout: device.createPipelineLayout({ bindGroupLayouts: bindGroupLayouts }),
             compute: { module: module, entryPoint: "compute" }
         });
-    }
-
-    protected runRasterPipeline(
-        commandEncoder: GPUCommandEncoder,
-        pipeline: GPURenderPipeline,
-        renderPassDescriptor: GPURenderPassDescriptor,
-        triangleCount: number, ...renderGroups: Array<GPUBindGroup>
-    ) {
-        // All rendering commands happen in a render pass
-        const encoder = commandEncoder.beginRenderPass(renderPassDescriptor);
-        // Set the pipeline to use when drawing
-        encoder.setPipeline(pipeline);
-        // Set storage buffers for rester pass
-        renderGroups.forEach((group, index) => {
-            encoder.setBindGroup(index, group);
-        });
-        // Draw vertices using the previously set pipeline
-        encoder.draw(3, triangleCount);
-        // End the render pass
-        encoder.end();
-    }
-
-    protected runComputePipeline(
-        commandEncoder: GPUCommandEncoder,
-        pipeline: GPUComputePipeline,
-        ...renderGroups: Array<GPUBindGroup>
-    ) {
-        const clusterDims: Vector<2> = new Vector(Math.ceil(this.canvas.width / 8), Math.ceil(this.canvas.height / 8));
-         // Run compute shader
-        const encoder = commandEncoder.beginComputePass();
-        // Set the storage buffers and textures for compute pass
-        encoder.setPipeline(pipeline);
-        renderGroups.forEach((group, index) => {
-            encoder.setBindGroup(index, group);
-        });
-        encoder.dispatchWorkgroups(clusterDims.x, clusterDims.y);
-        // End compute pass
-        encoder.end();
     }
 }
