@@ -208,13 +208,13 @@ const hookDevice = (d) => {
   };
   for (const name of ["createComputePipeline", "createComputePipelineAsync"]) d[name] = passes(counted(d[name].bind(d)));
   const createTexture = d.createTexture.bind(d);
-  // The picture shown, averaged over the frames, is the last of the path tracer's 2D float textures
+  // The picture shown, averaged over the frames, is kept in the first layer of the path tracer's last pair of integer textures
   d.createTexture = (desc) => {
     const size = ArrayBuffer.isView(desc.size) ? Array.from(desc.size) : desc.size;
     // The rasterizer's own estimate, the last of its 2D float textures
     if (desc.format !== "rgba32float" || !Array.isArray(size)
       || (MATERIAL === "raster" || MODE === "raster" ? size.length !== 2 : size[2] !== 2))
-      return desc.format === "rgba32float" && size.length === 2 ? picture = createTexture({ ...desc, size, usage: desc.usage | GPUTextureUsage.COPY_SRC }) : createTexture({ ...desc, size });
+      return desc.format === "rgba32uint" && size[2] === 2 ? picture = createTexture({ ...desc, size, usage: desc.usage | GPUTextureUsage.COPY_SRC }) : createTexture({ ...desc, size });
     return estimate = createTexture({ ...desc, size, usage: desc.usage | GPUTextureUsage.COPY_SRC });
   };
   const queue = d.queue, writeBuffer = queue.writeBuffer.bind(queue), writeTexture = queue.writeTexture.bind(queue);
@@ -540,6 +540,9 @@ engine.renderer.renderFrame = async (...args) => {
   if (MODE === "changed") for (const { material } of engine.scene.instances) material.color = new F.Vector(...Array(3).fill(Number(frame === FRAMES - 1)));
   await buffer.mapAsync(GPUMapMode.READ);
   const data = new Float32Array(buffer.getMappedRange());
+  // An average is three half floats and the exponent of the power of two that divides them
+  const halves = new Float16Array(data.buffer, SIZE * row), averages = MODE === "reprojections" || MODE === "still" || MATERIAL in BRIGHT;
+  if (averages) for (let i = 0; i < SIZE * row / 4; i += 4) data.set(Array.from(halves.subarray(2 * i, 2 * i + 3), (v) => v * 2 ** halves[2 * i + 3]), SIZE * row / 4 + i);
   if (MODE === "changed") sum.fill(0);
   // And the frame's left half's mean less its right half's, of the columns more than two away from the middle
   let split = 0;

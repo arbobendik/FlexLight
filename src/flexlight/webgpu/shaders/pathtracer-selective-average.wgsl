@@ -14,7 +14,7 @@ const YUV_MATRIX: mat3x3<f32> = mat3x3<f32>(
 @group(0) @binding(2) var shift_out_uint: texture_2d_array<u32>;
 @group(0) @binding(3) var accumulated_float: texture_storage_2d_array<rgba32float, write>;
 @group(0) @binding(4) var accumulated_uint: texture_storage_2d_array<rgba32uint, write>;
-@group(0) @binding(5) var canvas_in: texture_storage_2d<rgba32float, write>;
+// Binding 5, canvas_in, and DRAWS precede this shader: the canvas itself, or without DRAWS what an antialiasing reads
 @group(0) @binding(6) var shift_out_state: texture_2d<u32>;
 @group(0) @binding(7) var accumulated_state: texture_storage_2d<r32uint, write>;
 
@@ -267,5 +267,5 @@ fn compute(
         (((uniforms_uint.temporal_target + 1u) % uniforms_uint.temporal_max) << 1u) | u32(is_unstable), 0u, 0u, 0u
     ));
 
-    textureStore(canvas_in, screen_pos, vec4<f32>(fine_color.xyz, 1.0f));
+    textureStore(canvas_in, screen_pos, vec4<f32>(select(fine_color.xyz, toned(fine_color.xyz, uniforms_uint.tonemapping_operator), DRAWS), 1.0f));
 }
