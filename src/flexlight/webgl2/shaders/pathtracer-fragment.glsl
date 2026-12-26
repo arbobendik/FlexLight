@@ -44,14 +44,15 @@ Hit traverseTriangleBVH(uint instance_index, Ray ray, float max_len) {
         inverse_transform.rotation * (ray.origin + inverse_transform.shift),
         inverse_dir * len_factor_inv + 1e-20 // No part is 0 => no 0 * infinity in the boxes' test
     );
+    vec3 inv_dir = 1.0 / t_ray.unit_direction;
 
-    uint triangle_instance_offset = access_instance_uint(instance_uint_offset);
+    uint triangle_base = access_instance_uint(instance_uint_offset) / TRIANGLE_SIZE;
     uint instance_bvh_offset = access_instance_uint(instance_uint_offset + 1u);
     uint instance_vertex_offset = access_instance_uint(instance_uint_offset + 2u);
 
-    // Hit object
-    // First element of vector is current closest intersection point
+    // Hit object; t_hit tracks closest hit in object space and converts back once after traversal
     Hit hit = Hit(vec2(0.0, 0.0), UINT_MAX, UINT_MAX, 0u, max_len);
+    float t_hit = max_len * len_factor;
     // Stack for BVH traversal
     uint stack[24];
     stack[0] = 0u;
@@ -69,38 +70,38 @@ Hit traverseTriangleBVH(uint instance_index, Ray ray, float max_len) {
         vec4 bv0 = access_triangle_bounding_vertices(vertex_offset);
         vec4 bv1 = access_triangle_bounding_vertices(vertex_offset + 1u);
         vec4 bv2 = access_triangle_bounding_vertices(vertex_offset + 2u);
-        vec4 bv3 = access_triangle_bounding_vertices(vertex_offset + 3u);
-        vec4 bv4 = access_triangle_bounding_vertices(vertex_offset + 4u);
 
         if (indicator_and_children.x == 0u) {
             // Run Moeller-Trumbore algorithm for both triangles
             // Test if ray even intersects
-            vec3 intersect0 = rayTriangle(bv0.xyz, vec3(bv0.w, bv1.xy), vec3(bv1.zw, bv2.x), t_ray, hit.dist * len_factor, true);
+            vec3 intersect0 = rayTriangle(bv0.xyz, vec3(bv0.w, bv1.xy), vec3(bv1.zw, bv2.x), t_ray, t_hit, true);
             if (intersect0.z != 0.0) {
                 // Calculate intersection point
-                hit.dist = intersect0.z * len_factor_inv;
+                t_hit = intersect0.z;
                 hit.uv = intersect0.xy;
                 hit.instance_index = instance_index;
-                hit.triangle_index = triangle_instance_offset / TRIANGLE_SIZE + indicator_and_children.y;
+                hit.triangle_index = triangle_base + indicator_and_children.y;
             }
 
             if (indicator_and_children.z != UINT_MAX) {
+                vec4 bv3 = access_triangle_bounding_vertices(vertex_offset + 3u);
+                vec4 bv4 = access_triangle_bounding_vertices(vertex_offset + 4u);
                 // Test if ray even intersects
-                vec3 intersect1 = rayTriangle(bv2.yzw, bv3.xyz, vec3(bv3.w, bv4.xy), t_ray, hit.dist * len_factor, true);
+                vec3 intersect1 = rayTriangle(bv2.yzw, bv3.xyz, vec3(bv3.w, bv4.xy), t_ray, t_hit, true);
                 if (intersect1.z != 0.0) {
                     // Calculate intersection point
-                    hit.dist = intersect1.z * len_factor_inv;
+                    t_hit = intersect1.z;
                     hit.uv = intersect1.xy;
                     hit.instance_index = instance_index;
-                    hit.triangle_index = triangle_instance_offset / TRIANGLE_SIZE + indicator_and_children.z;
+                    hit.triangle_index = triangle_base + indicator_and_children.z;
                 }
             }
 
         } else {
-            float dist0 = rayBoundingVolume(bv0.xyz, vec3(bv0.w, bv1.xy), t_ray, hit.dist * len_factor);
+            float dist0 = rayBoxInv(bv0.xyz, vec3(bv0.w, bv1.xy), t_ray.origin, inv_dir, t_hit);
             float dist1 = POW32;
             if (indicator_and_children.z != UINT_MAX) {
-                dist1 = rayBoundingVolume(vec3(bv1.zw, bv2.x), bv2.yzw, t_ray, hit.dist * len_factor);
+                dist1 = rayBoxInv(vec3(bv1.zw, bv2.x), bv2.yzw, t_ray.origin, inv_dir, t_hit);
             }
 
             uint near_child = dist0 < dist1 ? indicator_and_children.y : indicator_and_children.z;
@@ -117,6 +118,9 @@ Hit traverseTriangleBVH(uint instance_index, Ray ray, float max_len) {
             }
         }
     }
+    if (hit.instance_index != UINT_MAX) {
+        hit.dist = t_hit * len_factor_inv;
+    }
     // Return hit object
     return hit;
 }
@@ -131,6 +135,8 @@ Hit traverseInstanceBVH(Ray ray, bool consider_point_lights, uint passed) {
     uint stack[16];
     stack[0] = 0u;
     uint stack_index = 1u;
+    float room = max(max(max(abs(ray.origin.x), abs(ray.origin.y)), abs(ray.origin.z)), 2048.0) * exp2(-21.0);
+    vec3 inv_dir = 1.0 / (ray.unit_direction + 1e-20);
 
     while (stack_index > 0u && stack_index < 16u) {
         stack_index -= 1u;
@@ -158,7 +164,7 @@ Hit traverseInstanceBVH(Ray ray, bool consider_point_lights, uint passed) {
             }
         } else if (child0 != UINT_MAX_M1) {
             // Child 0 is an instance
-            dist0 = rayInstanceBox(bv0.xyz, vec3(bv0.w, bv1.xy), ray, hit.dist);
+            dist0 = rayBoxInv(bv0.xyz - room, vec3(bv0.w, bv1.xy) + room, ray.origin, inv_dir, hit.dist);
         }
 
         if (child1 == UINT_MAX_M1 && consider_point_lights && uint(bv2.w) != passed) {
@@ -171,7 +177,7 @@ Hit traverseInstanceBVH(Ray ray, bool consider_point_lights, uint passed) {
             }
         } else if (child1 != UINT_MAX && child1 != UINT_MAX_M1) {
             // Child 1 is an instance
-            dist1 = rayInstanceBox(vec3(bv1.zw, bv2.x), bv2.yzw, ray, hit.dist);
+            dist1 = rayBoxInv(vec3(bv1.zw, bv2.x) - room, bv2.yzw + room, ray.origin, inv_dir, hit.dist);
         }
 
         float dist_near = min(dist0, dist1);
