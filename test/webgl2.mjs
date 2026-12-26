@@ -4,7 +4,8 @@
 // (argument backlit), each half's mean, the columns next to the middle aside, carries the square's view of the sheet's
 // center, 4 / PI * s * atan(s) for s = 2 / hypot(2, 0.25), times a half and a quarter, within 2%, as it does with a sheet
 // between whose texture's texels are all clear (argument leafveiled), and 127 / 255 of it where they are black and of alpha
-// 128 (argument leafhalf). In the box of
+// 128 (argument leafhalf); 128 / 255 of it from a square whose own texels are those (argument lamphalf) or, in place of a half,
+// shine 64 / 255 (argument lamptexel). In the box of
 // furnace.mjs emitting a half (argument furnace), its shading normals tilted to (0.95, 0, 0.3122499), the lossless sheet
 // returns all of it, a half, within four standard errors of each half's pixels; white diffuse on both halves (argument
 // diffuse) too. Black for the first half of the frames (argument changed), which then count as three beside the n white ones,
@@ -96,7 +97,7 @@ const HIDDEN = CASE === "hidden", SQUARE = CASE === "scaled" || CASE === "raster
   || COATED !== undefined, RASTER = CASE === "rasterscaled";
 const GLOSSY = CASE === "glossy", DISPERSIVE = CASE === "dispersive", FROSTED = CASE === "frosted", LEANING = CASE === "leaning", PLATE = CASE === "rasterleaning", MIRRORED = CASE === "mirrored" || CASE === "rastermirrored";
 const LEAFBOX = CASE === "leafbox", SKYLIT = CASE === "glasslastsky", PAST = CASE === "glasspastlamp", BRUSHED = CASE.startsWith("aniso"), FLOATS = BRUSHED || CASE in BRIGHT || BUMPWHITE || DISPERSIVE || SKYLIT || PAST, PANE = CASE === "glasspane" || CASE === "texturedpane";
-const BACKLIT = CASE === "backlit" || CASE === "leafveiled" || CASE === "leafhalf", FURNACE = !BACKLIT && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !MIRRORED && !BORDER && !MOVED && !GLASS && !LEAFBOX && !BUMPED && !BUMPWHITE, [LEFT, RIGHT] = MOVED ? [1, 1] : LEAFBOX ? [0.9, 0.9] : BORDER ? [1, 0.5] : PLATE || MIRRORED ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 1), 0.9 * (ANISO ?? 1)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? k : CASE === "changed" ? k * FRAMES / (FRAMES + 6) : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S) * (CASE === "leafhalf" ? 127 / 255 : 1));
+const BACKLIT = CASE === "backlit" || ["leafveiled", "leafhalf", "lamphalf", "lamptexel"].includes(CASE), FURNACE = !BACKLIT && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !MIRRORED && !BORDER && !MOVED && !GLASS && !LEAFBOX && !BUMPED && !BUMPWHITE, [LEFT, RIGHT] = MOVED ? [1, 1] : LEAFBOX ? [0.9, 0.9] : BORDER ? [1, 0.5] : PLATE || MIRRORED ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 1), 0.9 * (ANISO ?? 1)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? k : CASE === "changed" ? k * FRAMES / (FRAMES + 6) : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S) * (CASE === "leafhalf" ? 127 / 255 : CASE === "lamphalf" ? 128 / 255 : CASE === "lamptexel" ? 128 / 255 : 1));
 const PAGE = `<!doctype html><style>canvas { width: ${SIZE}px; height: ${SIZE}px }</style><canvas></canvas><script type="module">
 // The drawing buffer is kept for the readback after the last frame, of the canvas WebGL2 replaces the page's with,
 // every animation frame's callbacks dropped once the renderer has rendered a fixed count, its own count, not the
@@ -355,7 +356,9 @@ if (${HIDDEN}) {
 } else {
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: half(-3), material: material(${CASE === "diffuse" || CASE === "changed" ? "1, 0" : "0, 1"}), label: "translucent" }));
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: half(3), material: material(${CASE === "diffuse" || CASE === "changed" ? "1, 0" : "0.5, 0.5"}), label: "mix" }));
-  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: lamp, material: material(0, 0, 0.5), label: "lamp" }));
+  const lit = engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: lamp, material: material(0, 0, 0.5), label: "lamp" }));
+  if (${CASE === "lamphalf"}) lit.albedo = new F.AlbedoTexture(await clearImage(128 / 255));
+  if (${CASE === "lamptexel"}) lit.emissive = new F.EmissiveTexture(await image(64, 64, 64));
   if (${CASE === "leafveiled" || CASE === "leafhalf"}) engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-4, -4], [4, -4], [4, 4]], [[-4, -4], [4, 4], [-4, 4]]].flatMap((t) =>
     [...t.flatMap(([x, y]) => [x, y, -0.125]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]), material: material(1, 0), label: "veil" })).albedo = new F.AlbedoTexture(await clearImage(${CASE === "leafhalf" ? 128 / 255 : 0}));
 }
