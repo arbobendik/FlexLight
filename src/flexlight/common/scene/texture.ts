@@ -9,6 +9,8 @@ export class Texture {
     readonly texture: HTMLImageElement;
     readonly width: number;
     readonly height: number;
+    // Whether a texel lets light through
+    clear: boolean = false;
 
     // Save texture type properties
     private static instances: Set<Texture> = new Set();
@@ -58,10 +60,12 @@ export class Texture {
             const array = new Uint8Array(data);
 
             this.textureDataBuffer = Texture.textureDataBufferManager.allocateArray(array);
+            if (channels === 4) for (let i = 3; i < array.length && !this.clear; i += 4) this.clear = array[i]! < 255;
 
             // console.log("Texture data buffer", array);
             // console.log("Texture data buffer", this.textureDataBuffer);
-            this._textureInstanceBuffer = Texture.textureInstanceBufferManager.allocateArray([this.textureDataBuffer.offset / 4, channels, this.width, this.height]);
+            // An opaque texture counts three channels, by which a shadow ray knows it without a texel read
+            this._textureInstanceBuffer = Texture.textureInstanceBufferManager.allocateArray([this.textureDataBuffer.offset / 4, channels === 4 && !this.clear ? 3 : channels, this.width, this.height]);
         });
 
         this._textureInstanceBufferId = Texture._textureInstanceBufferCounter++;

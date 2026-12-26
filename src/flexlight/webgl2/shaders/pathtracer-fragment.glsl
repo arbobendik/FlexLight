@@ -562,6 +562,9 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
             if (extinction != vec3(0.0)) reservoir_color *= exp(- extinction * length(shadow));
         }
         vec3 result = reservoir_color * w_sum;
+#if CLEAR_TEXELS
+        result *= let_through;
+#endif
         if (RELIEF && grooved) {
             lit_l = light_ray.unit_direction;
             lit_rad = result;
@@ -601,6 +604,10 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
     bool direct_light_emission = true;
     // The sampled lobe's density of the ray leaving a vertex that sampled lights, 0 where it sampled none
     float nee_pdf = 0.0;
+#if CLEAR_TEXELS
+    // The way from there through clear texels to the last of them. A pass through a lamp leaves no density to weigh
+    float way = 0.0;
+#endif
     // The path's wavelength, 0 while it is RGB, and its colour weight w_c(λ) / p(λ) once spectral, as FlexKernels'
     // walk keeps them
     float wavelength = 0.0;
@@ -735,7 +742,11 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                     // this point by the balance heuristic, both from the lifted start the ray left by
                     // => w_bsdf = p_bsdf / (p_bsdf + p_light)
                     float cos_l = dot(- ray.unit_direction, smooth_n);
+#if CLEAR_TEXELS
+                    float light_density = lightDensity(hit.instance_index, length(cross(edge1, edge2)) * 0.5, way + hit.dist,
+#else
                     float light_density = lightDensity(hit.instance_index, length(cross(edge1, edge2)) * 0.5, hit.dist,
+#endif
                         max(cos_l, 0.0));
                     final_color += scenePathColor(material.emissive * importancy_factor, spectral_weight, wavelength)
                         * max(sign(cos_l), 0.0) * nee_pdf / (nee_pdf + light_density);
@@ -885,6 +896,9 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
             final_color += scenePathColor(importancy_factor * point_light, spectral_weight, wavelength);
         }
         if (skip_hit || point_light_lighting) last = max(last, min(last + 1u, LAST_VERTEX));
+#if CLEAR_TEXELS
+        way = skip_hit ? way + hit.dist : 0.0;
+#endif
         float survival_probability = 1.0;
         if (!skip_hit) {
             survival_probability = clamp(max(importancy_factor.x, max(importancy_factor.y, importancy_factor.z)), 0.0, 1.0);
