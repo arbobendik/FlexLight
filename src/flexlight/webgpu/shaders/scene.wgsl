@@ -149,6 +149,27 @@ fn rayTriangle(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, ray: Ray, l: f32, two_s
     return vec3<f32>(first, clamp(v, 0.0f, 1.0f - first), s);
 }
 
+#if CLEAR_TEXELS
+// The share of a shadow ray's light that the clear texels on its way let through
+var<private> let_through: f32;
+
+// Whether a shadow ray goes on through the texel of a triangle that it met at uv: let_through keeps the share that passes, by
+// which a path's ray passes at random
+fn passesTexel(instance_index: u32, triangle_index: u32, uv: vec2<f32>) -> bool {
+    let instance_uint_offset: u32 = instance_index * INSTANCE_UINT_SIZE;
+    let albedo_texture_id: u32 = instance_uint[instance_uint_offset + 3u];
+    if (albedo_texture_id == UINT_MAX || texture_instance[albedo_texture_id * TEXTURE_INSTANCE_SIZE + 1u] != 4u) {
+        return false;
+    }
+    let triangle_offset: u32 = instance_uint[instance_uint_offset] + triangle_index * TRIANGLE_SIZE;
+    let t4: vec4<f32> = access_triangle(triangle_offset + 4u);
+    let t5: vec4<f32> = access_triangle(triangle_offset + 5u);
+    let barycentric: vec2<f32> = fract(mat3x2<f32>(t4.zw, t5.xy, t5.zw) * vec3<f32>(1.0f - uv.x - uv.y, uv));
+    let_through *= 1.0f - textureSample(albedo_texture_id, barycentric).w * INV_255;
+    return let_through > 0.0f;
+}
+
+#endif
 // Simplified rayTracer to only test if ray intersects anything
 fn shadowTraverseTriangleBVH(instance_index: u32, ray: Ray, l: f32, two_sided: bool) -> bool {
     // Maximal distance a triangle can be away from the ray origin
@@ -182,14 +203,24 @@ fn shadowTraverseTriangleBVH(instance_index: u32, ray: Ray, l: f32, two_sided: b
         let bv2 = access_triangle_bounding_vertices(vertex_offset + 2u);
 
         if (indicator_and_children.x == 0u) {
+#if CLEAR_TEXELS
+            let met: vec3<f32> = rayTriangle(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, max_len, two_sided);
+            if (met.z != 0.0f && !passesTexel(instance_index, indicator_and_children.y, met.xy)) {
+#else
             if (rayTriangle(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, max_len, two_sided).z != 0.0f) {
+#endif
                 return true;
             }
 
             if (indicator_and_children.z != UINT_MAX) {
                 let bv3 = access_triangle_bounding_vertices(vertex_offset + 3u);
                 let bv4 = access_triangle_bounding_vertices(vertex_offset + 4u);
+#if CLEAR_TEXELS
+                let met: vec3<f32> = rayTriangle(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, max_len, two_sided);
+                if (met.z != 0.0f && !passesTexel(instance_index, indicator_and_children.z, met.xy)) {
+#else
                 if (rayTriangle(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, max_len, two_sided).z != 0.0f) {
+#endif
                     return true;
                 }
             }
@@ -226,6 +257,9 @@ fn shadowTraverseTriangleBVH(instance_index: u32, ray: Ray, l: f32, two_sided: b
 
 // Simplified rayTracer to only test if ray intersects anything
 fn shadowTraverseInstanceBVH(ray: Ray, l: f32, two_sided: bool) -> bool {
+#if CLEAR_TEXELS
+    let_through = 1.0f;
+#endif
     // Get texture size as max iteration value
     var stack_index: u32 = 0u;
     var node_index: u32 = 0u;
