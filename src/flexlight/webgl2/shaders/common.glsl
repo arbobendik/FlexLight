@@ -152,37 +152,16 @@ vec4 textureSample(uint index, vec2 uv) {
 
     vec2 texel_position = uv * vec2(float(width), float(height));
     uvec2 texel_position_u32 = uvec2(texel_position);
-    mat4x2 texel_position_mat = mat4x2(texel_position, texel_position, texel_position, texel_position);
-
-    mat4x2 texel_pos = mat4x2(
-        floor(texel_position + vec2(0.0, 0.0)),
-        floor(texel_position + vec2(1.0, 0.0)),
-        floor(texel_position + vec2(0.0, 1.0)),
-        floor(texel_position + vec2(1.0, 1.0))
-    );
-
-    mat4x2 difference = texel_pos - texel_position_mat;
-
-    vec4 texel_weights = vec4(
-        abs(difference[0].x * difference[0].y),
-        abs(difference[1].x * difference[1].y),
-        abs(difference[2].x * difference[2].y),
-        abs(difference[3].x * difference[3].y)
-    );
+    vec2 frac = texel_position - floor(texel_position);
     // Convert to index, the neighbours of the last column and row being the first ones, as the texture repeats
     uvec2 next_texel = uvec2(texel_position_u32.x + 1u < width ? texel_position_u32.x + 1u : 0u, texel_position_u32.y + 1u < height ? texel_position_u32.y + 1u : 0u);
-    uvec4 t_texel_pos_u32_x = uvec4(texel_position_u32.x, next_texel.x, texel_position_u32.x, next_texel.x);
-    uvec4 t_texel_pos_u32_y = uvec4(texel_position_u32.y, texel_position_u32.y, next_texel.y, next_texel.y);
-    uvec4 texel_index = texture_data_offset + t_texel_pos_u32_x + t_texel_pos_u32_y * width;
-    // Fetch texel and return result
-    mat4 float_data = mat4(
-        vec4(access_texture_data(texel_index.x)),
-        vec4(access_texture_data(texel_index.y)),
-        vec4(access_texture_data(texel_index.z)),
-        vec4(access_texture_data(texel_index.w))
-    );
-    // Add weighted texels
-    return float_data * texel_weights.wzyx;
+    uint row0 = texture_data_offset + texel_position_u32.y * width;
+    uint row1 = texture_data_offset + next_texel.y * width;
+    vec4 c00 = vec4(access_texture_data(row0 + texel_position_u32.x));
+    vec4 c10 = vec4(access_texture_data(row0 + next_texel.x));
+    vec4 c01 = vec4(access_texture_data(row1 + texel_position_u32.x));
+    vec4 c11 = vec4(access_texture_data(row1 + next_texel.x));
+    return mix(mix(c00, c10, frac.x), mix(c01, c11, frac.x), frac.y);
 }
 
 // The least a ray leaves a face at p by, where another came to it a way long: four steps of the larger of that way and p's largest
@@ -202,21 +181,29 @@ vec3 rayTriangle(vec3 a, vec3 b, vec3 c, Ray ray, float l, bool two_sided) {
     vec3 edge2 = c - a;
     vec3 pvec = cross(ray.unit_direction, edge2);
     float det = dot(edge1, pvec);
+    if (!(two_sided || det > 0.0) || det == 0.0) {
+        return vec3(0.0);
+    }
     float inv_det = 1.0 / det;
     vec3 tvec = ray.origin - a;
     float u = dot(tvec, pvec) * inv_det;
-    float rounding = exp2(-20.0) * sqrt(dot(tvec, tvec) * (dot(edge1, edge1) + dot(edge2, edge2))) * abs(inv_det);
-    if (!(rounding <= 0.25) || !(two_sided || det > 0.0) || u < - EDGE_ROOM || u > 1.0 + EDGE_ROOM) {
+    if (!(u >= - EDGE_ROOM && u <= 1.0 + EDGE_ROOM)) {
         return vec3(0.0);
     }
     vec3 qvec = cross(tvec, edge1);
     float v = dot(ray.unit_direction, qvec) * inv_det;
-    if (v < - EDGE_ROOM || u + v > 1.0 + EDGE_ROOM) {
+    if (!(v >= - EDGE_ROOM && u + v <= 1.0 + EDGE_ROOM)) {
         return vec3(0.0);
     }
     float s = dot(edge2, qvec) * inv_det;
+    if (!(s <= l && s > BIAS)) {
+        return vec3(0.0);
+    }
+    if (!(dot(tvec, tvec) * (dot(edge1, edge1) + dot(edge2, edge2)) <= exp2(36.0) * det * det)) {
+        return vec3(0.0);
+    }
     float first = clamp(u, 0.0, 1.0);
-    return s <= l && s > BIAS ? vec3(first, clamp(v, 0.0, 1.0 - first), s) : vec3(0.0);
+    return vec3(first, clamp(v, 0.0, 1.0 - first), s);
 }
 
 // Bounding volume intersection test with precomputed inverse ray direction
@@ -263,13 +250,10 @@ bool shadowTraverseTriangleBVH(uint instance_index, Ray ray, float l, bool two_s
     uint instance_vertex_offset = access_instance_uint(instance_uint_offset + 2u);
 
     uint stack[24];
-    stack[0] = 0u;
-    uint stack_index = 1u;
+    uint stack_index = 0u;
+    uint node_index = 0u;
 
-    while (stack_index > 0u && stack_index < 24u) {
-        stack_index -= 1u;
-        uint node_index = stack[stack_index];
-
+    while (stack_index < 24u) {
         uint bvh_offset = instance_bvh_offset + node_index * BVH_TRIANGLE_SIZE;
         uint vertex_offset = instance_vertex_offset + node_index * TRIANGLE_BOUNDING_VERTICES_SIZE;
 
@@ -306,10 +290,13 @@ bool shadowTraverseTriangleBVH(uint instance_index, Ray ray, float l, bool two_s
                 stack_index += 1u;
             }
             if (min(dist0, dist1) != POW32) {
-                stack[stack_index] = near_child;
-                stack_index += 1u;
+                node_index = near_child;
+                continue;
             }
         }
+        if (stack_index == 0u) break;
+        stack_index -= 1u;
+        node_index = stack[stack_index];
     }
 
     // If nothing was hit, return false (not in shadow)
@@ -319,15 +306,12 @@ bool shadowTraverseTriangleBVH(uint instance_index, Ray ray, float l, bool two_s
 // Simplified rayTracer to only test if ray intersects anything
 bool shadowTraverseInstanceBVH(Ray ray, float l, bool two_sided, uvec2 skip) {
     uint stack[16];
-    stack[0] = 0u;
-    uint stack_index = 1u;
+    uint stack_index = 0u;
+    uint node_index = 0u;
     float room = max(max(max(abs(ray.origin.x), abs(ray.origin.y)), abs(ray.origin.z)), 2048.0) * exp2(-21.0);
     vec3 inv_dir = 1.0 / (ray.unit_direction + 1e-20);
 
-    while (stack_index > 0u && stack_index < 16u) {
-        stack_index -= 1u;
-        uint node_index = stack[stack_index];
-
+    while (stack_index < 16u) {
         uint bvh_offset = node_index * BVH_INSTANCE_SIZE;
         uint vertex_offset = node_index * INSTANCE_BOUNDING_VERTICES_SIZE;
 
@@ -373,10 +357,13 @@ bool shadowTraverseInstanceBVH(Ray ray, float l, bool two_sided, uvec2 skip) {
                 stack_index += 1u;
             }
             if (dist_near != POW32) {
-                stack[stack_index] = near_child;
-                stack_index += 1u;
+                node_index = near_child;
+                continue;
             }
         }
+        if (stack_index == 0u) break;
+        stack_index -= 1u;
+        node_index = stack[stack_index];
     }
     // If nothing was hit, return false (not in shadow)
     return false;
