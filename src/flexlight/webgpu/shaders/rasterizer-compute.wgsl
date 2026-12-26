@@ -264,6 +264,9 @@ fn sample(material: Material, camera_ray: Ray, init_random_state: u32, smooth_n:
                 sphereShadowLen(light.position, light.variance, offset_target, light_ray.unit_direction, shadowLength(shadow)),
                 light.is_area_light == 0.0f && light.variance > 0.0f);
             if (!shadowTraverseInstanceBVH(light_ray, shadow_len, true)) {
+#if CLEAR_TEXELS
+                color_for_light *= let_through;
+#endif
                 local_color += color_for_light;
             }
         }
