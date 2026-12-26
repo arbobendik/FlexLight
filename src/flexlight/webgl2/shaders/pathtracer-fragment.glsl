@@ -175,7 +175,7 @@ Hit traverseInstanceBVH(Ray ray, bool consider_point_lights, uint passed) {
                 hit.is_point_light = 1u;
                 hit.instance_index = uint(bv2.w);
             }
-        } else if (child0 != UINT_MAX && child1 != UINT_MAX_M1) {
+        } else if (child1 != UINT_MAX && child1 != UINT_MAX_M1) {
             // Child 1 is an instance
             dist1 = rayBoxInv(vec3(bv1.zw, bv2.x) - room, bv2.yzw + room, ray.origin, inv_dir, hit.dist);
         }
