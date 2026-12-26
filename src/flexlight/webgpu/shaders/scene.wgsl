@@ -192,7 +192,9 @@ fn shadowTraverseTriangleBVH(instance_index: u32, ray: Ray, l: f32, two_sided: b
     var stack_index: u32 = 0u;
     var node_index: u32 = 0u;
 
-    while (stack_index < 24u) {
+    // Counted up to a bound no walk reaches, as each node is met once at most: a loop Chrome can't prove to end gets a counter of two words
+    for (var steps: u32 = 0u; steps < UINT_MAX; steps++) {
+        if (stack_index >= 24u) { break; }
         let bvh_offset: u32 = instance_bvh_offset + node_index * BVH_TRIANGLE_SIZE;
         let vertex_offset: u32 = instance_vertex_offset + node_index * TRIANGLE_BOUNDING_VERTICES_SIZE;
 
@@ -266,7 +268,8 @@ fn shadowTraverseInstanceBVH(ray: Ray, l: f32, two_sided: bool) -> bool {
     let room: f32 = max(max(max(abs(ray.origin.x), abs(ray.origin.y)), abs(ray.origin.z)), 2048.0f) * exp2(-21.0f);
     let inv_dir: vec3<f32> = 1.0f / (ray.unit_direction + 1e-20f);
 
-    while (stack_index < 16u) {
+    for (var steps: u32 = 0u; steps < UINT_MAX; steps++) {
+        if (stack_index >= 16u) { break; }
         let bvh_offset: u32 = node_index * BVH_INSTANCE_SIZE;
         let vertex_offset: u32 = node_index * INSTANCE_BOUNDING_VERTICES_SIZE;
 
@@ -294,14 +297,10 @@ fn shadowTraverseInstanceBVH(ray: Ray, l: f32, two_sided: bool) -> bool {
         let far_child = select(child0, child1, dist0 < dist1);
 
         if (indicator == 0u) {
-            // If node is a triangle, test for intersection, closest first
-            if (dist_near != POW32) {
-                if (shadowTraverseTriangleBVH(near_child, ray, l, two_sided)) {
-                    return true;
-                }
-            }
-            if (dist_far != POW32) {
-                if (shadowTraverseTriangleBVH(far_child, ray, l, two_sided)) {
+            // If node is an instance, test for intersection, closest first. Both from one place, as two calls take longer
+            for (var turn: u32 = 0u; turn < 2u; turn++) {
+                if (select(dist_near, dist_far, turn == 1u) == POW32) { break; }
+                if (shadowTraverseTriangleBVH(select(near_child, far_child, turn == 1u), ray, l, two_sided)) {
                     return true;
                 }
             }
