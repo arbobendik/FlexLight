@@ -101,6 +101,10 @@ override ANISOTROPY: bool = false;
 override COAT: bool = false;
 // Whether the scene has a dispersive material: without, dispersion compiles out
 override DISPERSION: bool = false;
+// Whether the scene has a transmissive material: without, refraction compiles out
+override TRANSMISSION: bool = false;
+// Whether the scene has a metallic material: without, metal lobes compile out
+override METALLIC: bool = false;
 // Whether the scene has rough glass or brushed metal: without, light's bounces between their facets compile out
 override ROUGH_GLASS: bool = false;
 // Whether the scene has a point light that shines: without, their sampling and what rays meet of them compiles out
@@ -157,14 +161,16 @@ fn traverseTriangleBVH(instance_index: u32, ray: Ray, max_len: f32, skip: Hit) -
         inverse_transform.rotation * (ray.origin + inverse_transform.shift),
         inverse_dir * len_factor_inv + 1e-20f // No part is 0 => no 0 * infinity in the boxes' test
     );
+    let inv_dir: vec3<f32> = 1.0f / t_ray.unit_direction;
 
-    let triangle_instance_offset: u32 = instance_uint[instance_uint_offset];
+    let triangle_base: u32 = instance_uint[instance_uint_offset] / TRIANGLE_SIZE;
     let instance_bvh_offset: u32 = instance_uint[instance_uint_offset + 1u];
     let instance_vertex_offset: u32 = instance_uint[instance_uint_offset + 2u];
+    let skip_tri: u32 = select(UINT_MAX, skip.triangle_index, instance_index == skip.instance_index);
 
-    // Hit object
-    // First element of vector is current closest intersection point
+    // Hit object; t_hit tracks closest hit in object space and converts back once after traversal
     var hit: Hit = Hit(vec2<f32>(0.0f, 0.0f), UINT_MAX, UINT_MAX, 0u, max_len);
+    var t_hit: f32 = max_len * len_factor;
     var stack_index: u32 = 0u;
     var node_index: u32 = 0u;
 
@@ -177,40 +183,40 @@ fn traverseTriangleBVH(instance_index: u32, ray: Ray, max_len: f32, skip: Hit) -
         let bv0 = access_triangle_bounding_vertices(vertex_offset);
         let bv1 = access_triangle_bounding_vertices(vertex_offset + 1u);
         let bv2 = access_triangle_bounding_vertices(vertex_offset + 2u);
-        let bv3 = access_triangle_bounding_vertices(vertex_offset + 3u);
-        let bv4 = access_triangle_bounding_vertices(vertex_offset + 4u);
 
         if (indicator_and_children.x == 0u) {
             // Run Moeller-Trumbore algorithm for both triangles
             // Test if ray even intersects
-            let intersect0: vec3<f32> = rayTriangle(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, hit.distance * len_factor, true);
-            if (intersect0.z != 0.0 && !(instance_index == skip.instance_index
-                && triangle_instance_offset / TRIANGLE_SIZE + indicator_and_children.y == skip.triangle_index)) {
+            let intersect0: vec3<f32> = rayTriangle(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, t_hit, true);
+            let tri0: u32 = triangle_base + indicator_and_children.y;
+            if (intersect0.z != 0.0 && tri0 != skip_tri) {
                 // Calculate intersection point
-                hit.distance = intersect0.z * len_factor_inv;
+                t_hit = intersect0.z;
                 hit.uv = intersect0.xy;
                 hit.instance_index = instance_index;
-                hit.triangle_index = triangle_instance_offset / TRIANGLE_SIZE + indicator_and_children.y;
+                hit.triangle_index = tri0;
             }
 
             if (indicator_and_children.z != UINT_MAX) {
+                let bv3 = access_triangle_bounding_vertices(vertex_offset + 3u);
+                let bv4 = access_triangle_bounding_vertices(vertex_offset + 4u);
                 // Test if ray even intersects
-                let intersect1: vec3<f32> = rayTriangle(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, hit.distance * len_factor, true);
-                if (intersect1.z != 0.0 && !(instance_index == skip.instance_index
-                    && triangle_instance_offset / TRIANGLE_SIZE + indicator_and_children.z == skip.triangle_index)) {
+                let intersect1: vec3<f32> = rayTriangle(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, t_hit, true);
+                let tri1: u32 = triangle_base + indicator_and_children.z;
+                if (intersect1.z != 0.0 && tri1 != skip_tri) {
                     // Calculate intersection point
-                    hit.distance = intersect1.z * len_factor_inv;
+                    t_hit = intersect1.z;
                     hit.uv = intersect1.xy;
                     hit.instance_index = instance_index;
-                    hit.triangle_index = triangle_instance_offset / TRIANGLE_SIZE + indicator_and_children.z;
+                    hit.triangle_index = tri1;
                 }
             }
 
         } else {
-            let dist0: f32 = rayBoundingVolume(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), t_ray, hit.distance * len_factor);
+            let dist0: f32 = rayBoxInv(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), t_ray.origin, inv_dir, t_hit);
             var dist1: f32 = POW32;
             if (indicator_and_children.z != UINT_MAX) {
-                dist1 = rayBoundingVolume(vec3<f32>(bv1.zw, bv2.x), bv2.yzw, t_ray, hit.distance * len_factor);
+                dist1 = rayBoxInv(vec3<f32>(bv1.zw, bv2.x), bv2.yzw, t_ray.origin, inv_dir, t_hit);
             }
 
             let near_child = select(indicator_and_children.z, indicator_and_children.y, dist0 < dist1);
@@ -234,6 +240,9 @@ fn traverseTriangleBVH(instance_index: u32, ray: Ray, max_len: f32, skip: Hit) -
         stack_index -= 1u;
         node_index = triangle_stack[stack_index];
     }
+    if (hit.instance_index != UINT_MAX) {
+        hit.distance = t_hit * len_factor_inv;
+    }
     // Return hit object
     return hit;
 }
@@ -248,6 +257,8 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
     var stack_index: u32 = 0u;
     var node_index: u32 = 0u;
     let passed: u32 = select(UINT_MAX, skip.instance_index, skip.is_point_light == 1u);
+    let room: f32 = max(max(max(abs(ray.origin.x), abs(ray.origin.y)), abs(ray.origin.z)), 2048.0f) * exp2(-21.0f);
+    let inv_dir: vec3<f32> = 1.0f / (ray.unit_direction + 1e-20f);
 
     while (stack_index < 16u) {
         let bvh_offset: u32 = node_index * BVH_INSTANCE_SIZE;
@@ -272,7 +283,7 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
             }
         } else if (child0 != UINT_MAX_M1) {
             // Child 0 is an instance
-            dist0 = rayInstanceBox(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), ray, hit.distance);
+            dist0 = rayBoxInv(bv0.xyz - room, vec3<f32>(bv0.w, bv1.xy) + room, ray.origin, inv_dir, hit.distance);
         }
 
         if (child1 == UINT_MAX_M1 && consider_point_lights && LAMPS && u32(bv2.w) != passed) {
@@ -283,7 +294,7 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
             }
         } else if (child1 != UINT_MAX && child1 != UINT_MAX_M1) {
             // Child 1 is an instance
-            dist1 = rayInstanceBox(vec3<f32>(bv1.zw, bv2.x), bv2.yzw, ray, hit.distance);
+            dist1 = rayBoxInv(vec3<f32>(bv1.zw, bv2.x) - room, bv2.yzw + room, ray.origin, inv_dir, hit.distance);
         }
 
         let dist_near = min(dist0, dist1);
@@ -335,6 +346,9 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
 fn shadowTransmittance(ray: Ray, l: f32, extinction: vec3<f32>) -> vec3<f32> {
     if (!shadowTraverseInstanceBVH(ray, l, true)) {
         return select(vec3<f32>(1.0f), exp(- extinction * l), ABSORPTION);
+    }
+    if (!STRAIGHT_THROUGH) {
+        return vec3<f32>(0.0f);
     }
     var medium: vec3<f32> = extinction;
     var transmitted: vec3<f32> = vec3<f32>(f32(STRAIGHT_THROUGH));
@@ -474,9 +488,9 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
     material.anisotropy = select(0.0f, material.anisotropy, ANISOTROPY);
     // Anisotropic materials' tangent, Blender's default in its object, transformed into the world as a normal, or the UV
     // map's, the triangle's made normal to the smooth normal
-    if (material.anisotropy != 0.0f && material.tangent.x != 0.0f) {
+    if (ANISOTROPY && material.anisotropy != 0.0f && material.tangent.x != 0.0f) {
         material.tangent = normalMapTBN(t[0], t[1], t[2], t4.zw, t5.xy, t5.zw, smooth_n)[0];
-    } else if (material.anisotropy != 0.0f) {
+    } else if (ANISOTROPY && material.anisotropy != 0.0f) {
         material.tangent = transpose(instance_transform[hit.instance_index * 2u + 1u].rotation) * radialTangent(
             hit.instance_index, mat3x3<f32>(t0.xyz, vec3<f32>(t0.w, t1.xy), vec3<f32>(t1.zw, t2.x)) * geometry_uvw);
     }
@@ -498,17 +512,17 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
     // The mesh's smooth normal on geometry_n's side, where a normal map paints another, 0 else
     var relief_n: vec3<f32> = vec3<f32>(0.0f);
     if (!skip_hit) {
-        let normal_texture_id: u32 = instance_uint[hit_instance_location + 4u];
-        if (normal_texture_id != UINT_MAX) {
-            let uv0: vec2<f32> = t4.zw;
-            let uv1: vec2<f32> = t5.xy;
-            let uv2: vec2<f32> = t5.zw;
-            let tbn: mat3x3<f32> = normalMapTBN(t[0], t[1], t[2], uv0, uv1, uv2, smooth_n);
-            let normal_data: vec3<f32> = normalize(textureSample(normal_texture_id, barycentric).xyz * INV_255 * 2.0f - 1.0f);
-            if (RELIEF) {
+        if (RELIEF) {
+            let normal_texture_id: u32 = instance_uint[hit_instance_location + 4u];
+            if (normal_texture_id != UINT_MAX) {
+                let uv0: vec2<f32> = t4.zw;
+                let uv1: vec2<f32> = t5.xy;
+                let uv2: vec2<f32> = t5.zw;
+                let tbn: mat3x3<f32> = normalMapTBN(t[0], t[1], t[2], uv0, uv1, uv2, smooth_n);
+                let normal_data: vec3<f32> = normalize(textureSample(normal_texture_id, barycentric).xyz * INV_255 * 2.0f - 1.0f);
                 relief_n = smooth_n * sign(dot(smooth_n, geometry_n));
+                smooth_n = normalize(tangentToWorldNormalMap(normal_data, tbn));
             }
-            smooth_n = normalize(tangentToWorldNormalMap(normal_data, tbn));
         }
 
         let emissive_texture_id: u32 = instance_uint[hit_instance_location + 5u];
@@ -521,9 +535,11 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
             material.roughness = textureSample(roughness_texture_id, barycentric).x * INV_255;
         }
 
-        let metallic_texture_id: u32 = instance_uint[hit_instance_location + 7u];
-        if (metallic_texture_id != UINT_MAX) {
-            material.metallic = textureSample(metallic_texture_id, barycentric).x * INV_255;
+        if (METALLIC) {
+            let metallic_texture_id: u32 = instance_uint[hit_instance_location + 7u];
+            if (metallic_texture_id != UINT_MAX) {
+                material.metallic = textureSample(metallic_texture_id, barycentric).x * INV_255;
+            }
         }
     }
     // Rays leave a translucent or rough transmitting surface from the hit, lifted by its rounding alone, not by the geometry offset
@@ -574,10 +590,13 @@ fn addColor(p: vec2<i32>, color: vec4<f32>) {
         kept_light = color.xyz;
         return;
     }
-    let buffer_index: u32 = u32(p.x) + uniforms_uint.render_size.x * u32(p.y);
-    let primary: Surface = surfaceAt(dom.hit, dom.x1, stream(stream(hash(uniforms_uint.frame), buffer_index), 193u));
-    var final_color: vec3<f32> = color.xyz + kept_light + select(primary.material.emissive * max(sign(dot(normalize(dom.x0 - dom.x1),
-        primary.smooth_n)), 0.0f), vec3<f32>(0.0f), primary.skip || color.w == 1.0f);
+    var final_color: vec3<f32> = color.xyz + select(vec3<f32>(0.0f), kept_light, RESTIR_USED);
+    if (RESTIR_USED && color.w != 1.0f) {
+        let buffer_index: u32 = u32(p.x) + uniforms_uint.render_size.x * u32(p.y);
+        let primary: Surface = surfaceAt(dom.hit, dom.x1, stream(stream(hash(uniforms_uint.frame), buffer_index), 193u));
+        final_color += select(primary.material.emissive * max(sign(dot(normalize(dom.x0 - dom.x1),
+            primary.smooth_n)), 0.0f), vec3<f32>(0.0f), primary.skip);
+    }
     // A colour that is infinite or no number would stay in the pixel's average for good: black in its place, for this frame
     // alone. Asked by its size, as compilers take neither to occur and drop a question for them, even one on the bits
     final_color = select(vec3<f32>(0.0f), final_color, all(abs(final_color) < vec3<f32>(1e37f)));

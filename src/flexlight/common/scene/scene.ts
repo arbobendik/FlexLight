@@ -91,6 +91,18 @@ export class Scene {
         return false;
     }
 
+    // Whether an instance's material transmits light, which the WebGPU path tracer compiles refraction in for alone
+    get transmission () {
+        for (const instance of this.instances) if (instance._material.transmission > 0) return true;
+        return false;
+    }
+
+    // Whether an instance's material is metallic, which the WebGPU path tracer compiles metal lobes in for alone
+    get metallic () {
+        for (const instance of this.instances) if (instance.metallic || instance._material.metallic > 0) return true;
+        return false;
+    }
+
     // Whether light bounces between an instance's facets by draws: rough glass, any roughness texture taken for rough, or
     // brushed metal, any metallic texture taken for metal, which the renderers compile those bounces in for alone
     get roughGlass () {
