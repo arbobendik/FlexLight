@@ -70,6 +70,8 @@ interface CanvasSizeDependentResources {
   shiftTargetUint: GPUTexture | undefined;
   accumulatedTargetFloat: GPUTexture | undefined;
   accumulatedTargetUint: GPUTexture | undefined;
+  shiftTargetState: GPUTexture | undefined;
+  accumulatedTargetState: GPUTexture | undefined;
   shiftLock: GPUBuffer | undefined;
   temporalIn: GPUTexture | undefined;
   restirResources: ReSTIRResources | undefined;
@@ -240,6 +242,8 @@ export class PathTracerWGPU extends RendererWGPU {
     let shiftTargetUint: GPUTexture | undefined = undefined;
     let accumulatedTargetFloat: GPUTexture | undefined = undefined;
     let accumulatedTargetUint: GPUTexture | undefined = undefined;
+    let shiftTargetState: GPUTexture | undefined = undefined;
+    let accumulatedTargetState: GPUTexture | undefined = undefined;
     let shiftLock: GPUBuffer | undefined = undefined;
 
     if (this.engineState.temporal) {
@@ -247,10 +251,13 @@ export class PathTracerWGPU extends RendererWGPU {
       temporalIn = device.createTexture({ size: [width, height, this.engineState.temporal ? 2 : 1], format: "rgba32float", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
       // Init temporal screen space correction render target
       shiftTargetFloat = device.createTexture({ size: [width, height, 1], format: "rgba32float", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
-      shiftTargetUint = device.createTexture({ size: [width, height, 3], format: "rgba32uint", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
+      shiftTargetUint = device.createTexture({ size: [width, height, 2], format: "rgba32uint", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
       // Init temporal screen space correction render target
       accumulatedTargetFloat = device.createTexture({ size: [width, height, 1], format: "rgba32float", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
-      accumulatedTargetUint = device.createTexture({ size: [width, height, 3], format: "rgba32uint", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
+      accumulatedTargetUint = device.createTexture({ size: [width, height, 2], format: "rgba32uint", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
+      // The frame a pixel's history is for and whether it is unstable
+      shiftTargetState = device.createTexture({ size: [width, height], format: "r32uint", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
+      accumulatedTargetState = device.createTexture({ size: [width, height], format: "r32uint", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
       // Init shift lock buffer
       shiftLock = device.createBuffer({ size: width * height * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST});
       device.queue.writeBuffer(shiftLock, 0, new Uint32Array(new Array(width * height).fill(POW32M1)));
@@ -263,7 +270,7 @@ export class PathTracerWGPU extends RendererWGPU {
     // Create new canvas size dependent resources
     this.canvasSizeDependentResources = {
       depthBuffer, offsetBuffer, absolutePositionTexture, uvTexture, canvasIn,
-      temporalIn, shiftTargetFloat, shiftTargetUint, accumulatedTargetFloat, accumulatedTargetUint, shiftLock, restirResources
+      temporalIn, shiftTargetFloat, shiftTargetUint, accumulatedTargetFloat, accumulatedTargetUint, shiftTargetState, accumulatedTargetState, shiftLock, restirResources
     }
   }
   
@@ -370,7 +377,9 @@ export class PathTracerWGPU extends RendererWGPU {
           // { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },
           { binding: 4, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float", viewDimension: "2d" } }, 
           { binding: 5, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },
-          { binding: 6, visibility: GPUShaderStage.COMPUTE, buffer: { type: "storage" } }
+          { binding: 6, visibility: GPUShaderStage.COMPUTE, buffer: { type: "storage" } },
+          { binding: 7, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "uint", viewDimension: "2d" } },
+          { binding: 8, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "r32uint", viewDimension: "2d" } }
         ]
       });
 
@@ -381,7 +390,9 @@ export class PathTracerWGPU extends RendererWGPU {
           { binding: 2, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "uint", viewDimension: "2d-array" } },
           { binding: 3, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "rgba32float", viewDimension: "2d-array" } },
           { binding: 4, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "rgba32uint", viewDimension: "2d-array" } },
-          { binding: 5, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "rgba32float", viewDimension: "2d" } }
+          { binding: 5, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "rgba32float", viewDimension: "2d" } },
+          { binding: 6, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "uint", viewDimension: "2d" } },
+          { binding: 7, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "r32uint", viewDimension: "2d" } }
         ]
       });
       /*
@@ -694,13 +705,15 @@ export class PathTracerWGPU extends RendererWGPU {
         label: "bind group for motion correction pass", layout: bindGroupLayouts.shiftGroupLayout!, 
         entries: [
           { binding: 0, resource: this.canvasSizeDependentResources!.accumulatedTargetFloat!.createView({ dimension: "2d-array", arrayLayerCount: 1 }) },
-          { binding: 1, resource: this.canvasSizeDependentResources!.accumulatedTargetUint!.createView({ dimension: "2d-array", arrayLayerCount: 3 }) },
+          { binding: 1, resource: this.canvasSizeDependentResources!.accumulatedTargetUint!.createView({ dimension: "2d-array", arrayLayerCount: 2 }) },
           { binding: 2, resource: this.canvasSizeDependentResources!.shiftTargetFloat!.createView({ dimension: "2d-array", arrayLayerCount: 1 }) },
-          { binding: 3, resource: this.canvasSizeDependentResources!.shiftTargetUint!.createView({ dimension: "2d-array", arrayLayerCount: 3 }) },
+          { binding: 3, resource: this.canvasSizeDependentResources!.shiftTargetUint!.createView({ dimension: "2d-array", arrayLayerCount: 2 }) },
           // { binding: 4, resource: { buffer: this.canvasSizeDependentResources!.depthBuffer } },
           { binding: 4, resource: this.canvasSizeDependentResources!.absolutePositionTexture.createView() },
           { binding: 5, resource: { buffer: this.canvasSizeDependentResources!.offsetBuffer } },
-          { binding: 6, resource: { buffer: this.canvasSizeDependentResources!.shiftLock! } }
+          { binding: 6, resource: { buffer: this.canvasSizeDependentResources!.shiftLock! } },
+          { binding: 7, resource: this.canvasSizeDependentResources!.accumulatedTargetState!.createView() },
+          { binding: 8, resource: this.canvasSizeDependentResources!.shiftTargetState!.createView() }
         ]
       });
       // Create selective average group with array views
@@ -709,10 +722,12 @@ export class PathTracerWGPU extends RendererWGPU {
         entries: [
           { binding: 0, resource: this.canvasSizeDependentResources!.temporalIn!.createView({ dimension: "2d-array", arrayLayerCount: 2 }) },
           { binding: 1, resource: this.canvasSizeDependentResources!.shiftTargetFloat!.createView({ dimension: "2d-array", arrayLayerCount: 1 }) },
-          { binding: 2, resource: this.canvasSizeDependentResources!.shiftTargetUint!.createView({ dimension: "2d-array", arrayLayerCount: 3 }) },
+          { binding: 2, resource: this.canvasSizeDependentResources!.shiftTargetUint!.createView({ dimension: "2d-array", arrayLayerCount: 2 }) },
           { binding: 3, resource: this.canvasSizeDependentResources!.accumulatedTargetFloat!.createView({ dimension: "2d-array", arrayLayerCount: 1 }) },
-          { binding: 4, resource: this.canvasSizeDependentResources!.accumulatedTargetUint!.createView({ dimension: "2d-array", arrayLayerCount: 3 }) },
-          { binding: 5, resource: temporalTargetView }
+          { binding: 4, resource: this.canvasSizeDependentResources!.accumulatedTargetUint!.createView({ dimension: "2d-array", arrayLayerCount: 2 }) },
+          { binding: 5, resource: temporalTargetView },
+          { binding: 6, resource: this.canvasSizeDependentResources!.shiftTargetState!.createView() },
+          { binding: 7, resource: this.canvasSizeDependentResources!.accumulatedTargetState!.createView() }
         ] 
       });
 
