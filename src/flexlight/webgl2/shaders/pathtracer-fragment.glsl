@@ -55,13 +55,10 @@ Hit traverseTriangleBVH(uint instance_index, Ray ray, float max_len) {
     float t_hit = max_len * len_factor;
     // Stack for BVH traversal
     uint stack[24];
-    stack[0] = 0u;
-    uint stack_index = 1u;
+    uint stack_index = 0u;
+    uint node_index = 0u;
 
-    while (stack_index > 0u && stack_index < 24u) {
-        stack_index -= 1u;
-        uint node_index = stack[stack_index];
-
+    while (stack_index < 24u) {
         uint bvh_offset = instance_bvh_offset + node_index * BVH_TRIANGLE_SIZE;
         uint vertex_offset = instance_vertex_offset + node_index * TRIANGLE_BOUNDING_VERTICES_SIZE;
 
@@ -107,16 +104,19 @@ Hit traverseTriangleBVH(uint instance_index, Ray ray, float max_len) {
             uint near_child = dist0 < dist1 ? indicator_and_children.y : indicator_and_children.z;
             uint far_child = dist0 < dist1 ? indicator_and_children.z : indicator_and_children.y;
 
-            // If node is an AABB, push children to stack, furthest first
+            // If node is an AABB, push the further child to stack and go on with the nearer one
             if (max(dist0, dist1) != POW32) {
                 stack[stack_index] = far_child;
                 stack_index += 1u;
             }
             if (min(dist0, dist1) != POW32) {
-                stack[stack_index] = near_child;
-                stack_index += 1u;
+                node_index = near_child;
+                continue;
             }
         }
+        if (stack_index == 0u) break;
+        stack_index -= 1u;
+        node_index = stack[stack_index];
     }
     if (hit.instance_index != UINT_MAX) {
         hit.dist = t_hit * len_factor_inv;
@@ -133,14 +133,12 @@ Hit traverseInstanceBVH(Ray ray, bool consider_point_lights, uint passed) {
     Hit hit = Hit(vec2(0.0, 0.0), UINT_MAX, UINT_MAX, 0u, POW32);
     // Stack for BVH traversal
     uint stack[16];
-    stack[0] = 0u;
-    uint stack_index = 1u;
+    uint stack_index = 0u;
+    uint node_index = 0u;
     float room = max(max(max(abs(ray.origin.x), abs(ray.origin.y)), abs(ray.origin.z)), 2048.0) * exp2(-21.0);
     vec3 inv_dir = 1.0 / (ray.unit_direction + 1e-20);
 
-    while (stack_index > 0u && stack_index < 16u) {
-        stack_index -= 1u;
-        uint node_index = stack[stack_index];
+    while (stack_index < 16u) {
         uint bvh_offset = node_index * BVH_INSTANCE_SIZE;
         uint vertex_offset = node_index * INSTANCE_BOUNDING_VERTICES_SIZE;
 
@@ -200,16 +198,19 @@ Hit traverseInstanceBVH(Ray ray, bool consider_point_lights, uint passed) {
                 }
             }
         } else {
-            // If node is an AABB, push children to stack, furthest first
+            // If node is an AABB, push the further child to stack and go on with the nearer one
             if (dist_far != POW32) {
                 stack[stack_index] = far_child;
                 stack_index += 1u;
             }
             if (dist_near != POW32) {
-                stack[stack_index] = near_child;
-                stack_index += 1u;
+                node_index = near_child;
+                continue;
             }
         }
+        if (stack_index == 0u) break;
+        stack_index -= 1u;
+        node_index = stack[stack_index];
     }
     // Return hit object
     return hit;
@@ -289,7 +290,7 @@ bool reliefStops(vec3 m, vec3 d) {
 // The start a ray toward point leaves the surface by: lifted by the geometry offset along the smooth normal,
 // translucent and transmitting surfaces to the side of the face the point lies on
 vec3 liftedStart(vec3 origin, vec3 smooth_n, vec3 geometry_n, float geometry_offset, Material material, vec3 point) {
-    float side = passesLight(material.roughness > 0.0 ? material.transmission : 0.0, material.translucent) ? sign(dot(geometry_n, point - origin)) : 1.0;
+    float side = (TRANSMISSION || TRANSLUCENT) && passesLight(material.roughness > 0.0 ? material.transmission : 0.0, material.translucent) ? sign(dot(geometry_n, point - origin)) : 1.0;
     // Off a groove along the mesh's normal, as its sides stand for what is finer than the face
     return origin + geometry_offset * side * (RELIEF && relief_height != 0.0 ? normalize(relief_n) : smooth_n);
 }
@@ -365,7 +366,8 @@ vec3 bsdfLight(vec3 view, vec3 l, vec3 n, Material material, float eta_i, float 
     float pdfs[6];
     BSDF(view, l, n, material, eta_i, eta_o, refracted, facets, state, throughputs, pdfs);
     vec3 total = vec3(0.0);
-    for (int k = 0; k < 6; k++) {
+    int max_k = COAT ? 6 : SHEEN ? 4 : 3;
+    for (int k = 0; k < max_k; k++) {
         if (pdfs[k] > 0.0) total += throughputs[k] * pdfs[k] * (light_density > 0.0 ? light_density / (light_density + pdfs[k]) : 1.0);
     }
     return total;
@@ -539,7 +541,7 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
 
     // Translucent and transmitting surfaces see light all around, the shadow ray leaving to the side of the face it lies on
     vec3 reservoir_point = reservoir_start + reservoir_dir;
-    vec3 lift_n = passesLight(material.transmission, material.translucent)
+    vec3 lift_n = (TRANSMISSION || TRANSLUCENT) && passesLight(material.transmission, material.translucent)
         ? smooth_n * sign(dot(geometry_n, reservoir_point - camera_ray.origin)) : smooth_n;
     // Compute quick exit criterion to potentially skip expensive shadow test, behind the normal seen from the surface, as the
     // BSDF weighs the light: seen from the lifted start, it would drop those lying less than the lift above its tangent plane
@@ -555,8 +557,10 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
     if (shadowTraverseInstanceBVH(light_ray, length(shadow), true, reservoir_target)) {
         return SampledColor(vec3(0.0), random_state);
     } else {
-        vec3 extinction = dot(geometry_n, shadow) < 0.0 ? behind : front;
-        if (extinction != vec3(0.0)) reservoir_color *= exp(- extinction * length(shadow));
+        if (TRANSMISSION) {
+            vec3 extinction = dot(geometry_n, shadow) < 0.0 ? behind : front;
+            if (extinction != vec3(0.0)) reservoir_color *= exp(- extinction * length(shadow));
+        }
         vec3 result = reservoir_color * w_sum;
         if (RELIEF && grooved) {
             lit_l = light_ray.unit_direction;
@@ -609,7 +613,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
         bool point_light_lighting = hit.is_point_light == 1u && direct_light_emission;
         bool current_direct_light_emission = direct_light_emission;
         // Absorbed on its whole way by the closed glass the ray went through, whatever it met
-        if (medium != vec3(0.0)) importancy_factor *= exp(- medium * hit.dist);
+        if (TRANSMISSION && medium != vec3(0.0)) importancy_factor *= exp(- medium * hit.dist);
 
         if (!point_light_lighting) {
             uint triangle_offset = hit.triangle_index * TRIANGLE_SIZE;
@@ -631,31 +635,14 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
             // Compute edge vectors
             vec3 edge1 = t[1] - t[0];
             vec3 edge2 = t[2] - t[0];
-            vec3 edge3 = t[2] - t[1];
-
-            float min_edge_length = min(length(edge1), min(length(edge2), length(edge3)));
 
             // Outward by the winding, which a transform that mirrors turns round
             vec3 geometry_n = normalize(cross(edge1, edge2)) * (determinant(transform.rotation) < 0.0 ? -1.0 : 1.0);
-            vec3 diffs = vec3(
-                distance(offset_ray_target, t[0]),
-                distance(offset_ray_target, t[1]),
-                distance(offset_ray_target, t[2])
-            );
             // Calculate barycentric coordinates
             vec3 geometry_uvw = vec3(1.0 - hit.uv.x - hit.uv.y, hit.uv.x, hit.uv.y);
             // Interpolate smooth normal
             smooth_n = normalize(normals * geometry_uvw);
-            // to prevent unnatural hard shadow / reflection borders due to the difference between the smooth normal and geometry
-            vec3 angles = acos(abs(vec3(
-                dot(geometry_n, normalize(normals[0])),
-                dot(geometry_n, normalize(normals[1])),
-                dot(geometry_n, normalize(normals[2]))
-            )));
-            // Limit angles to 45 degrees
-            vec3 angle_tan = clamp(tan(angles), vec3(0.0), vec3(PI * 0.25));
-            // Keep geometry offset within reasonable range
-            geometry_offset = clamp(dot(diffs * angle_tan, geometry_uvw), 0.0, min_edge_length * 0.125);
+            geometry_offset = geometryOffset(t[0], t[1], t[2], normals[0], normals[1], normals[2], geometry_n, geometry_uvw, offset_ray_target);
             // Interpolate final barycentric texture coordinates between UV's of the respective vertices
             vec2 barycentric = fract(mat3x2(t4.zw, t5.xy, t5.zw) * geometry_uvw);
             // Sample material
@@ -672,7 +659,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
             }
             // Told by the face each ray meets, not kept along the path: a translucent face that transmits lets rays through by its
             // diffuse lobe too, which counts as no way into glass
-            bool is_inside = material.transmission > 0.0 && dot(ray.unit_direction, geometry_n) > 0.0;
+            bool is_inside = TRANSMISSION && material.transmission > 0.0 && dot(ray.unit_direction, geometry_n) > 0.0;
             // If the ray is behind a pane built as one plane, apply Beer's law for absorption to its other side.
             if (is_inside && medium == vec3(0.0)) {
                 // The amount of light transmitted is T = exp(-sigma_a * d).
@@ -698,9 +685,9 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
             }
 
             if (!skip_hit) {
-                uint normal_texture_id = access_instance_uint(hit_instance_location + 4u);
+                uint normal_texture_id = RELIEF ? access_instance_uint(hit_instance_location + 4u) : UINT_MAX;
                 vec3 mesh_n = smooth_n;
-                if (normal_texture_id != UINT_MAX) {
+                if (RELIEF && normal_texture_id != UINT_MAX) {
                     vec2 uv0 = t4.zw;
                     vec2 uv1 = t5.xy;
                     vec2 uv2 = t5.zw;
@@ -709,25 +696,29 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                     smooth_n = normalize(tangentToWorldNormalMap(normal_data, tbn));
                 }
 
-                if (AREA_LIGHTS) {
+                if (EMISSIVE_TEX) {
                     uint emissive_texture_id = access_instance_uint(hit_instance_location + 5u);
                     if (emissive_texture_id != UINT_MAX) {
                         material.emissive = textureSample(emissive_texture_id, barycentric).xyz * INV_255;
                     }
                 }
 
-                uint roughness_texture_id = access_instance_uint(hit_instance_location + 6u);
-                if (roughness_texture_id != UINT_MAX) {
-                    material.roughness = textureSample(roughness_texture_id, barycentric).x * INV_255;
+                if (ROUGHNESS_TEX) {
+                    uint roughness_texture_id = access_instance_uint(hit_instance_location + 6u);
+                    if (roughness_texture_id != UINT_MAX) {
+                        material.roughness = textureSample(roughness_texture_id, barycentric).x * INV_255;
+                    }
                 }
 
-                uint metallic_texture_id = access_instance_uint(hit_instance_location + 7u);
-                if (metallic_texture_id != UINT_MAX) {
-                    material.metallic = textureSample(metallic_texture_id, barycentric).x * INV_255;
+                if (METALLIC_TEX) {
+                    uint metallic_texture_id = access_instance_uint(hit_instance_location + 7u);
+                    if (metallic_texture_id != UINT_MAX) {
+                        material.metallic = textureSample(metallic_texture_id, barycentric).x * INV_255;
+                    }
                 }
                 // Rays leave a translucent or rough transmitting surface from the hit, lifted by its rounding alone, not by
                 // the geometry offset
-                if (passesLight(material.roughness > 0.0 ? material.transmission : 0.0, material.translucent)) {
+                if ((TRANSMISSION || TRANSLUCENT) && passesLight(material.roughness > 0.0 ? material.transmission : 0.0, material.translucent)) {
                     geometry_offset = 0.0;
                 }
                 // Rays leave on the face's side: against the smooth normal where it, by the mesh or a normal map, points to
@@ -807,7 +798,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 // The vertex's facets, drawn once for its lights and its bounce
                 Facets facets = drawFacets(ray.unit_direction, smooth_n, material, random_state);
                 // Behind closed glass's face its own medium; before it the one the ray came through, none where it came from behind
-                bool encloses = closed && material.transmission > 0.0;
+                bool encloses = TRANSMISSION && closed && material.transmission > 0.0;
                 vec3 behind = encloses ? glassExtinction(material) : medium;
                 vec3 front = encloses && dot(ray.unit_direction, geometry_n) > 0.0 ? vec3(0.0) : medium;
                 bool nee = neeDecision(material, n_dot_v, eta_i, eta_o);
@@ -866,7 +857,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                     // Light sampling covers no direction it reaches, so the emission it meets counts in full
                     direct_light_emission = true;
                     nee_pdf = 0.0;
-                    if (material.transmission > 0.0) {
+                    if (TRANSMISSION && material.transmission > 0.0) {
                         // Continue ray bounce and pretend the self reflection faces according to the geometry normal, making incorrect bounces impossible.
                         SampleBSDF geometry_bsdf_sampled = sampleBSDF(bsdf_sampled.unit_direction, geometry_n, material, eta_i, eta_o, drawFacets(bsdf_sampled.unit_direction, geometry_n, material, random_state), random_state, vec2(0.0));
                         random_state = geometry_bsdf_sampled.random_state;
