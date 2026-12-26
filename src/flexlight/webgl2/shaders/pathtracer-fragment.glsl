@@ -262,6 +262,19 @@ float lightDensity(uint instance_index, float area, float d, float cos_l) {
     return 0.0;
 }
 
+#if EMISSIVE_TEX
+// What the point uv of an emitter's triangle shines with: its emissive texture's texel, else color
+vec3 emissionAt(uvec2 target, vec2 uv, vec3 color) {
+    uint instance_uint_offset = target.x * INSTANCE_UINT_SIZE;
+    uint emissive_texture_id = access_instance_uint(instance_uint_offset + 5u);
+    if (emissive_texture_id == UINT_MAX) return color;
+    uint triangle_offset = access_instance_uint(instance_uint_offset) + target.y * TRIANGLE_SIZE;
+    vec4 t4 = access_triangle(triangle_offset + 4u);
+    vec4 t5 = access_triangle(triangle_offset + 5u);
+    return textureSample(emissive_texture_id, fract(mat3x2(t4.zw, t5.xy, t5.zw) * vec3(1.0 - uv.x - uv.y, uv))).xyz * INV_255;
+}
+
+#endif
 // A bump of an opaque surface stands for the relief it paints, as in FlexKernels' walk: a V groove whose one side has the painted
 // normal m, the other m' = G - m, G = 2 (m.g) g about the mesh's normal g. RELIEF: an instance has a normal map
 // The groove met: G toward the view, the height on the side m = smooth_n, from 0 at the bottom to 1 on top, 0 without a groove
@@ -461,6 +474,14 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
             float light_n_dot_ml = max(dot(light_smooth_n, - normalize(dir)), 0.0);
             // Calculate intensity with respect to sampling probability of triangle and point on triangle
             intensity = light_area * triangle_count * light_n_dot_ml;
+#if EMISSIVE_TEX
+            light.color = emissionAt(target, u, light.color);
+#endif
+#if CLEAR_TEXELS
+            // As the rays that meet it do, in the mean: they pass its clear texels without their light
+            let_through = 1.0;
+            if (passesTexel(target.x, target.y, u)) light.color *= 1.0 - let_through;
+#endif
         } else if (light.is_area_light == 0.0) {
             // CASE 1: Point light
             // Uniform over the cone the light's sphere fills, as FlexKernels' walk samples it, as far as the sphere's centre
