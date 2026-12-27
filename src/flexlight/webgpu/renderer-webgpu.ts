@@ -46,6 +46,11 @@ const written = (format: GPUTextureFormat, viewDimension: "2d" | "2d-array" = "2
 const createLayout = (device: GPUDevice, visibility: number, ...entries: Array<LayoutEntry>): GPUBindGroupLayout =>
     device.createBindGroupLayout({ entries: entries.map((entry, binding) => ({ binding, visibility, ...entry })) });
 
+// A group of resources bound in their order
+const createGroup = (device: GPUDevice, label: string, layout: GPUBindGroupLayout, ...resources: Array<GPUBindingResource>): GPUBindGroup =>
+    device.createBindGroup({ label, layout, entries: resources.map((resource, binding) => ({ binding, resource })) });
+const whole = (...buffers: Array<GPUBuffer>): Array<GPUBindingResource> => buffers.map(buffer => ({ buffer }));
+
 // A matrix as the uniforms hold it, by columns of four numbers
 export const columns = (matrix: Matrix<3, 3>): Array<number> => [0, 1, 2].flatMap(i => [matrix[0]![i]!, matrix[1]![i]!, matrix[2]![i]!, 0]);
 
@@ -60,6 +65,15 @@ export interface SharedBindGroupLayouts {
     computeRenderGroupLayout: GPUBindGroupLayout;
     postDynamicGroupLayout: GPUBindGroupLayout;
     canvasGroupLayout: GPUBindGroupLayout;
+}
+
+export interface SharedBindGroups {
+    depthGroup: GPUBindGroup;
+    rasterRenderGroup: GPUBindGroup;
+    rasterGeometryGroup: GPUBindGroup;
+    rasterDynamicGroup: GPUBindGroup;
+    canvasGroup: GPUBindGroup;
+    postDynamicGroup: GPUBindGroup;
 }
 
 export interface SharedPipelines {
@@ -273,6 +287,24 @@ export abstract class RendererWGPU extends Renderer {
             instanceBVHGPUManager: new BufferToGPUBuffer<Uint32Array<ArrayBuffer>>(this.scene.instanceBVHManager, device, "instance bvh buffer"),
             instanceBoundingVertexGPUManager: new BufferToGPUBuffer<Float32Array<ArrayBuffer>>(this.scene.instanceBoundingVertexManager, device, "instance bounding vertex buffer"),
             lightGPUManager: new BufferToGPUBuffer<Float32Array<ArrayBuffer>>(this.scene.lightManager, device, "light buffer")
+        };
+    }
+
+    // Fill render binding groups
+    protected createSharedBindGroups(
+        device: GPUDevice, layouts: SharedBindGroupLayouts, sized: SharedSizedResources, managers: SharedGPUBufferManagers, uniforms: Array<GPUBuffer>,
+        canvasTarget: GPUTexture
+    ): SharedBindGroups {
+        const { depthBuffer, offsetBuffer, absolutePositionTexture, uvTexture, canvasIn } = sized;
+        const triangles = managers.triangleGPUManager.gpuResource, instances = whole(managers.instanceUintGPUManager.gpuResource, managers.instanceTransformGPUManager.gpuResource);
+        return {
+            depthGroup: createGroup(device, "depth buffer for depth testing raster pass", layouts.depthGroupLayout, ...whole(depthBuffer)),
+            rasterRenderGroup: createGroup(device, "render output group for raster pass", layouts.rasterRenderGroupLayout,
+                ...whole(depthBuffer, offsetBuffer), absolutePositionTexture.createView(), uvTexture.createView()),
+            rasterGeometryGroup: createGroup(device, "bind group for raster geometry pass", layouts.rasterGeometryGroupLayout, triangles),
+            rasterDynamicGroup: createGroup(device, "dynamic binding group for raster pass", layouts.rasterDynamicGroupLayout, ...whole(...uniforms), ...instances),
+            canvasGroup: createGroup(device, "render input group for canvas pass", layouts.canvasGroupLayout, canvasIn.createView({ dimension: "2d" }), canvasTarget.createView()),
+            postDynamicGroup: createGroup(device, "dynamic binding group for post processing passes", layouts.postDynamicGroupLayout, ...whole(...uniforms))
         };
     }
 
