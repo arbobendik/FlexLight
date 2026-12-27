@@ -6,6 +6,7 @@ import { Camera } from "../common/scene/camera";
 import { Config } from "../common/config";
 import { Prototype } from "../common/scene/prototype";
 import { Texture } from "../common/scene/texture";
+import { Matrix } from "../common/lib/math";
 import { BufferToGPUBuffer } from "./buffer-to-gpu/buffer-to-gpubuffer";
 import { BufferToRGBA } from "./buffer-to-gpu/buffer-to-rgba";
 import { EnvironmentMapWebGPU } from "./environment-map-webgpu";
@@ -44,6 +45,9 @@ const written = (format: GPUTextureFormat, viewDimension: "2d" | "2d-array" = "2
 // A layout of entries bound in their order, for the given stages unless an entry names its own
 const createLayout = (device: GPUDevice, visibility: number, ...entries: Array<LayoutEntry>): GPUBindGroupLayout =>
     device.createBindGroupLayout({ entries: entries.map((entry, binding) => ({ binding, visibility, ...entry })) });
+
+// A matrix as the uniforms hold it, by columns of four numbers
+export const columns = (matrix: Matrix<3, 3>): Array<number> => [0, 1, 2].flatMap(i => [matrix[0]![i]!, matrix[1]![i]!, matrix[2]![i]!, 0]);
 
 export interface SharedBindGroupLayouts {
     depthGroupLayout: GPUBindGroupLayout;
