@@ -1,5 +1,5 @@
 import { RendererType } from "../common/renderer.js";
-import { FLOAT_TEXTURE, RendererWGPU, SharedBindGroupLayouts, SharedGPUBufferManagers, UINT_LAYERS, WebGPUReferences } from "./renderer-webgpu.js";
+import { FLOAT_TEXTURE, RendererWGPU, SharedBindGroupLayouts, SharedGPUBufferManagers, SharedPipelines, UINT_LAYERS, WebGPUReferences } from "./renderer-webgpu.js";
 import { Scene } from "../common/scene/scene.js";
 import { Camera } from "../common/scene/camera.js";
 import { Config } from "../common/config.js";
@@ -18,11 +18,7 @@ import { TriangleEmission } from "./triangle-emission.js";
 
 // Ignore all shader imports, the bundler will handle them as intended.
 // @ts-ignore
-import PathtracerDepthShader from './shaders/pathtracer-depth.wgsl';
-// @ts-ignore
 import UniformsSource from './shaders/uniforms.wgsl';
-// @ts-ignore
-import PathtracerRasterShader from './shaders/pathtracer-raster.wgsl';
 import { foldProgram, PathTracerShader } from "../common/lib/fold";
 // @ts-ignore
 import PathtracerShiftShader from './shaders/pathtracer-shift.wgsl';
@@ -35,8 +31,6 @@ import PathtracerComputeSource from './shaders/pathtracer-compute.wgsl';
 // @ts-ignore
 import PathtracerSelectiveAverageShader from './shaders/pathtracer-selective-average.wgsl';
 // @ts-ignore
-import PathtracerCanvasShader from './shaders/canvas.wgsl';
-// @ts-ignore
 import TonemapSource from './shaders/tonemap.wgsl';
 // WGSL has no includes, the shared kernels, the material and the scene precede the shader of the path tracer and of ReSTIR
 // SKY compiles the sampling of the sky out where FlexKernels reads the environment map's size
@@ -46,17 +40,13 @@ const averageShader = (draws: boolean): string => UniformsSource + TonemapSource
 const pathTracerShader: PathTracerShader = (constants, entries) => foldProgram("", constants["SKY"] === 0 ? KERNELS.replace(/^(fn environmentMapped_\d+\(\) -> bool\n\{)[\s\S]*?^\}/m, "$1\n    return false;\n}") : KERNELS, SceneSource + PathtracerComputeSource, { FLAT_LAMPS: 0, ...constants }, entries);
 
 
-interface PathTracerPipelines {
-  depthPipeline: GPURenderPipeline;
-  rasterPipeline: GPURenderPipeline;
-
+interface PathTracerPipelines extends SharedPipelines {
   computePipeline: GPUComputePipeline | undefined;
   shiftPipeline: GPUComputePipeline | undefined;
   // Compiled once an antialiasing first reads the average
   selectiveAveragePipeline: GPUComputePipeline | undefined;
   drawnAveragePipeline: GPUComputePipeline | undefined;
   // reprojectPipeline: GPUComputePipeline | undefined;
-  canvasPipeline: GPUComputePipeline;
   triangleEmission: TriangleEmission;
 }
 
@@ -319,8 +309,7 @@ export class PathTracerWGPU extends RendererWGPU {
 
   private async createPipelines(device: GPUDevice, bindGroupLayouts: PathTracerBindGroupLayouts): Promise<PathTracerPipelines> {
     // Init pipelines
-    const depthPipeline = this.createRenderPipeline(device, UniformsSource + PathtracerDepthShader, "depth pipeline", bindGroupLayouts.depthGroupLayout, bindGroupLayouts.rasterGeometryGroupLayout, bindGroupLayouts.rasterDynamicGroupLayout);
-    const rasterPipeline = this.createRenderPipeline(device, UniformsSource + PathtracerRasterShader, "raster pipeline", bindGroupLayouts.rasterRenderGroupLayout, bindGroupLayouts.rasterGeometryGroupLayout, bindGroupLayouts.rasterDynamicGroupLayout);
+    const shared = this.createSharedPipelines(device, bindGroupLayouts);
     const computePipeline = this.engineState.restir ? undefined : this.compileCompute(device, bindGroupLayouts).pipeline;
 
     let shiftPipeline: GPUComputePipeline | undefined = undefined;
@@ -336,11 +325,8 @@ export class PathTracerWGPU extends RendererWGPU {
       // reprojectPipeline = this.createComputePipeline(device, PathtracerReprojectShader, "reproject pipeline", bindGroupLayouts.reprojectGroupLayout!, bindGroupLayouts.temporalDynamicGroupLayout!);
     }
 
-    // Pipeline for rendering to canvas
-    const canvasPipeline = this.createComputePipeline(device, TonemapSource + PathtracerCanvasShader, "canvas pipeline", bindGroupLayouts.canvasGroupLayout, bindGroupLayouts.postDynamicGroupLayout);
-    
     const triangleEmission = new TriangleEmission(device, pathTracerShader({}, ["triangle_emissions"]));
-    return { depthPipeline, rasterPipeline, computePipeline: await computePipeline, shiftPipeline, selectiveAveragePipeline: undefined, drawnAveragePipeline, /*reprojectPipeline,*/ canvasPipeline, triangleEmission };
+    return { ...shared, computePipeline: await computePipeline, shiftPipeline, selectiveAveragePipeline: undefined, drawnAveragePipeline, /*reprojectPipeline,*/ triangleEmission };
   }
   
   private async prepareEngine(device: GPUDevice, context: GPUCanvasContext) {
