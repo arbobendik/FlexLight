@@ -1,5 +1,5 @@
 import { RendererType } from "../common/renderer.js";
-import { FLOAT_TEXTURE, RendererWGPU, SharedBindGroupLayouts, SharedGPUBufferManagers, SharedPipelines, SharedSizedResources, UINT_LAYERS, WebGPUReferences } from "./renderer-webgpu.js";
+import { columns, FLOAT_TEXTURE, RendererWGPU, SharedBindGroupLayouts, SharedGPUBufferManagers, SharedPipelines, SharedSizedResources, UINT_LAYERS, WebGPUReferences } from "./renderer-webgpu.js";
 import { Scene } from "../common/scene/scene.js";
 import { Camera } from "../common/scene/camera.js";
 import { Config } from "../common/config.js";
@@ -7,7 +7,7 @@ import { EnvironmentMap } from "../common/scene/environment-map.js";
 // import { Float16Array } from "../common/buffer/float-16-array.js";
 import { BufferToRGBA } from "./buffer-to-gpu/buffer-to-rgba.js";
 // import { AlbedoTexture, EmissiveTexture, MetallicTexture, NormalTexture, RoughnessTexture, Texture } from "../common/scene/texture.js";
-import { Matrix, moore_penrose, POW32M1, Vector, vector_scale } from "../common/lib/math.js";
+import { Matrix, moore_penrose, POW32M1, Vector } from "../common/lib/math.js";
 
 import { TAA } from "./antialiasing/taa.js";
 import { ReSTIR, ReSTIRResources } from "./restir.js";
@@ -422,9 +422,6 @@ export class PathTracerWGPU extends RendererWGPU {
     // Calculate jitter for temporal antialiasing
     let jitter = { x: 0, y: 0 };
     if (this.antialiasingModule instanceof TAA) jitter = this.antialiasingModule.jitter();
-    // Calculate projection matrix
-    // let dir = { x: this.camera.direction.x, y: this.camera.direction.y };
-    let dirJitter = { x: this.camera.direction.x + jitter.x, y: this.camera.direction.y + jitter.y };
     let canvasTarget = context.getCurrentTexture();
     // Assemble lists to fill bind groups
     let computeTargetView =
@@ -566,38 +563,12 @@ export class PathTracerWGPU extends RendererWGPU {
 
     // Calculate camera offset and projection matrix
     const aspect: number = this.canvas.width / this.canvas.height;
-    const fov_x_rad: number = this.camera.fov * Math.PI / 180.0;
-    const focal_x: number = 1.0 / Math.tan(fov_x_rad / 2.0);
-    const focal_y: number = focal_x * aspect;
-    // 2. View matrix (camera orientation)
-    const cos_x: number = Math.cos(dirJitter.x);
-    const sin_x: number = Math.sin(dirJitter.x);
-    const cos_y: number = Math.cos(dirJitter.y);
-    const sin_y: number = Math.sin(dirJitter.y);
-    // Camera basis vectors in world space.
-    const right_vec: Vector<3> = new Vector<3>(cos_x, 0, -sin_x);
-    const up_vec: Vector<3> = new Vector<3>(-sin_x * sin_y, cos_y, -cos_x * sin_y);
-    const forward_vec: Vector<3> = new Vector<3>(sin_x * cos_y, sin_y, cos_x * cos_y);
-
-    // World-to-camera rotation matrix has camera basis vectors as rows.
-    const worldToCamera: Matrix<3, 3> = new Matrix<3, 3>(
-      right_vec,
-      up_vec,
-      vector_scale(forward_vec, -1)
-    );
-    
-    const viewMatrix: Matrix<3, 3> = new Matrix<3, 3>(
-      vector_scale(worldToCamera[0]!, focal_x),
-      vector_scale(worldToCamera[1]!, focal_y),
-      worldToCamera[2]!
-    );
+    const viewMatrix: Matrix<3, 3> = this.camera.viewMatrix(aspect, jitter);
 
     const invViewMatrix: Matrix<3, 3> = moore_penrose(viewMatrix);
     const temporalCount = this.engineState.temporal ? this.frameCounter : 0;
     const view: Array<number> = [
-      viewMatrix[0]![0]!, viewMatrix[1]![0]!, viewMatrix[2]![0]!, 0,
-      viewMatrix[0]![1]!, viewMatrix[1]![1]!, viewMatrix[2]![1]!, 0,
-      viewMatrix[0]![2]!, viewMatrix[1]![2]!, viewMatrix[2]![2]!, 0,
+      ...columns(viewMatrix),
       this.camera.position.x, this.camera.position.y, this.camera.position.z, 0
     ];
     const sceneChanged: boolean = this.sceneChanged();
@@ -609,9 +580,7 @@ export class PathTracerWGPU extends RendererWGPU {
       // View matrix
       ...view.slice(0, 12),
       // View matrix inverse
-      invViewMatrix[0]![0]!, invViewMatrix[1]![0]!, invViewMatrix[2]![0]!, 0,
-      invViewMatrix[0]![1]!, invViewMatrix[1]![1]!, invViewMatrix[2]![1]!, 0,
-      invViewMatrix[0]![2]!, invViewMatrix[1]![2]!, invViewMatrix[2]![2]!, 0,
+      ...columns(invViewMatrix),
       // Camera
       ...view.slice(12),
       // Ambient light
