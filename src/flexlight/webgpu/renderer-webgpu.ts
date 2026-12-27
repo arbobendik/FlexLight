@@ -6,7 +6,7 @@ import { Camera } from "../common/scene/camera";
 import { Config } from "../common/config";
 import { Prototype } from "../common/scene/prototype";
 import { Texture } from "../common/scene/texture";
-import { Matrix } from "../common/lib/math";
+import { Matrix, Vector } from "../common/lib/math";
 import { BufferToGPUBuffer } from "./buffer-to-gpu/buffer-to-gpubuffer";
 import { BufferToRGBA } from "./buffer-to-gpu/buffer-to-rgba";
 import { EnvironmentMapWebGPU } from "./environment-map-webgpu";
@@ -50,6 +50,17 @@ const createLayout = (device: GPUDevice, visibility: number, ...entries: Array<L
 const createGroup = (device: GPUDevice, label: string, layout: GPUBindGroupLayout, ...resources: Array<GPUBindingResource>): GPUBindGroup =>
     device.createBindGroup({ label, layout, entries: resources.map((resource, binding) => ({ binding, resource })) });
 const whole = (...buffers: Array<GPUBuffer>): Array<GPUBindingResource> => buffers.map(buffer => ({ buffer }));
+
+// A compute pass of one pipeline
+export const encodeCompute = (commandEncoder: GPUCommandEncoder, pipeline: GPUComputePipeline, clusterDims: Vector<2>, ...groups: Array<GPUBindGroup | undefined>): void => {
+    const encoder = commandEncoder.beginComputePass();
+    // Set the storage buffers and textures for compute pass
+    encoder.setPipeline(pipeline);
+    groups.forEach((group, i) => encoder.setBindGroup(i, group));
+    encoder.dispatchWorkgroups(clusterDims.x, clusterDims.y);
+    // End compute pass
+    encoder.end();
+};
 
 // A matrix as the uniforms hold it, by columns of four numbers
 export const columns = (matrix: Matrix<3, 3>): Array<number> => [0, 1, 2].flatMap(i => [matrix[0]![i]!, matrix[1]![i]!, matrix[2]![i]!, 0]);
@@ -320,6 +331,41 @@ export abstract class RendererWGPU extends Renderer {
             canvasGroup: createGroup(device, "render input group for canvas pass", layouts.canvasGroupLayout, canvasIn.createView({ dimension: "2d" }), canvasTarget.createView()),
             postDynamicGroup: createGroup(device, "dynamic binding group for post processing passes", layouts.postDynamicGroupLayout, ...whole(...uniforms))
         };
+    }
+
+    protected encodeRaster(
+        commandEncoder: GPUCommandEncoder, renderPassDescriptor: GPURenderPassDescriptor, sized: SharedSizedResources,
+        pipelines: SharedPipelines, groups: SharedBindGroups, totalTriangleCount: number
+    ): void {
+        commandEncoder.clearBuffer(sized.depthBuffer);
+        commandEncoder.clearBuffer(sized.offsetBuffer);
+        // if (sized.shiftLock) commandEncoder.clearBuffer(sized.shiftLock);
+
+        // All rendering commands happen in a render pass
+        let depthEncoder = commandEncoder.beginRenderPass(renderPassDescriptor);
+        // Set the pipeline to use when drawing
+        depthEncoder.setPipeline(pipelines.depthPipeline);
+        // Set storage buffers for rester pass
+        depthEncoder.setBindGroup(0, groups.depthGroup);
+        depthEncoder.setBindGroup(1, groups.rasterGeometryGroup);
+        depthEncoder.setBindGroup(2, groups.rasterDynamicGroup);
+        // Draw vertices using the previously set pipeline
+        depthEncoder.draw(3, totalTriangleCount);
+        // End the render pass
+        depthEncoder.end();
+
+        // All rendering commands happen in a render pass
+        let renderEncoder = commandEncoder.beginRenderPass(renderPassDescriptor);
+        // Set the pipeline to use when drawing
+        renderEncoder.setPipeline(pipelines.rasterPipeline);
+        // Set storage buffers for rester pass
+        renderEncoder.setBindGroup(0, groups.rasterRenderGroup);
+        renderEncoder.setBindGroup(1, groups.rasterGeometryGroup);
+        renderEncoder.setBindGroup(2, groups.rasterDynamicGroup);
+        // Draw vertices using the previously set pipeline
+        renderEncoder.draw(3, totalTriangleCount);
+        // End the render pass
+        renderEncoder.end();
     }
 
     protected createSharedPipelines(device: GPUDevice, layouts: SharedBindGroupLayouts): SharedPipelines {
