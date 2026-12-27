@@ -167,23 +167,6 @@ export class RasterizerWGPU extends RendererWGPU {
 
     if (!computeTargetView) throw new Error("Could not create compute target view.");
 
-    // Fill render binding groups
-    const depthGroup = device.createBindGroup({
-      label: "depth buffer for depth testing raster pass",
-      layout: bindGroupLayouts.depthGroupLayout,
-      entries: [ { binding: 0, resource: { buffer: this.canvasSizeDependentResources!.depthBuffer }} ]
-    });
-
-    const rasterRenderGroup = device.createBindGroup({
-      label: "render output group for raster pass",
-      layout: bindGroupLayouts.rasterRenderGroupLayout,
-      entries: [
-        { binding: 0, resource: { buffer: this.canvasSizeDependentResources!.depthBuffer }},
-        { binding: 1, resource: { buffer: this.canvasSizeDependentResources!.offsetBuffer } },
-        { binding: 2, resource: this.canvasSizeDependentResources!.absolutePositionTexture.createView() },
-        { binding: 3, resource: this.canvasSizeDependentResources!.uvTexture.createView() }
-      ]
-    });
     
     const computeRenderGroup = device.createBindGroup({
       label: "render input group for compute pass",
@@ -197,26 +180,11 @@ export class RasterizerWGPU extends RendererWGPU {
     });
 
     if (this.antialiasingModule) this.antialiasingModule.createBindGroup(this.canvasSizeDependentResources!.canvasIn);
-    
-    const canvasGroup = device.createBindGroup({
-      label: "render input group for canvas pass", layout: bindGroupLayouts.canvasGroupLayout!,
-      entries: [
-        { binding: 0, resource: this.canvasSizeDependentResources!.canvasIn.createView({ dimension: "2d" }) },
-        { binding: 1, resource: canvasTarget.createView() }
-      ]
-    });
 
     // Update scene buffers on CPU and sync to GPU
     const totalTriangleCount: number = this.scene.updateBuffers();
 
     // Create buffer groups with static buffers
-    const rasterGeometryGroup = device.createBindGroup({
-      label: "bind group for raster geometry pass",
-      layout: bindGroupLayouts.rasterGeometryGroupLayout,
-      entries: [
-        { binding: 0, resource: gpuBufferManagers.triangleGPUManager.gpuResource }
-      ]
-    });
 
     
     const computeGeometryGroup = device.createBindGroup({
@@ -301,16 +269,6 @@ export class RasterizerWGPU extends RendererWGPU {
     ]));
 
     // Create buffer groups with dynamic buffers
-    const rasterDynamicGroup = device.createBindGroup({
-      label: "dynamic binding group for raster pass",
-      layout: bindGroupLayouts.rasterDynamicGroupLayout,
-      entries: [
-        { binding: 0, resource: { buffer: uniformFloatBuffer } },
-        { binding: 1, resource: { buffer: uniformUintBuffer } },
-        { binding: 2, resource: { buffer: gpuBufferManagers.instanceUintGPUManager.gpuResource } },
-        { binding: 3, resource: { buffer: gpuBufferManagers.instanceTransformGPUManager.gpuResource } }
-      ],
-    });
 
     const computeDynamicGroup = device.createBindGroup({
       label: "dynamic binding group for compute pass",
@@ -329,14 +287,7 @@ export class RasterizerWGPU extends RendererWGPU {
       ],
     });
 
-    const postDynamicGroup = device.createBindGroup({
-      label: "dynamic binding group for post processing passes",
-      layout: bindGroupLayouts.postDynamicGroupLayout,
-      entries: [
-        { binding: 0, resource: { buffer: uniformFloatBuffer } },
-        { binding: 1, resource: { buffer: uniformUintBuffer } }
-      ]
-    });
+    const groups = this.createSharedBindGroups(device, bindGroupLayouts, this.canvasSizeDependentResources, gpuBufferManagers, [uniformFloatBuffer, uniformUintBuffer], canvasTarget);
 
     const clusterDims: Vector<2> = new Vector(Math.ceil(this.canvas.width / 8), Math.ceil(this.canvas.height / 8));
 
@@ -352,9 +303,9 @@ export class RasterizerWGPU extends RendererWGPU {
     // Set the pipeline to use when drawing
     depthEncoder.setPipeline(pipelines.depthPipeline);
     // Set storage buffers for rester pass
-    depthEncoder.setBindGroup(0, depthGroup);
-    depthEncoder.setBindGroup(1, rasterGeometryGroup);
-    depthEncoder.setBindGroup(2, rasterDynamicGroup);
+    depthEncoder.setBindGroup(0, groups.depthGroup);
+    depthEncoder.setBindGroup(1, groups.rasterGeometryGroup);
+    depthEncoder.setBindGroup(2, groups.rasterDynamicGroup);
     // Draw vertices using the previously set pipeline
     depthEncoder.draw(3, totalTriangleCount);
     // End the render pass
@@ -366,9 +317,9 @@ export class RasterizerWGPU extends RendererWGPU {
     // Set the pipeline to use when drawing
     renderEncoder.setPipeline(pipelines.rasterPipeline);
     // Set storage buffers for rester pass
-    renderEncoder.setBindGroup(0, rasterRenderGroup);
-    renderEncoder.setBindGroup(1, rasterGeometryGroup);
-    renderEncoder.setBindGroup(2, rasterDynamicGroup);
+    renderEncoder.setBindGroup(0, groups.rasterRenderGroup);
+    renderEncoder.setBindGroup(1, groups.rasterGeometryGroup);
+    renderEncoder.setBindGroup(2, groups.rasterDynamicGroup);
     // Draw vertices using the previously set pipeline
     renderEncoder.draw(3, totalTriangleCount);
     // End the render pass
@@ -394,8 +345,8 @@ export class RasterizerWGPU extends RendererWGPU {
     let canvasEncoder = commandEncoder.beginComputePass();
     // Set the storage buffers and textures for compute pass
     canvasEncoder.setPipeline(pipelines.canvasPipeline);
-    canvasEncoder.setBindGroup(0, canvasGroup);
-    canvasEncoder.setBindGroup(1, postDynamicGroup);
+    canvasEncoder.setBindGroup(0, groups.canvasGroup);
+    canvasEncoder.setBindGroup(1, groups.postDynamicGroup);
     canvasEncoder.dispatchWorkgroups(clusterDims.x, clusterDims.y);
     // End compute pass
     canvasEncoder.end();
