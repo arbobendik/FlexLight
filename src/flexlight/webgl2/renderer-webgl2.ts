@@ -3,7 +3,7 @@
 import { ApiType, Renderer } from "../common/renderer";
 import { Prototype } from "../common/scene/prototype";
 import { Texture } from "../common/scene/texture";
-import { Matrix, moore_penrose, Vector, vector_scale } from "../common/lib/math";
+import { Matrix, moore_penrose, Vector } from "../common/lib/math";
 import { WebGPUAntialiasingType } from "../webgpu/antialiasing/antialiasing-module";
 import { BufferToTexture, R32UI, RGBA16F, RGBA32F, RGBA32UI, RGBA8UI } from "./buffer-to-gpu/buffer-to-texture";
 import { EnvironmentMapWebGL2 } from "./environment-map-webgl2";
@@ -328,38 +328,13 @@ export abstract class RendererWGL2 extends Renderer {
     // Calculate jitter for temporal antialiasing
     let jitter = { x: 0, y: 0 };
     if (this.antialiasingModule instanceof TAA) jitter = this.antialiasingModule.jitter();
-    let dirJitter = { x: this.camera.direction.x + jitter.x, y: this.camera.direction.y + jitter.y };
 
     // Update scene buffers on CPU and sync to GPU
     const totalTriangleCount: number = this.scene.updateBuffers();
 
     // Calculate camera offset and projection matrix
     const aspect: number = this.canvas.width / this.canvas.height;
-    const fov_x_rad: number = this.camera.fov * Math.PI / 180.0;
-    const focal_x: number = 1.0 / Math.tan(fov_x_rad / 2.0);
-    const focal_y: number = focal_x * aspect;
-    // 2. View matrix (camera orientation)
-    const cos_x: number = Math.cos(dirJitter.x);
-    const sin_x: number = Math.sin(dirJitter.x);
-    const cos_y: number = Math.cos(dirJitter.y);
-    const sin_y: number = Math.sin(dirJitter.y);
-    // Camera basis vectors in world space.
-    const right_vec: Vector<3> = new Vector<3>(cos_x, 0, -sin_x);
-    const up_vec: Vector<3> = new Vector<3>(-sin_x * sin_y, cos_y, -cos_x * sin_y);
-    const forward_vec: Vector<3> = new Vector<3>(sin_x * cos_y, sin_y, cos_x * cos_y);
-
-    // World-to-camera rotation matrix has camera basis vectors as rows.
-    const worldToCamera: Matrix<3, 3> = new Matrix<3, 3>(
-      right_vec,
-      up_vec,
-      vector_scale(forward_vec, -1)
-    );
-
-    const viewMatrix: Matrix<3, 3> = new Matrix<3, 3>(
-      vector_scale(worldToCamera[0]!, focal_x),
-      vector_scale(worldToCamera[1]!, focal_y),
-      worldToCamera[2]!
-    );
+    const viewMatrix: Matrix<3, 3> = this.camera.viewMatrix(aspect, jitter);
 
     const invViewMatrix: Matrix<3, 3> = moore_penrose(viewMatrix);
 
