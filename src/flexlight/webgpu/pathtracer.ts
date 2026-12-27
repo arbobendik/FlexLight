@@ -431,19 +431,6 @@ export class PathTracerWGPU extends RendererWGPU {
 
     if (!computeTargetView) throw new Error("Could not create compute target view.");
 
-    
-    const computeRenderGroup = device.createBindGroup({
-      label: "render input group for compute pass",
-      layout: bindGroupLayouts.computeRenderGroupLayout,
-      entries: [
-        { binding: 0, resource: computeTargetView },
-        { binding: 1, resource: { buffer: this.canvasSizeDependentResources!.offsetBuffer } },
-        { binding: 2, resource: this.canvasSizeDependentResources!.absolutePositionTexture.createView() },
-        { binding: 3, resource: this.canvasSizeDependentResources!.uvTexture.createView() },
-      ]
-    });
-    
-
     let shiftGroup: GPUBindGroup | undefined;
     let selectiveAverageGroup: GPUBindGroup | undefined;
     // let reprojectGroup: GPUBindGroup | undefined;
@@ -496,33 +483,6 @@ export class PathTracerWGPU extends RendererWGPU {
 
     if (this.antialiasingModule) this.antialiasingModule.createBindGroup(this.canvasSizeDependentResources!.canvasIn);
 
-    // Create buffer groups with static buffers
-
-    
-    const computeGeometryGroup = device.createBindGroup({
-      label: "bind group for compute geometry pass",
-      layout: bindGroupLayouts.computeGeometryGroupLayout,
-      entries: [
-        { binding: 0, resource: gpuBufferManagers.triangleGPUManager.gpuResource },
-        { binding: 1, resource: gpuBufferManagers.BVHGPUManager.gpuResource },
-        { binding: 2, resource: gpuBufferManagers.boundingVertexGPUManager.gpuResource },
-        { binding: 3, resource: gpuBufferManagers.lightTreeGPUManager.gpuResource }
-      ]
-    });
-
-    const computeTextureGroup = device.createBindGroup({
-      label: "bind group for compute texture pass",
-      layout: bindGroupLayouts.computeTextureGroupLayout,
-      entries: [
-        { binding: 0, resource: gpuBufferManagers.textureDataGPUManager.gpuResource },
-        { binding: 1, resource: { buffer: gpuBufferManagers.textureInstanceGPUManager.gpuResource } },
-        { binding: 2, resource: gpuBufferManagers.environmentMapGPUManager.gpuResource },
-        { binding: 3, resource: gpuBufferManagers.environmentMapGPUManager.gpuSampler },
-        { binding: 4, resource: gpuBufferManagers.environmentMapGPUManager.cdf.createView() }
-      ]
-    });
-
-    
     // Set render target for canvas
     renderPassDescriptor.colorAttachments = [{ view: canvasTarget.createView(), clearValue: [0, 0, 0, 0], loadOp: "clear", storeOp: "store" }];
 
@@ -592,26 +552,9 @@ export class PathTracerWGPU extends RendererWGPU {
       // gpuBufferManagers.environmentMapGPUManager.mipLevelCount
     ]));
 
-    // Create buffer groups with dynamic buffers
-
-    const computeDynamicGroup = device.createBindGroup({
-      label: "dynamic binding group for compute pass",
-      layout: bindGroupLayouts.computeDynamicGroupLayout,
-      entries: [
-        { binding: 0, resource: { buffer: uniformFloatBuffer } },
-        { binding: 1, resource: { buffer: uniformUintBuffer } },
-        { binding: 2, resource: { buffer: gpuBufferManagers.lightGPUManager.gpuResource } },
-
-        { binding: 3, resource: { buffer: gpuBufferManagers.instanceUintGPUManager.gpuResource } },
-        { binding: 4, resource: { buffer: gpuBufferManagers.instanceTransformGPUManager.gpuResource } },
-        { binding: 5, resource: { buffer: gpuBufferManagers.instanceMaterialGPUManager.gpuResource } },
-
-        { binding: 6, resource: { buffer: gpuBufferManagers.instanceBVHGPUManager.gpuResource } },
-        { binding: 7, resource: { buffer: gpuBufferManagers.instanceBoundingVertexGPUManager.gpuResource } },
-      ],
-    });
-
-    const groups = this.createSharedBindGroups(device, bindGroupLayouts, this.canvasSizeDependentResources, gpuBufferManagers, [uniformFloatBuffer, uniformUintBuffer], canvasTarget);
+    // The raster passes', the shading's, the canvas' groups with the light tree and the environment map's distribution behind
+    const groups = this.createSharedBindGroups(device, bindGroupLayouts, this.canvasSizeDependentResources, gpuBufferManagers, [uniformFloatBuffer, uniformUintBuffer], computeTargetView, canvasTarget,
+      [gpuBufferManagers.lightTreeGPUManager.gpuResource], [gpuBufferManagers.environmentMapGPUManager.cdf.createView()]);
 
     const clusterDims: Vector<2> = new Vector(Math.ceil(this.canvas.width / 8), Math.ceil(this.canvas.height / 8));
 
@@ -668,16 +611,16 @@ export class PathTracerWGPU extends RendererWGPU {
     
     if (this.restir) {
       const { offsetBuffer, absolutePositionTexture, uvTexture, restirResources } = this.canvasSizeDependentResources;
-      this.restir.encode(commandEncoder, computeTargetView, offsetBuffer, absolutePositionTexture, uvTexture, restirResources!, [computeTextureGroup, computeGeometryGroup, computeDynamicGroup], this.canvas.width, this.canvas.height, sceneChanged);
+      this.restir.encode(commandEncoder, computeTargetView, offsetBuffer, absolutePositionTexture, uvTexture, restirResources!, [groups.computeTextureGroup, groups.computeGeometryGroup, groups.computeDynamicGroup], this.canvas.width, this.canvas.height, sceneChanged);
     } else {
       // Run compute shader
       let computeEncoder = commandEncoder.beginComputePass();
       // Set the storage buffers and textures for compute pass
       computeEncoder.setPipeline(pipelines.computePipeline!);
-      computeEncoder.setBindGroup(0, computeRenderGroup);
-      computeEncoder.setBindGroup(1, computeTextureGroup);
-      computeEncoder.setBindGroup(2, computeGeometryGroup);
-      computeEncoder.setBindGroup(3, computeDynamicGroup);
+      computeEncoder.setBindGroup(0, groups.computeRenderGroup);
+      computeEncoder.setBindGroup(1, groups.computeTextureGroup);
+      computeEncoder.setBindGroup(2, groups.computeGeometryGroup);
+      computeEncoder.setBindGroup(3, groups.computeDynamicGroup);
       computeEncoder.dispatchWorkgroups(computeClusterDims.x, computeClusterDims.y);
       // End compute pass
       computeEncoder.end();

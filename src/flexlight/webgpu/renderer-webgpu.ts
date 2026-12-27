@@ -72,6 +72,10 @@ export interface SharedBindGroups {
     rasterRenderGroup: GPUBindGroup;
     rasterGeometryGroup: GPUBindGroup;
     rasterDynamicGroup: GPUBindGroup;
+    computeRenderGroup: GPUBindGroup;
+    computeTextureGroup: GPUBindGroup;
+    computeGeometryGroup: GPUBindGroup;
+    computeDynamicGroup: GPUBindGroup;
     canvasGroup: GPUBindGroup;
     postDynamicGroup: GPUBindGroup;
 }
@@ -290,10 +294,10 @@ export abstract class RendererWGPU extends Renderer {
         };
     }
 
-    // Fill render binding groups
+    // Fill render binding groups, those of the prototypes and the textures with the renderer's own resources behind
     protected createSharedBindGroups(
         device: GPUDevice, layouts: SharedBindGroupLayouts, sized: SharedSizedResources, managers: SharedGPUBufferManagers, uniforms: Array<GPUBuffer>,
-        canvasTarget: GPUTexture
+        computeTarget: GPUTextureView, canvasTarget: GPUTexture, geometryResources: Array<GPUBindingResource> = [], textureResources: Array<GPUBindingResource> = []
     ): SharedBindGroups {
         const { depthBuffer, offsetBuffer, absolutePositionTexture, uvTexture, canvasIn } = sized;
         const triangles = managers.triangleGPUManager.gpuResource, instances = whole(managers.instanceUintGPUManager.gpuResource, managers.instanceTransformGPUManager.gpuResource);
@@ -303,6 +307,16 @@ export abstract class RendererWGPU extends Renderer {
                 ...whole(depthBuffer, offsetBuffer), absolutePositionTexture.createView(), uvTexture.createView()),
             rasterGeometryGroup: createGroup(device, "bind group for raster geometry pass", layouts.rasterGeometryGroupLayout, triangles),
             rasterDynamicGroup: createGroup(device, "dynamic binding group for raster pass", layouts.rasterDynamicGroupLayout, ...whole(...uniforms), ...instances),
+            computeRenderGroup: createGroup(device, "render input group for compute pass", layouts.computeRenderGroupLayout,
+                computeTarget, ...whole(offsetBuffer), absolutePositionTexture.createView(), uvTexture.createView()),
+            computeTextureGroup: createGroup(device, "bind group for compute texture pass", layouts.computeTextureGroupLayout,
+                managers.textureDataGPUManager.gpuResource, ...whole(managers.textureInstanceGPUManager.gpuResource),
+                managers.environmentMapGPUManager.gpuResource, managers.environmentMapGPUManager.gpuSampler, ...textureResources),
+            computeGeometryGroup: createGroup(device, "bind group for compute geometry pass", layouts.computeGeometryGroupLayout,
+                triangles, managers.BVHGPUManager.gpuResource, managers.boundingVertexGPUManager.gpuResource, ...geometryResources),
+            computeDynamicGroup: createGroup(device, "dynamic binding group for compute pass", layouts.computeDynamicGroupLayout,
+                ...whole(...uniforms, managers.lightGPUManager.gpuResource), ...instances,
+                ...whole(managers.instanceMaterialGPUManager.gpuResource, managers.instanceBVHGPUManager.gpuResource, managers.instanceBoundingVertexGPUManager.gpuResource)),
             canvasGroup: createGroup(device, "render input group for canvas pass", layouts.canvasGroupLayout, canvasIn.createView({ dimension: "2d" }), canvasTarget.createView()),
             postDynamicGroup: createGroup(device, "dynamic binding group for post processing passes", layouts.postDynamicGroupLayout, ...whole(...uniforms))
         };
