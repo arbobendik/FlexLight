@@ -1,16 +1,11 @@
 
 
 import { RendererType } from "../common/renderer.js";
-import { RendererWGPU, SharedBindGroupLayouts, WebGPUReferences } from "./renderer-webgpu.js";
+import { RendererWGPU, SharedBindGroupLayouts, SharedGPUBufferManagers, WebGPUReferences } from "./renderer-webgpu.js";
 import { Scene } from "../common/scene/scene.js";
 import { Camera } from "../common/scene/camera.js";
 import { Config } from "../common/config.js";
-import { Prototype } from "../common/scene/prototype.js";
 // import { Float16Array } from "../common/buffer/float-16-array.js";
-import { BufferToGPUBuffer } from "./buffer-to-gpu/buffer-to-gpubuffer.js";
-import { BufferToRGBA } from "./buffer-to-gpu/buffer-to-rgba.js";
-import { EnvironmentMapWebGPU } from "./environment-map-webgpu.js";
-import { Texture } from "../common/scene/texture.js";
 // import { AlbedoTexture, EmissiveTexture, MetallicTexture, NormalTexture, RoughnessTexture, Texture } from "../common/scene/texture.js";
 import { given } from "../common/lib/fold";
 import { Matrix, moore_penrose, Vector, vector_scale } from "../common/lib/math.js";
@@ -62,24 +57,6 @@ interface CanvasSizeDependentResources {
 
 
 
-interface RasterizerGPUBufferManagers {
-  // Pototype GPU Buffer Managers
-  triangleGPUManager: BufferToRGBA<Float16Array<ArrayBuffer>>;
-  BVHGPUManager: BufferToRGBA<Uint32Array<ArrayBuffer>>;
-  boundingVertexGPUManager: BufferToRGBA<Float16Array<ArrayBuffer>>;
-  // Light GPU Managers
-  lightGPUManager: BufferToGPUBuffer<Float32Array<ArrayBuffer>>;
-  // Texture GPU Managers
-  textureInstanceGPUManager: BufferToGPUBuffer<Uint32Array<ArrayBuffer>>;
-  textureDataGPUManager: BufferToRGBA<Uint8Array<ArrayBuffer>>;
-  environmentMapGPUManager: EnvironmentMapWebGPU;
-  // Scene GPU Managers
-  instanceUintGPUManager: BufferToGPUBuffer<Uint32Array<ArrayBuffer>>;
-  instanceTransformGPUManager: BufferToGPUBuffer<Float32Array<ArrayBuffer>>;
-  instanceMaterialGPUManager: BufferToGPUBuffer<Float32Array<ArrayBuffer>>;
-  instanceBVHGPUManager: BufferToGPUBuffer<Uint32Array<ArrayBuffer>>;
-  instanceBoundingVertexGPUManager: BufferToGPUBuffer<Float32Array<ArrayBuffer>>;
-}
 
 interface EngineState {
   temporal: boolean;
@@ -179,26 +156,7 @@ export class RasterizerWGPU extends RendererWGPU {
     // Create uniform buffer for shader uniforms, calculate uniform buffer size
     const uniformFloatBuffer: GPUBuffer = device.createBuffer({ size: 9 * 4 * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const uniformUintBuffer: GPUBuffer = device.createBuffer({ size: 4 * 4 * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    // Link GPUBufferManagers to BufferManagers
-    const gpuManagers: RasterizerGPUBufferManagers = {
-      // Prototype GPU Managers
-      triangleGPUManager: new BufferToRGBA<Float16Array<ArrayBuffer>>(Prototype.triangleManager, device, "float", "triangle buffer"),
-      BVHGPUManager: new BufferToRGBA<Uint32Array<ArrayBuffer>>(Prototype.BVHManager, device, "uint", "bvh buffer"),
-      boundingVertexGPUManager: new BufferToRGBA<Float16Array<ArrayBuffer>>(Prototype.boundingVertexManager, device, "float", "bounding vertex buffer"),
-      // Texture GPU Managers
-      textureInstanceGPUManager: new BufferToGPUBuffer<Uint32Array<ArrayBuffer>>(Texture.textureInstanceBufferManager, device, "texture instance buffer"),
-      textureDataGPUManager: new BufferToRGBA<Uint8Array<ArrayBuffer>>(Texture.textureDataBufferManager, device, "uint", "texture data buffer"),
-      // Environment Map GPU Manager
-      environmentMapGPUManager: new EnvironmentMapWebGPU(device, this.scene, "environment map"),
-      // Scene GPU Managers
-      instanceUintGPUManager: new BufferToGPUBuffer<Uint32Array<ArrayBuffer>>(this.scene.instanceUintManager, device, "instance uint buffer"),
-      instanceTransformGPUManager: new BufferToGPUBuffer<Float32Array<ArrayBuffer>>(this.scene.instanceTransformManager, device, "instance transform buffer"),
-      instanceMaterialGPUManager: new BufferToGPUBuffer<Float32Array<ArrayBuffer>>(this.scene.instanceMaterialManager, device, "instance material buffer"),
-
-      instanceBVHGPUManager: new BufferToGPUBuffer<Uint32Array<ArrayBuffer>>(this.scene.instanceBVHManager, device, "instance bvh buffer"),
-      instanceBoundingVertexGPUManager: new BufferToGPUBuffer<Float32Array<ArrayBuffer>>(this.scene.instanceBoundingVertexManager, device, "instance bounding vertex buffer"),
-      lightGPUManager: new BufferToGPUBuffer<Float32Array<ArrayBuffer>>(this.scene.lightManager, device, "light buffer"),
-    }
+    const gpuManagers = this.createSharedGPUManagers(device, true);
     // Init canvas parameters and textures with resize
     this.resize(device);
     // this.#renderFrame();
@@ -213,7 +171,7 @@ export class RasterizerWGPU extends RendererWGPU {
     device: GPUDevice, context: GPUCanvasContext,
     bindGroupLayouts: SharedBindGroupLayouts, pipelines: RasterizerPipelines,
     renderPassDescriptor: GPURenderPassDescriptor, uniformFloatBuffer: GPUBuffer, uniformUintBuffer: GPUBuffer,
-    gpuManagers: RasterizerGPUBufferManagers
+    gpuManagers: SharedGPUBufferManagers
   ) {
     if (!this.isRunning) return;
     // Check if recompile is required
@@ -265,7 +223,7 @@ export class RasterizerWGPU extends RendererWGPU {
     device: GPUDevice, context: GPUCanvasContext,
     bindGroupLayouts: SharedBindGroupLayouts, pipelines: RasterizerPipelines,
     renderPassDescriptor: GPURenderPassDescriptor, uniformFloatBuffer: GPUBuffer, uniformUintBuffer: GPUBuffer,
-    gpuBufferManagers: RasterizerGPUBufferManagers
+    gpuBufferManagers: SharedGPUBufferManagers
   ) {
     // Immediately return if no canvas size dependent resources aren't available
     if (!this.canvasSizeDependentResources) return;
