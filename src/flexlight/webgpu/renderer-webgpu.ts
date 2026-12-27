@@ -13,6 +13,28 @@ export interface WebGPUReferences {
     device: GPUDevice;
 }
 
+type LayoutEntry = Omit<GPUBindGroupLayoutEntry, "binding" | "visibility"> & { visibility?: number };
+
+const UNIFORM: LayoutEntry = { buffer: { type: "uniform" } };
+const READ_STORAGE: LayoutEntry = { buffer: { type: "read-only-storage" } };
+const WRITE_STORAGE: LayoutEntry = { buffer: { type: "storage" } };
+const FLOAT_TEXTURE: LayoutEntry = { texture: { sampleType: "unfilterable-float", viewDimension: "2d" } };
+const FLOAT_LAYERS: LayoutEntry = { texture: { sampleType: "unfilterable-float", viewDimension: "2d-array" } };
+const written = (format: GPUTextureFormat): LayoutEntry => ({ storageTexture: { access: "write-only", format, viewDimension: "2d" } });
+
+// A layout of entries bound in their order, for the given stages unless an entry names its own
+const createLayout = (device: GPUDevice, visibility: number, ...entries: Array<LayoutEntry>): GPUBindGroupLayout =>
+    device.createBindGroupLayout({ entries: entries.map((entry, binding) => ({ binding, visibility, ...entry })) });
+
+export interface SharedBindGroupLayouts {
+    depthGroupLayout: GPUBindGroupLayout;
+    rasterRenderGroupLayout: GPUBindGroupLayout;
+    rasterGeometryGroupLayout: GPUBindGroupLayout;
+    rasterDynamicGroupLayout: GPUBindGroupLayout;
+    postDynamicGroupLayout: GPUBindGroupLayout;
+    canvasGroupLayout: GPUBindGroupLayout;
+}
+
 // Milliseconds without an answer from the graphics card after which the page says so, which on a cold start came in under half a second
 const SILENCE = 10000;
 
@@ -69,6 +91,31 @@ export abstract class RendererWGPU extends Renderer {
             this.onDeviceLost();
         });
         return { context, device };
+    }
+
+    protected createSharedBindGroupLayouts(device: GPUDevice): SharedBindGroupLayouts {
+        const { VERTEX, FRAGMENT, COMPUTE } = GPUShaderStage;
+        return {
+            depthGroupLayout: createLayout(device, FRAGMENT, WRITE_STORAGE),  // depth
+            rasterRenderGroupLayout: createLayout(device, FRAGMENT,
+                READ_STORAGE,           // depth
+                WRITE_STORAGE,          // offset texture
+                written("rgba32float"), // 3d positions
+                written("rg32float")    // uvs
+            ),
+            rasterGeometryGroupLayout: createLayout(device, VERTEX, FLOAT_LAYERS),  // prototype triangles
+            rasterDynamicGroupLayout: createLayout(device, VERTEX,
+                { ...UNIFORM, visibility: VERTEX | FRAGMENT },  // uniforms
+                { ...UNIFORM, visibility: VERTEX | FRAGMENT },  // uniforms
+                READ_STORAGE,                                   // instances uint
+                READ_STORAGE                                    // instances transform
+            ),
+            postDynamicGroupLayout: createLayout(device, COMPUTE, UNIFORM, UNIFORM),  // uniforms
+            canvasGroupLayout: createLayout(device, COMPUTE,
+                FLOAT_TEXTURE,          // compute output
+                written("rgba8unorm")   // canvas target
+            )
+        };
     }
 
     protected createRenderPipeline (device: GPUDevice, code: string, label: string, ...bindGroupLayouts: Array<GPUBindGroupLayout>) {
