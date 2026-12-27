@@ -4,6 +4,8 @@ import { ApiType, Renderer } from "../common/renderer";
 import { Scene } from "../common/scene/scene";
 import { Camera } from "../common/scene/camera";
 import { Config } from "../common/config";
+import { Prototype } from "../common/scene/prototype";
+import { Texture } from "../common/scene/texture";
 
 
 export interface WebGPUReferences {
@@ -19,11 +21,35 @@ export abstract class RendererWGPU extends Renderer {
 
     // Track if engine is running
     protected isRunning: boolean = false;
+    protected resizeHook: (() => void) | undefined;
+    // Requested at once for the path tracer's first start, released as the renderer halts
+    protected references: Promise<WebGPUReferences | undefined> | undefined;
 
     constructor(scene: Scene, canvas: HTMLCanvasElement, camera: Camera, config: Config) {
         super(scene, canvas, camera, config);
         // Check for WebGPU support first by seeing if navigator.gpu even exists
         if (!navigator.gpu) throw new Error("WebGPU not supported");
+    }
+
+    protected releaseGPUBuffers(): void {
+        const { instanceUintManager, instanceTransformManager, instanceMaterialManager, instanceBVHManager, instanceBoundingVertexManager, lightManager, lightTreeManager } = this.scene;
+        for (const manager of [
+            Prototype.triangleManager, Prototype.BVHManager, Prototype.boundingVertexManager, Texture.textureInstanceBufferManager, Texture.textureDataBufferManager,
+            instanceUintManager, instanceTransformManager, instanceMaterialManager, instanceBVHManager, instanceBoundingVertexManager, lightManager, lightTreeManager
+        ]) manager.releaseGPUBuffer();
+    }
+
+    halt = (): boolean => {
+        // Unbind GPUBuffers
+        this.releaseGPUBuffers();
+        // Also release environment map
+        this.scene.environmentMapManager.releaseGPUBuffer();
+
+        let wasRunning = this.isRunning;
+        this.isRunning = false;
+        this.references = undefined;
+        if (this.resizeHook) window.removeEventListener("resize", this.resizeHook);
+        return wasRunning;
     }
 
     protected async requestWebGPUReferences(): Promise<WebGPUReferences> {

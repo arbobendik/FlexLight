@@ -158,7 +158,6 @@ const UNREST_FRAMES = 32;
 export class PathTracerWGPU extends RendererWGPU {
   readonly type: RendererType = "pathtracer";
 
-  private resizeHook: (() => void) | undefined;
   // Whether the canvas has the size of the page and the settings
   private isSized: boolean = false;
   
@@ -179,8 +178,6 @@ export class PathTracerWGPU extends RendererWGPU {
     environmentMap: undefined, renderResolution: 0, antialiasing: undefined
   };
 
-  // Requested at once for the first start, released as the renderer halts
-  private references: Promise<WebGPUReferences | undefined> | undefined;
   // The two compute pipelines last asked for by entry point and constants, once they are ready too, and the device they are of
   private compiled: Map<string, { device: GPUDevice, pipeline: Promise<GPUComputePipeline>, ready?: GPUComputePipeline }> = new Map();
 
@@ -200,31 +197,6 @@ export class PathTracerWGPU extends RendererWGPU {
     return references;
   }
 
-  halt = (): boolean => {
-    // Unbind GPUBuffers
-    Prototype.triangleManager.releaseGPUBuffer();
-    Prototype.BVHManager.releaseGPUBuffer();
-    Prototype.boundingVertexManager.releaseGPUBuffer();
-    Texture.textureInstanceBufferManager.releaseGPUBuffer();
-    Texture.textureDataBufferManager.releaseGPUBuffer();
-    this.scene.instanceUintManager.releaseGPUBuffer();
-    this.scene.instanceTransformManager.releaseGPUBuffer();
-    this.scene.instanceMaterialManager.releaseGPUBuffer();
-    this.scene.instanceBVHManager.releaseGPUBuffer();
-    this.scene.instanceBoundingVertexManager.releaseGPUBuffer();
-    this.scene.lightManager.releaseGPUBuffer();
-    this.scene.lightTreeManager.releaseGPUBuffer();
-    // Also release environment map
-    this.scene.environmentMapManager.releaseGPUBuffer();
-
-    let wasRunning = this.isRunning;
-    this.isRunning = false;
-    this.references = undefined;
-    if (this.resizeHook) window.removeEventListener("resize", this.resizeHook);
-    return wasRunning;
-  }
-
-  
   private resize (device: GPUDevice): void {
     this.isSized = true;
     let width = Math.round(this.canvas.clientWidth * this.config.renderResolution);
@@ -576,18 +548,7 @@ export class PathTracerWGPU extends RendererWGPU {
     // Check if recompile is required
     if (this.engineState.temporal !== this.config.temporal || this.engineState.restir !== this.config.restir || this.engineState.renderResolution !== this.config.renderResolution || this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.coat !== this.scene.coat || this.engineState.dispersion !== this.scene.dispersion || this.engineState.transmission !== this.scene.transmission || this.engineState.metallic !== this.scene.metallic || this.engineState.roughGlass !== this.scene.roughGlass || this.engineState.relief !== this.scene.relief || this.engineState.areaLights !== this.scene.areaLights || this.engineState.emissiveTexture !== this.scene.emissiveTexture || this.engineState.roughnessTexture !== this.scene.roughnessTexture || this.engineState.metallicTexture !== this.scene.metallicTexture || this.engineState.restir && this.engineState.lamps !== lamps || this.engineState.absorption !== this.scene.absorption || this.engineState.straightThrough !== this.scene.straightThrough || this.engineState.clearTexels !== this.scene.clearTexels || (this.engineState.environmentMap !== this.scene.environmentMap && (this.engineState.sky || !sky))) {
       // Unbind GPUBuffers
-      Prototype.triangleManager.releaseGPUBuffer();
-      Prototype.BVHManager.releaseGPUBuffer();
-      Prototype.boundingVertexManager.releaseGPUBuffer();
-      Texture.textureInstanceBufferManager.releaseGPUBuffer();
-      Texture.textureDataBufferManager.releaseGPUBuffer();
-      this.scene.instanceUintManager.releaseGPUBuffer();
-      this.scene.instanceTransformManager.releaseGPUBuffer();
-      this.scene.instanceMaterialManager.releaseGPUBuffer();
-      this.scene.instanceBVHManager.releaseGPUBuffer();
-      this.scene.instanceBoundingVertexManager.releaseGPUBuffer();
-      this.scene.lightManager.releaseGPUBuffer();
-      this.scene.lightTreeManager.releaseGPUBuffer();
+      this.releaseGPUBuffers();
 
       console.log("RECOMPILE");
       console.log(this.engineState.temporal, this.config.temporal);
