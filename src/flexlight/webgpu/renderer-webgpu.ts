@@ -9,6 +9,9 @@ import { Texture } from "../common/scene/texture";
 import { BufferToGPUBuffer } from "./buffer-to-gpu/buffer-to-gpubuffer";
 import { BufferToRGBA } from "./buffer-to-gpu/buffer-to-rgba";
 import { EnvironmentMapWebGPU } from "./environment-map-webgpu";
+import { AntialiasingModule, WebGPUAntialiasingType } from "./antialiasing/antialiasing-module";
+import { FXAA } from "./antialiasing/fxaa";
+import { TAA } from "./antialiasing/taa";
 
 // Ignore all shader imports, the bundler will handle them as intended.
 // @ts-ignore
@@ -61,6 +64,14 @@ export interface SharedPipelines {
     canvasPipeline: GPUComputePipeline;
 }
 
+export interface SharedSizedResources {
+    depthBuffer: GPUBuffer;
+    offsetBuffer: GPUBuffer;
+    absolutePositionTexture: GPUTexture;
+    uvTexture: GPUTexture;
+    canvasIn: GPUTexture;
+}
+
 export interface SharedGPUBufferManagers {
     // Pototype GPU Buffer Managers
     triangleGPUManager: BufferToRGBA<Float16Array<ArrayBuffer>>;
@@ -88,6 +99,8 @@ export abstract class RendererWGPU extends Renderer {
 
     // Track if engine is running
     protected isRunning: boolean = false;
+    protected antialiasingModule: AntialiasingModule | undefined;
+    private antialiasing: WebGPUAntialiasingType;
     protected resizeHook: (() => void) | undefined;
     // Requested at once for the path tracer's first start, released as the renderer halts
     protected references: Promise<WebGPUReferences | undefined> | undefined;
@@ -192,6 +205,48 @@ export abstract class RendererWGPU extends Renderer {
                 written("rgba8unorm")   // canvas target
             )
         };
+    }
+
+    protected swapAntialiasing(device: GPUDevice): void {
+        // Swap antialiasing program if needed
+        // console.log (this.antialiasing, this.config.antialiasing);
+        if (this.antialiasing === this.config.antialiasing) return;
+        // Use internal antialiasing variable for actual state of antialiasing.
+        this.antialiasing = this.config.antialiasing;
+        switch (this.config.antialiasing) {
+            case "fxaa":
+                this.antialiasingModule = new FXAA(device, this.canvas);
+                break;
+            case "taa":
+                this.antialiasingModule = new TAA(device, this.canvas);
+                break;
+            default:
+                this.antialiasingModule = undefined;
+        }
+    }
+
+    // Gives the canvas the size of the page and the settings
+    protected createSharedSizedResources(device: GPUDevice, previous: SharedSizedResources | undefined): SharedSizedResources {
+        let width = Math.round(this.canvas.clientWidth * this.config.renderResolution);
+        let height = Math.round(this.canvas.clientHeight * this.config.renderResolution);
+
+        this.canvas.width = width;
+        this.canvas.height = height;
+
+        // Free old textures and buffers if they exist
+        if (previous) for (let [_key, resource] of Object.entries(previous)) try { resource.destroy(); } catch {}
+
+        // Create new textures and buffers
+        const depthBuffer = device.createBuffer({ size: height * width * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+        const offsetBuffer = device.createBuffer({ size: width * height * 2 * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+
+        const absolutePositionTexture = device.createTexture({ size: [width, height], format: "rgba32float", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
+        const uvTexture = device.createTexture({ size: [width, height], format: "rg32float", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
+        // Init temporal render texture
+        const canvasIn = device.createTexture({ size: [width, height], format: "rgba32float", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
+
+        // Create new canvas size dependent resources
+        return { depthBuffer, offsetBuffer, absolutePositionTexture, uvTexture, canvasIn };
     }
 
     // Link GPUBufferManagers to BufferManagers

@@ -1,7 +1,7 @@
 
 
 import { RendererType } from "../common/renderer.js";
-import { RendererWGPU, SharedBindGroupLayouts, SharedGPUBufferManagers, SharedPipelines, WebGPUReferences } from "./renderer-webgpu.js";
+import { RendererWGPU, SharedBindGroupLayouts, SharedGPUBufferManagers, SharedPipelines, SharedSizedResources, WebGPUReferences } from "./renderer-webgpu.js";
 import { Scene } from "../common/scene/scene.js";
 import { Camera } from "../common/scene/camera.js";
 import { Config } from "../common/config.js";
@@ -9,10 +9,7 @@ import { Config } from "../common/config.js";
 // import { AlbedoTexture, EmissiveTexture, MetallicTexture, NormalTexture, RoughnessTexture, Texture } from "../common/scene/texture.js";
 import { given } from "../common/lib/fold";
 import { Matrix, moore_penrose, Vector, vector_scale } from "../common/lib/math.js";
-import { AntialiasingModule } from "./antialiasing/antialiasing-module.js";
-import { WebGPUAntialiasingType } from "./antialiasing/antialiasing-module.js";
 
-import { FXAA } from "./antialiasing/fxaa.js";
 import { TAA } from "./antialiasing/taa.js";
 
 // Ignore all shader imports, the bundler will handle them as intended.
@@ -31,25 +28,11 @@ interface RasterizerPipelines extends SharedPipelines {
 }
 
 
-interface CanvasSizeDependentResources {
-  depthBuffer: GPUBuffer;
-  offsetBuffer: GPUBuffer;
-  absolutePositionTexture: GPUTexture;
-  uvTexture: GPUTexture;
-
-  canvasIn: GPUTexture;
-}
-
-
-
-
-
 interface EngineState {
   temporal: boolean;
   roughGlass: boolean;
   clearTexels: boolean;
   renderResolution: number;
-  antialiasing: WebGPUAntialiasingType;
 }
 
 // let rasterRenderFormats = ["rgba32float", "rg32float"];
@@ -59,11 +42,10 @@ const TEMPORAL_MAX = 2 ** 23 - 1;
 export class RasterizerWGPU extends RendererWGPU {
   readonly type: RendererType = "rasterizer";
 
-  private canvasSizeDependentResources: CanvasSizeDependentResources | undefined;
-  private antialiasingModule: AntialiasingModule | undefined;
+  private canvasSizeDependentResources: SharedSizedResources | undefined;
   private engineState: EngineState = {
     temporal: false, roughGlass: false, clearTexels: false,
-    renderResolution: 0, antialiasing: undefined
+    renderResolution: 0
   };
 
   // Create new PathTracer from canvas and setup movement
@@ -72,30 +54,9 @@ export class RasterizerWGPU extends RendererWGPU {
   }
 
   private resize (device: GPUDevice): void {
-    let width = Math.round(this.canvas.clientWidth * this.config.renderResolution);
-    let height = Math.round(this.canvas.clientHeight * this.config.renderResolution);
-
-    this.canvas.width = width;
-    this.canvas.height = height;
-
-    // Free old textures and buffers if they exist
-    if (this.canvasSizeDependentResources) for (let [_key, resource] of Object.entries(this.canvasSizeDependentResources)) try { resource.destroy(); } catch {}
-
-    // Create new textures and buffers
-    const depthBuffer = device.createBuffer({ size: height * width * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    const offsetBuffer = device.createBuffer({ size: width * height * 2 * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-
-    const absolutePositionTexture = device.createTexture({ size: [width, height], format: "rgba32float", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
-    const uvTexture = device.createTexture({ size: [width, height], format: "rg32float", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
-    // Init temporal render texture
-    const canvasIn = device.createTexture({ size: [width, height], format: "rgba32float", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
+    this.canvasSizeDependentResources = this.createSharedSizedResources(device, this.canvasSizeDependentResources);
     // Init antialiasing module texture if antialiasing module exists
     if (this.antialiasingModule) this.antialiasingModule.createTexture();
-
-    // Create new canvas size dependent resources
-    this.canvasSizeDependentResources = {
-      depthBuffer, offsetBuffer, absolutePositionTexture, uvTexture, canvasIn
-    }
   }
   
   async render() {
@@ -175,21 +136,7 @@ export class RasterizerWGPU extends RendererWGPU {
       }, 1000 / this.fpsLimit);
     });
     
-    // Swap antialiasing program if needed
-    if (this.engineState.antialiasing !== this.config.antialiasing) {
-      // Use internal antialiasing variable for actual state of antialiasing.
-      this.engineState.antialiasing = this.config.antialiasing;
-      switch (this.config.antialiasing) {
-        case "fxaa":
-          this.antialiasingModule = new FXAA(device, this.canvas);
-          break;
-        case "taa":
-          this.antialiasingModule = new TAA(device, this.canvas);
-          break;
-        default:
-          this.antialiasingModule = undefined;
-      }
-    }
+    this.swapAntialiasing(device);
     // Render new Image, work through queue
     this.renderFrame(
       device, context,
