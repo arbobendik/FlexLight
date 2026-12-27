@@ -34,22 +34,23 @@ export interface WebGPUReferences {
 
 type LayoutEntry = Omit<GPUBindGroupLayoutEntry, "binding" | "visibility"> & { visibility?: number };
 
-const UNIFORM: LayoutEntry = { buffer: { type: "uniform" } };
-const READ_STORAGE: LayoutEntry = { buffer: { type: "read-only-storage" } };
-const WRITE_STORAGE: LayoutEntry = { buffer: { type: "storage" } };
+export const UNIFORM: LayoutEntry = { buffer: { type: "uniform" } };
+export const READ_STORAGE: LayoutEntry = { buffer: { type: "read-only-storage" } };
+export const WRITE_STORAGE: LayoutEntry = { buffer: { type: "storage" } };
 export const FLOAT_TEXTURE: LayoutEntry = { texture: { sampleType: "unfilterable-float", viewDimension: "2d" } };
-const FLOAT_LAYERS: LayoutEntry = { texture: { sampleType: "unfilterable-float", viewDimension: "2d-array" } };
+export const FLOAT_LAYERS: LayoutEntry = { texture: { sampleType: "unfilterable-float", viewDimension: "2d-array" } };
 export const UINT_LAYERS: LayoutEntry = { texture: { sampleType: "uint", viewDimension: "2d-array" } };
-const written = (format: GPUTextureFormat, viewDimension: "2d" | "2d-array" = "2d"): LayoutEntry => ({ storageTexture: { access: "write-only", format, viewDimension } });
+export const UINT_TEXTURE: LayoutEntry = { texture: { sampleType: "uint", viewDimension: "2d" } };
+export const written = (format: GPUTextureFormat, viewDimension: "2d" | "2d-array" = "2d"): LayoutEntry => ({ storageTexture: { access: "write-only", format, viewDimension } });
 
 // A layout of entries bound in their order, for the given stages unless an entry names its own
-const createLayout = (device: GPUDevice, visibility: number, ...entries: Array<LayoutEntry>): GPUBindGroupLayout =>
+export const createLayout = (device: GPUDevice, visibility: number, ...entries: Array<LayoutEntry>): GPUBindGroupLayout =>
     device.createBindGroupLayout({ entries: entries.map((entry, binding) => ({ binding, visibility, ...entry })) });
 
 // A group of resources bound in their order
-const createGroup = (device: GPUDevice, label: string, layout: GPUBindGroupLayout, ...resources: Array<GPUBindingResource>): GPUBindGroup =>
+export const createGroup = (device: GPUDevice, label: string, layout: GPUBindGroupLayout, ...resources: Array<GPUBindingResource>): GPUBindGroup =>
     device.createBindGroup({ label, layout, entries: resources.map((resource, binding) => ({ binding, resource })) });
-const whole = (...buffers: Array<GPUBuffer>): Array<GPUBindingResource> => buffers.map(buffer => ({ buffer }));
+export const whole = (...buffers: Array<GPUBuffer>): Array<GPUBindingResource> => buffers.map(buffer => ({ buffer }));
 
 // A compute pass of one pipeline
 export const encodeCompute = (commandEncoder: GPUCommandEncoder, pipeline: GPUComputePipeline, clusterDims: Vector<2>, ...groups: Array<GPUBindGroup | undefined>): void => {
