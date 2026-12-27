@@ -6,6 +6,9 @@ import { Camera } from "../common/scene/camera";
 import { Config } from "../common/config";
 import { Prototype } from "../common/scene/prototype";
 import { Texture } from "../common/scene/texture";
+import { BufferToGPUBuffer } from "./buffer-to-gpu/buffer-to-gpubuffer";
+import { BufferToRGBA } from "./buffer-to-gpu/buffer-to-rgba";
+import { EnvironmentMapWebGPU } from "./environment-map-webgpu";
 
 
 export interface WebGPUReferences {
@@ -38,6 +41,25 @@ export interface SharedBindGroupLayouts {
     computeRenderGroupLayout: GPUBindGroupLayout;
     postDynamicGroupLayout: GPUBindGroupLayout;
     canvasGroupLayout: GPUBindGroupLayout;
+}
+
+export interface SharedGPUBufferManagers {
+    // Pototype GPU Buffer Managers
+    triangleGPUManager: BufferToRGBA<Float16Array<ArrayBuffer>>;
+    BVHGPUManager: BufferToRGBA<Uint32Array<ArrayBuffer>>;
+    boundingVertexGPUManager: BufferToRGBA<Float16Array<ArrayBuffer>>;
+    // Light GPU Managers
+    lightGPUManager: BufferToGPUBuffer<Float32Array<ArrayBuffer>>;
+    // Texture GPU Managers
+    textureInstanceGPUManager: BufferToGPUBuffer<Uint32Array<ArrayBuffer>>;
+    textureDataGPUManager: BufferToRGBA<Uint8Array<ArrayBuffer>>;
+    environmentMapGPUManager: EnvironmentMapWebGPU;
+    // Scene GPU Managers
+    instanceUintGPUManager: BufferToGPUBuffer<Uint32Array<ArrayBuffer>>;
+    instanceTransformGPUManager: BufferToGPUBuffer<Float32Array<ArrayBuffer>>;
+    instanceMaterialGPUManager: BufferToGPUBuffer<Float32Array<ArrayBuffer>>;
+    instanceBVHGPUManager: BufferToGPUBuffer<Uint32Array<ArrayBuffer>>;
+    instanceBoundingVertexGPUManager: BufferToGPUBuffer<Float32Array<ArrayBuffer>>;
 }
 
 // Milliseconds without an answer from the graphics card after which the page says so, which on a cold start came in under half a second
@@ -151,6 +173,29 @@ export abstract class RendererWGPU extends Renderer {
                 FLOAT_TEXTURE,          // compute output
                 written("rgba8unorm")   // canvas target
             )
+        };
+    }
+
+    // Link GPUBufferManagers to BufferManagers
+    protected createSharedGPUManagers(device: GPUDevice, mipmapped: boolean): SharedGPUBufferManagers {
+        return {
+            // Prototype GPU Managers
+            triangleGPUManager: new BufferToRGBA<Float16Array<ArrayBuffer>>(Prototype.triangleManager, device, "float", "triangle buffer"),
+            BVHGPUManager: new BufferToRGBA<Uint32Array<ArrayBuffer>>(Prototype.BVHManager, device, "uint", "bvh buffer"),
+            boundingVertexGPUManager: new BufferToRGBA<Float16Array<ArrayBuffer>>(Prototype.boundingVertexManager, device, "float", "bounding vertex buffer"),
+            // Texture GPU Managers
+            textureInstanceGPUManager: new BufferToGPUBuffer<Uint32Array<ArrayBuffer>>(Texture.textureInstanceBufferManager, device, "texture instance buffer"),
+            textureDataGPUManager: new BufferToRGBA<Uint8Array<ArrayBuffer>>(Texture.textureDataBufferManager, device, "uint", "texture data buffer"),
+            // Environment Map GPU Manager
+            environmentMapGPUManager: new EnvironmentMapWebGPU(device, this.scene, "environment map", mipmapped),
+            // Scene GPU Managers
+            instanceUintGPUManager: new BufferToGPUBuffer<Uint32Array<ArrayBuffer>>(this.scene.instanceUintManager, device, "instance uint buffer"),
+            instanceTransformGPUManager: new BufferToGPUBuffer<Float32Array<ArrayBuffer>>(this.scene.instanceTransformManager, device, "instance transform buffer"),
+            instanceMaterialGPUManager: new BufferToGPUBuffer<Float32Array<ArrayBuffer>>(this.scene.instanceMaterialManager, device, "instance material buffer"),
+
+            instanceBVHGPUManager: new BufferToGPUBuffer<Uint32Array<ArrayBuffer>>(this.scene.instanceBVHManager, device, "instance bvh buffer"),
+            instanceBoundingVertexGPUManager: new BufferToGPUBuffer<Float32Array<ArrayBuffer>>(this.scene.instanceBoundingVertexManager, device, "instance bounding vertex buffer"),
+            lightGPUManager: new BufferToGPUBuffer<Float32Array<ArrayBuffer>>(this.scene.lightManager, device, "light buffer")
         };
     }
 
