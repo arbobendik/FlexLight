@@ -108,8 +108,6 @@ const TEMPORAL_MAX = 2 ** 23 - 1;
 export class RasterizerWGPU extends RendererWGPU {
   readonly type: RendererType = "rasterizer";
 
-  private resizeHook: (() => void) | undefined;
-  
   private canvasSizeDependentResources: CanvasSizeDependentResources | undefined;
   private antialiasingModule: AntialiasingModule | undefined;
   private engineState: EngineState = {
@@ -122,29 +120,6 @@ export class RasterizerWGPU extends RendererWGPU {
     super(scene, canvas, camera, config);
   }
 
-  halt = (): boolean => {
-    // Unbind GPUBuffers
-    Prototype.triangleManager.releaseGPUBuffer();
-    Prototype.BVHManager.releaseGPUBuffer();
-    Prototype.boundingVertexManager.releaseGPUBuffer();
-    Texture.textureInstanceBufferManager.releaseGPUBuffer();
-    Texture.textureDataBufferManager.releaseGPUBuffer();
-    this.scene.instanceUintManager.releaseGPUBuffer();
-    this.scene.instanceTransformManager.releaseGPUBuffer();
-    this.scene.instanceMaterialManager.releaseGPUBuffer();
-    this.scene.instanceBVHManager.releaseGPUBuffer();
-    this.scene.instanceBoundingVertexManager.releaseGPUBuffer();
-    this.scene.lightManager.releaseGPUBuffer();
-    // Also release environment map
-    this.scene.environmentMapManager.releaseGPUBuffer();
-
-    let wasRunning = this.isRunning;
-    this.isRunning = false;
-    if (this.resizeHook) window.removeEventListener("resize", this.resizeHook);
-    return wasRunning;
-  }
-
-  
   private resize (device: GPUDevice): void {
     let width = Math.round(this.canvas.clientWidth * this.config.renderResolution);
     let height = Math.round(this.canvas.clientHeight * this.config.renderResolution);
@@ -351,17 +326,7 @@ export class RasterizerWGPU extends RendererWGPU {
       this.engineState.temporal = this.config.temporal;
       this.engineState.renderResolution = this.config.renderResolution;
       // Unbind GPUBuffers
-      Prototype.triangleManager.releaseGPUBuffer();
-      Prototype.BVHManager.releaseGPUBuffer();
-      Prototype.boundingVertexManager.releaseGPUBuffer();
-      Texture.textureInstanceBufferManager.releaseGPUBuffer();
-      Texture.textureDataBufferManager.releaseGPUBuffer();
-      this.scene.instanceUintManager.releaseGPUBuffer();
-      this.scene.instanceTransformManager.releaseGPUBuffer();
-      this.scene.instanceMaterialManager.releaseGPUBuffer();
-      this.scene.instanceBVHManager.releaseGPUBuffer();
-      this.scene.instanceBoundingVertexManager.releaseGPUBuffer();
-      this.scene.lightManager.releaseGPUBuffer();
+      this.releaseGPUBuffers();
 
       console.log("RECOMPILE");
       // Update Textures
