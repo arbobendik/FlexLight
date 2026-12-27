@@ -10,6 +10,18 @@ import { BufferToGPUBuffer } from "./buffer-to-gpu/buffer-to-gpubuffer";
 import { BufferToRGBA } from "./buffer-to-gpu/buffer-to-rgba";
 import { EnvironmentMapWebGPU } from "./environment-map-webgpu";
 
+// Ignore all shader imports, the bundler will handle them as intended.
+// @ts-ignore
+import PathtracerDepthShader from './shaders/pathtracer-depth.wgsl';
+// @ts-ignore
+import UniformsSource from './shaders/uniforms.wgsl';
+// @ts-ignore
+import PathtracerRasterShader from './shaders/pathtracer-raster.wgsl';
+// @ts-ignore
+import PathtracerCanvasShader from './shaders/canvas.wgsl';
+// @ts-ignore
+import TonemapSource from './shaders/tonemap.wgsl';
+
 
 export interface WebGPUReferences {
     context: GPUCanvasContext;
@@ -41,6 +53,12 @@ export interface SharedBindGroupLayouts {
     computeRenderGroupLayout: GPUBindGroupLayout;
     postDynamicGroupLayout: GPUBindGroupLayout;
     canvasGroupLayout: GPUBindGroupLayout;
+}
+
+export interface SharedPipelines {
+    depthPipeline: GPURenderPipeline;
+    rasterPipeline: GPURenderPipeline;
+    canvasPipeline: GPUComputePipeline;
 }
 
 export interface SharedGPUBufferManagers {
@@ -196,6 +214,16 @@ export abstract class RendererWGPU extends Renderer {
             instanceBVHGPUManager: new BufferToGPUBuffer<Uint32Array<ArrayBuffer>>(this.scene.instanceBVHManager, device, "instance bvh buffer"),
             instanceBoundingVertexGPUManager: new BufferToGPUBuffer<Float32Array<ArrayBuffer>>(this.scene.instanceBoundingVertexManager, device, "instance bounding vertex buffer"),
             lightGPUManager: new BufferToGPUBuffer<Float32Array<ArrayBuffer>>(this.scene.lightManager, device, "light buffer")
+        };
+    }
+
+    protected createSharedPipelines(device: GPUDevice, layouts: SharedBindGroupLayouts): SharedPipelines {
+        const { rasterGeometryGroupLayout, rasterDynamicGroupLayout } = layouts;
+        return {
+            depthPipeline: this.createRenderPipeline(device, UniformsSource + PathtracerDepthShader, "depth pipeline", layouts.depthGroupLayout, rasterGeometryGroupLayout, rasterDynamicGroupLayout),
+            rasterPipeline: this.createRenderPipeline(device, UniformsSource + PathtracerRasterShader, "raster pipeline", layouts.rasterRenderGroupLayout, rasterGeometryGroupLayout, rasterDynamicGroupLayout),
+            // Pipeline for rendering to canvas
+            canvasPipeline: this.createComputePipeline(device, TonemapSource + PathtracerCanvasShader, "canvas pipeline", layouts.canvasGroupLayout, layouts.postDynamicGroupLayout)
         };
     }
 
