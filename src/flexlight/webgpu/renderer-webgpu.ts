@@ -145,14 +145,6 @@ export abstract class RendererWGPU extends Renderer {
         if (!navigator.gpu) throw new Error("WebGPU not supported");
     }
 
-    protected releaseGPUBuffers(): void {
-        const { instanceUintManager, instanceTransformManager, instanceMaterialManager, instanceBVHManager, instanceBoundingVertexManager, lightManager, lightTreeManager } = this.scene;
-        for (const manager of [
-            Prototype.triangleManager, Prototype.BVHManager, Prototype.boundingVertexManager, Texture.textureInstanceBufferManager, Texture.textureDataBufferManager,
-            instanceUintManager, instanceTransformManager, instanceMaterialManager, instanceBVHManager, instanceBoundingVertexManager, lightManager, lightTreeManager
-        ]) manager.releaseGPUBuffer();
-    }
-
     halt = (): boolean => {
         // Unbind GPUBuffers
         this.releaseGPUBuffers();
@@ -317,19 +309,21 @@ export abstract class RendererWGPU extends Renderer {
             depthGroup: createGroup(device, "depth buffer for depth testing raster pass", layouts.depthGroupLayout, ...whole(depthBuffer)),
             rasterRenderGroup: createGroup(device, "render output group for raster pass", layouts.rasterRenderGroupLayout,
                 ...whole(depthBuffer, offsetBuffer), absolutePositionTexture.createView(), uvTexture.createView()),
-            rasterGeometryGroup: createGroup(device, "bind group for raster geometry pass", layouts.rasterGeometryGroupLayout, triangles),
-            rasterDynamicGroup: createGroup(device, "dynamic binding group for raster pass", layouts.rasterDynamicGroupLayout, ...whole(...uniforms), ...instances),
             computeRenderGroup: createGroup(device, "render input group for compute pass", layouts.computeRenderGroupLayout,
                 computeTarget, ...whole(offsetBuffer), absolutePositionTexture.createView(), uvTexture.createView()),
+            canvasGroup: createGroup(device, "render input group for canvas pass", layouts.canvasGroupLayout, canvasIn.createView({ dimension: "2d" }), canvasTarget.createView()),
+            // Create buffer groups with static buffers
+            rasterGeometryGroup: createGroup(device, "bind group for raster geometry pass", layouts.rasterGeometryGroupLayout, triangles),
+            computeGeometryGroup: createGroup(device, "bind group for compute geometry pass", layouts.computeGeometryGroupLayout,
+                triangles, managers.BVHGPUManager.gpuResource, managers.boundingVertexGPUManager.gpuResource, ...geometryResources),
             computeTextureGroup: createGroup(device, "bind group for compute texture pass", layouts.computeTextureGroupLayout,
                 managers.textureDataGPUManager.gpuResource, ...whole(managers.textureInstanceGPUManager.gpuResource),
                 managers.environmentMapGPUManager.gpuResource, managers.environmentMapGPUManager.gpuSampler, ...textureResources),
-            computeGeometryGroup: createGroup(device, "bind group for compute geometry pass", layouts.computeGeometryGroupLayout,
-                triangles, managers.BVHGPUManager.gpuResource, managers.boundingVertexGPUManager.gpuResource, ...geometryResources),
+            // Create buffer groups with dynamic buffers
+            rasterDynamicGroup: createGroup(device, "dynamic binding group for raster pass", layouts.rasterDynamicGroupLayout, ...whole(...uniforms), ...instances),
             computeDynamicGroup: createGroup(device, "dynamic binding group for compute pass", layouts.computeDynamicGroupLayout,
                 ...whole(...uniforms, managers.lightGPUManager.gpuResource), ...instances,
                 ...whole(managers.instanceMaterialGPUManager.gpuResource, managers.instanceBVHGPUManager.gpuResource, managers.instanceBoundingVertexGPUManager.gpuResource)),
-            canvasGroup: createGroup(device, "render input group for canvas pass", layouts.canvasGroupLayout, canvasIn.createView({ dimension: "2d" }), canvasTarget.createView()),
             postDynamicGroup: createGroup(device, "dynamic binding group for post processing passes", layouts.postDynamicGroupLayout, ...whole(...uniforms))
         };
     }

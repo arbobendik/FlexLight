@@ -47,6 +47,14 @@ export abstract class Renderer {
     abstract render(): void;
     abstract halt(): boolean;
 
+    protected releaseGPUBuffers(): void {
+        const { instanceUintManager, instanceTransformManager, instanceMaterialManager, instanceBVHManager, instanceBoundingVertexManager, lightManager, lightTreeManager } = this.scene;
+        for (const manager of [
+            Prototype.triangleManager, Prototype.BVHManager, Prototype.boundingVertexManager, Texture.textureInstanceBufferManager, Texture.textureDataBufferManager,
+            instanceUintManager, instanceTransformManager, instanceMaterialManager, instanceBVHManager, instanceBoundingVertexManager, lightManager, lightTreeManager
+        ]) manager.releaseGPUBuffer();
+    }
+
     // Whether objects, materials, textures, lights or bounces changed since the last call. The scene's buffers are uploaded in
     // every frame, so their content tells. Not of a new environment map, which the renderers load anew themselves
     protected sceneChanged(): boolean {
