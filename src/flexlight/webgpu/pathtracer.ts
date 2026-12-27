@@ -1,5 +1,5 @@
 import { RendererType } from "../common/renderer.js";
-import { FLOAT_TEXTURE, RendererWGPU, SharedBindGroupLayouts, SharedGPUBufferManagers, SharedPipelines, UINT_LAYERS, WebGPUReferences } from "./renderer-webgpu.js";
+import { FLOAT_TEXTURE, RendererWGPU, SharedBindGroupLayouts, SharedGPUBufferManagers, SharedPipelines, SharedSizedResources, UINT_LAYERS, WebGPUReferences } from "./renderer-webgpu.js";
 import { Scene } from "../common/scene/scene.js";
 import { Camera } from "../common/scene/camera.js";
 import { Config } from "../common/config.js";
@@ -8,10 +8,7 @@ import { EnvironmentMap } from "../common/scene/environment-map.js";
 import { BufferToRGBA } from "./buffer-to-gpu/buffer-to-rgba.js";
 // import { AlbedoTexture, EmissiveTexture, MetallicTexture, NormalTexture, RoughnessTexture, Texture } from "../common/scene/texture.js";
 import { Matrix, moore_penrose, POW32M1, Vector, vector_scale } from "../common/lib/math.js";
-import { AntialiasingModule } from "./antialiasing/antialiasing-module.js";
-import { WebGPUAntialiasingType } from "./antialiasing/antialiasing-module.js";
 
-import { FXAA } from "./antialiasing/fxaa.js";
 import { TAA } from "./antialiasing/taa.js";
 import { ReSTIR, ReSTIRResources } from "./restir.js";
 import { TriangleEmission } from "./triangle-emission.js";
@@ -51,13 +48,7 @@ interface PathTracerPipelines extends SharedPipelines {
 }
 
 
-interface CanvasSizeDependentResources {
-  depthBuffer: GPUBuffer;
-  offsetBuffer: GPUBuffer;
-  absolutePositionTexture: GPUTexture;
-  uvTexture: GPUTexture;
-
-  canvasIn: GPUTexture;
+interface CanvasSizeDependentResources extends SharedSizedResources {
   shiftTargetFloat: GPUTexture | undefined;
   shiftTargetUint: GPUTexture | undefined;
   accumulatedTargetFloat: GPUTexture | undefined;
@@ -107,7 +98,6 @@ interface EngineState {
   sky: boolean;
   environmentMap: EnvironmentMap | undefined;
   renderResolution: number;
-  antialiasing: WebGPUAntialiasingType;
 }
 
 // let rasterRenderFormats = ["rgba32float", "rg32float"];
@@ -123,7 +113,6 @@ export class PathTracerWGPU extends RendererWGPU {
   private isSized: boolean = false;
   
   private canvasSizeDependentResources: CanvasSizeDependentResources | undefined;
-  private antialiasingModule: AntialiasingModule | undefined;
   private restir: ReSTIR | undefined;
   // Mean emission of emissive textures being computed, the frames held back until it is read back
   private triangleEmissionPass: Promise<void> | undefined;
@@ -136,7 +125,7 @@ export class PathTracerWGPU extends RendererWGPU {
   private framesAtRest: number = 0;
   private engineState: EngineState = {
     temporal: false, restir: false, translucent: false, sheen: false, anisotropic: false, coat: false, dispersion: false, transmission: false, metallic: false, roughGlass: false, relief: false, areaLights: false, emissiveTexture: false, roughnessTexture: false, metallicTexture: false, lamps: true, absorption: false, straightThrough: false, clearTexels: false, sky: true,
-    environmentMap: undefined, renderResolution: 0, antialiasing: undefined
+    environmentMap: undefined, renderResolution: 0
   };
 
   // The two compute pipelines last asked for by entry point and constants, once they are ready too, and the device they are of
@@ -165,23 +154,8 @@ export class PathTracerWGPU extends RendererWGPU {
 
   private resize (device: GPUDevice): void {
     this.isSized = true;
-    let width = Math.round(this.canvas.clientWidth * this.config.renderResolution);
-    let height = Math.round(this.canvas.clientHeight * this.config.renderResolution);
-
-    this.canvas.width = width;
-    this.canvas.height = height;
-
-    // Free old textures and buffers if they exist
-    if (this.canvasSizeDependentResources) for (let [_key, resource] of Object.entries(this.canvasSizeDependentResources)) try { resource.destroy(); } catch {}
-
-    // Create new textures and buffers
-    const depthBuffer = device.createBuffer({ size: height * width * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    const offsetBuffer = device.createBuffer({ size: width * height * 2 * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-
-    const absolutePositionTexture = device.createTexture({ size: [width, height], format: "rgba32float", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
-    const uvTexture = device.createTexture({ size: [width, height], format: "rg32float", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
-    // Init temporal render texture
-    const canvasIn = device.createTexture({ size: [width, height], format: "rgba32float", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
+    const shared = this.createSharedSizedResources(device, this.canvasSizeDependentResources);
+    const { width, height } = this.canvas;
 
     let temporalIn: GPUTexture | undefined = undefined;
     let shiftTargetFloat: GPUTexture | undefined = undefined;
@@ -215,8 +189,7 @@ export class PathTracerWGPU extends RendererWGPU {
 
     // Create new canvas size dependent resources
     this.canvasSizeDependentResources = {
-      depthBuffer, offsetBuffer, absolutePositionTexture, uvTexture, canvasIn,
-      temporalIn, shiftTargetFloat, shiftTargetUint, accumulatedTargetFloat, accumulatedTargetUint, shiftTargetState, accumulatedTargetState, shiftLock, restirResources
+      ...shared, temporalIn, shiftTargetFloat, shiftTargetUint, accumulatedTargetFloat, accumulatedTargetUint, shiftTargetState, accumulatedTargetState, shiftLock, restirResources
     }
   }
   
@@ -422,22 +395,7 @@ export class PathTracerWGPU extends RendererWGPU {
       }, 1000 / this.fpsLimit);
     });
     
-    // Swap antialiasing program if needed
-    // console.log (this.engineState.antialiasing, this.config.antialiasing);
-    if (this.engineState.antialiasing !== this.config.antialiasing) {
-      // Use internal antialiasing variable for actual state of antialiasing.
-      this.engineState.antialiasing = this.config.antialiasing;
-      switch (this.config.antialiasing) {
-        case "fxaa":
-          this.antialiasingModule = new FXAA(device, this.canvas);
-          break;
-        case "taa":
-          this.antialiasingModule = new TAA(device, this.canvas);
-          break;
-        default:
-          this.antialiasingModule = undefined;
-      }
-    }
+    this.swapAntialiasing(device);
     // Update scene buffers on CPU and sync to GPU
     const totalTriangleCount: number = this.scene.updateBuffers();
     // The light BVH waits for the mean emission of emissive textures, frames hold back until it is computed anew
