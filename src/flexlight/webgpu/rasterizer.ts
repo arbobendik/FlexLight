@@ -1,7 +1,7 @@
 
 
 import { RendererType } from "../common/renderer.js";
-import { RendererWGPU, SharedBindGroupLayouts, SharedGPUBufferManagers, WebGPUReferences } from "./renderer-webgpu.js";
+import { RendererWGPU, SharedBindGroupLayouts, SharedGPUBufferManagers, SharedPipelines, WebGPUReferences } from "./renderer-webgpu.js";
 import { Scene } from "../common/scene/scene.js";
 import { Camera } from "../common/scene/camera.js";
 import { Config } from "../common/config.js";
@@ -17,31 +17,17 @@ import { TAA } from "./antialiasing/taa.js";
 
 // Ignore all shader imports, the bundler will handle them as intended.
 // @ts-ignore
-import PathtracerDepthShader from './shaders/pathtracer-depth.wgsl';
-// @ts-ignore
-import UniformsSource from './shaders/uniforms.wgsl';
-// @ts-ignore
-import PathtracerRasterShader from './shaders/pathtracer-raster.wgsl';
-// @ts-ignore
 import FlexKernelsShader from './shaders/flexkernels/pathtracer.wgsl';
 // @ts-ignore
 import SceneSource from './shaders/scene.wgsl';
 // @ts-ignore
 import RasterizerComputeSource from './shaders/rasterizer-compute.wgsl';
-// @ts-ignore
-import PathtracerCanvasShader from './shaders/canvas.wgsl';
-// @ts-ignore
-import TonemapSource from './shaders/tonemap.wgsl';
 // WGSL has no includes, the shared kernels, the material and the scene precede the rasterizer's shader
 const RASTERIZER_COMPUTE_SHADER = FlexKernelsShader + SceneSource + RasterizerComputeSource;
 
 
-interface RasterizerPipelines {
-  depthPipeline: GPURenderPipeline;
-  rasterPipeline: GPURenderPipeline;
-
+interface RasterizerPipelines extends SharedPipelines {
   computePipeline: GPUComputePipeline;
-  canvasPipeline: GPUComputePipeline;
 }
 
 
@@ -128,15 +114,11 @@ export class RasterizerWGPU extends RendererWGPU {
 
   private createPipelines(device: GPUDevice, bindGroupLayouts: SharedBindGroupLayouts): RasterizerPipelines {
     // Init pipelines
-    const depthPipeline = this.createRenderPipeline(device, UniformsSource + PathtracerDepthShader, "depth pipeline", bindGroupLayouts.depthGroupLayout, bindGroupLayouts.rasterGeometryGroupLayout, bindGroupLayouts.rasterDynamicGroupLayout);
-    const rasterPipeline = this.createRenderPipeline(device, UniformsSource + PathtracerRasterShader, "raster pipeline", bindGroupLayouts.rasterRenderGroupLayout, bindGroupLayouts.rasterGeometryGroupLayout, bindGroupLayouts.rasterDynamicGroupLayout);
     // Light's bounces between facets compiled in for a scene with such a material alone
     const computePipeline = this.createComputePipeline(device, `const ROUGH_GLASS: bool = ${this.engineState.roughGlass};\n` + given(RASTERIZER_COMPUTE_SHADER, { CLEAR_TEXELS: this.engineState.clearTexels }), "compute pipeline",
       bindGroupLayouts.computeRenderGroupLayout, bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout);
-    // Pipeline for rendering to canvas
-    const canvasPipeline = this.createComputePipeline(device, TonemapSource + PathtracerCanvasShader, "canvas pipeline", bindGroupLayouts.canvasGroupLayout, bindGroupLayouts.postDynamicGroupLayout);
     
-    return { depthPipeline, rasterPipeline, computePipeline, canvasPipeline };
+    return { ...this.createSharedPipelines(device, bindGroupLayouts), computePipeline };
   }
   
   private prepareEngine(device: GPUDevice, context: GPUCanvasContext) {
