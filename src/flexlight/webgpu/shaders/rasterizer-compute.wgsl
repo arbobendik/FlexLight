@@ -1,37 +1,5 @@
-// FlexKernels' blue-noise tensor, not bound in FlexLight yet: every draw takes its white noise
-fn fkBlueNoise(x: u32, y: u32, t: u32) -> u32 { return 4294967295u; }
-fn fkBlueNoiseSize() -> u32 { return 512u; }
-
-const TRIANGLE_SIZE: u32 = 6u;
-
-const INSTANCE_UINT_SIZE: u32 = 9u;
-
-const TEXTURE_INSTANCE_SIZE: u32 = 4u;
-
-// const INSTANCE_TRANSFORM_SIZE: u32 = 1u;
-// const INSTANCE_MATERIAL_SIZE: u32 = 11u;
-
-const BVH_TRIANGLE_SIZE: u32 = 1u;
-const BVH_INSTANCE_SIZE: u32 = 3u;
-
-const TRIANGLE_BOUNDING_VERTICES_SIZE: u32 = 5u;
-const INSTANCE_BOUNDING_VERTICES_SIZE: u32 = 3u;
-
-// const ZERO_FLOAT: f16 = 0.0;
-
-const PI: f32 = 3.141592653589793;
-const POW32: f32 = 4294967296.0;
-const UINT_MAX: u32 = 4294967295u;
-const UINT_MAX_M1: u32 = 4294967294u;
-const BIAS: f32 = 0.0000152587890625;
 const INV_PI: f32 = 0.3183098861837907;
-const INV_255: f32 = 0.00392156862745098;
 
-
-struct Transform {
-    rotation: mat3x3<f32>,
-    shift: vec3<f32>,
-};
 
 struct UniformFloat {
     view_matrix: mat3x3<f32>,
@@ -59,31 +27,6 @@ struct UniformUint {
     frame: u32,
 };
 
-@group(0) @binding(0) var compute_out: texture_storage_2d_array<rgba32float, write>;
-@group(0) @binding(1) var<storage, read> texture_offset: array<u32>;
-@group(0) @binding(2) var texture_absolute_position: texture_2d<f32>;
-@group(0) @binding(3) var texture_uv: texture_2d<f32>;
-// ComputeTextureBindGroup
-@group(1) @binding(0) var texture_data: texture_2d_array<u32>;
-@group(1) @binding(1) var<storage, read> texture_instance: array<u32>;
-// textureSample(hdri_map, hdri_sampler, direction * vec3f(1, 1, -1));
-@group(1) @binding(2) var environment_map: texture_2d<f32>;
-@group(1) @binding(3) var environment_map_sampler: sampler;
-// ComputeGeometryBindGroup
-@group(2) @binding(0) var triangles: texture_2d_array<f32>;
-@group(2) @binding(1) var triangle_bvh: texture_2d_array<u32>;
-@group(2) @binding(2) var triangle_bounding_vertices: texture_2d_array<f32>;
-
-// ComputeDynamicBindGroup
-@group(3) @binding(0) var<uniform> uniforms_float: UniformFloat;
-@group(3) @binding(1) var<uniform> uniforms_uint: UniformUint;
-@group(3) @binding(2) var<storage, read> lights: array<Light>;
-
-@group(3) @binding(3) var<storage, read> instance_uint: array<u32>;
-@group(3) @binding(4) var<storage, read> instance_transform: array<Transform>;
-@group(3) @binding(5) var<storage, read> instance_material: array<Material>;
-@group(3) @binding(6) var<storage, read> instance_bvh: array<u32>;
-@group(3) @binding(7) var<storage, read> instance_bounding_vertices: array<vec4<f32>>;
 
 struct Hit {
     uv: vec2<f32>,
@@ -91,7 +34,6 @@ struct Hit {
     instance_index: u32,
     triangle_index: u32
 };
-
 
 
 fn fresnelSchlick(f0: vec3<f32>, cos_theta: f32) -> vec3<f32> {
@@ -226,7 +168,6 @@ fn sample(material: Material, camera_ray: Ray, init_random_state: u32, smooth_n:
             color_for_light = lobeSum(&throughputs, &pdfs, 0.0f, false) * brightness;
             light_dir = dir;
         }
-
 
 
         let color_intensity: f32 = rgb_to_greyscale(color_for_light);
