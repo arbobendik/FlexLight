@@ -1,5 +1,5 @@
 import { RendererType } from "../common/renderer.js";
-import { columns, encodeCompute, FLOAT_TEXTURE, RendererWGPU, SharedBindGroupLayouts, SharedGPUBufferManagers, SharedPipelines, SharedSizedResources, UINT_LAYERS, WebGPUReferences } from "./renderer-webgpu.js";
+import { columns, createGroup, createLayout, encodeCompute, FLOAT_LAYERS, FLOAT_TEXTURE, READ_STORAGE, RendererWGPU, SharedBindGroupLayouts, SharedGPUBufferManagers, SharedPipelines, SharedSizedResources, UINT_LAYERS, UINT_TEXTURE, UNIFORM, WebGPUReferences, whole, WRITE_STORAGE, written } from "./renderer-webgpu.js";
 import { Scene } from "../common/scene/scene.js";
 import { Camera } from "../common/scene/camera.js";
 import { Config } from "../common/config.js";
@@ -211,43 +211,24 @@ export class PathTracerWGPU extends RendererWGPU {
     // let reprojectGroupLayout: GPUBindGroupLayout | undefined = undefined;
     let temporalDynamicGroupLayout: GPUBindGroupLayout | undefined = undefined;
     if (this.engineState.temporal) {
-      shiftGroupLayout = device.createBindGroupLayout({
-        entries: [
-          { binding: 0, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float", viewDimension: "2d-array" } },
-          { binding: 1, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "uint", viewDimension: "2d-array" } },
-          { binding: 2, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "rgba32float", viewDimension: "2d-array" } },
-          { binding: 3, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "rgba32uint", viewDimension: "2d-array" } },
-          // { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },
-          { binding: 4, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float", viewDimension: "2d" } }, 
-          { binding: 5, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },
-          { binding: 6, visibility: GPUShaderStage.COMPUTE, buffer: { type: "storage" } },
-          { binding: 7, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "uint", viewDimension: "2d" } },
-          { binding: 8, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "r32uint", viewDimension: "2d" } }
-        ]
-      });
+      const { COMPUTE } = GPUShaderStage;
+      shiftGroupLayout = createLayout(device, COMPUTE,
+        FLOAT_LAYERS, UINT_LAYERS, written("rgba32float", "2d-array"), written("rgba32uint", "2d-array"),
+        // READ_STORAGE,
+        FLOAT_TEXTURE, READ_STORAGE, WRITE_STORAGE, UINT_TEXTURE, written("r32uint")
+      );
 
-      const averageGroupLayout = (format: GPUTextureFormat): GPUBindGroupLayout => device.createBindGroupLayout({
-        entries: [
-          { binding: 0, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float", viewDimension: "2d-array" } },
-          { binding: 1, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float", viewDimension: "2d-array" } },
-          { binding: 2, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "uint", viewDimension: "2d-array" } },
-          { binding: 3, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "rgba32float", viewDimension: "2d-array" } },
-          { binding: 4, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "rgba32uint", viewDimension: "2d-array" } },
-          { binding: 5, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format, viewDimension: "2d" } },
-          { binding: 6, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "uint", viewDimension: "2d" } },
-          { binding: 7, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "r32uint", viewDimension: "2d" } }
-        ]
-      });
+      const averageGroupLayout = (format: GPUTextureFormat): GPUBindGroupLayout => createLayout(device, COMPUTE,
+        FLOAT_LAYERS, FLOAT_LAYERS, UINT_LAYERS, written("rgba32float", "2d-array"), written("rgba32uint", "2d-array"), written(format), UINT_TEXTURE, written("r32uint")
+      );
       selectiveAverageGroupLayout = averageGroupLayout("rgba32float");
       drawnAverageGroupLayout = averageGroupLayout("rgba8unorm");
 
-      temporalDynamicGroupLayout = device.createBindGroupLayout({
-        entries: [
-          { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: "uniform" } },          // uniforms
-          { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "uniform" } },          // uniforms
-          { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } } // instance transforms
-        ]
-      });
+      temporalDynamicGroupLayout = createLayout(device, COMPUTE,
+        UNIFORM,      // uniforms
+        UNIFORM,      // uniforms
+        READ_STORAGE  // instance transforms
+      );
     }
 
     return {
@@ -440,45 +421,23 @@ export class PathTracerWGPU extends RendererWGPU {
       let temporalTargetView = this.antialiasingModule ? this.antialiasingModule.textureInView : canvasTarget.createView();
       // console.log(temporalTargetView);
       if (!temporalTargetView) throw new Error("Could not create temporal target view.");
+      const sized = this.canvasSizeDependentResources;
+      // The array views of a float and of a uint target
+      const layers = (texture: GPUTexture, arrayLayerCount: number): GPUTextureView => texture.createView({ dimension: "2d-array", arrayLayerCount });
+      const accumulated = [layers(sized.accumulatedTargetFloat!, 1), layers(sized.accumulatedTargetUint!, 2)], shifted = [layers(sized.shiftTargetFloat!, 1), layers(sized.shiftTargetUint!, 2)];
       // Create shift group with array views
-      shiftGroup = device.createBindGroup({ 
-        label: "bind group for motion correction pass", layout: bindGroupLayouts.shiftGroupLayout!, 
-        entries: [
-          { binding: 0, resource: this.canvasSizeDependentResources!.accumulatedTargetFloat!.createView({ dimension: "2d-array", arrayLayerCount: 1 }) },
-          { binding: 1, resource: this.canvasSizeDependentResources!.accumulatedTargetUint!.createView({ dimension: "2d-array", arrayLayerCount: 2 }) },
-          { binding: 2, resource: this.canvasSizeDependentResources!.shiftTargetFloat!.createView({ dimension: "2d-array", arrayLayerCount: 1 }) },
-          { binding: 3, resource: this.canvasSizeDependentResources!.shiftTargetUint!.createView({ dimension: "2d-array", arrayLayerCount: 2 }) },
-          // { binding: 4, resource: { buffer: this.canvasSizeDependentResources!.depthBuffer } },
-          { binding: 4, resource: this.canvasSizeDependentResources!.absolutePositionTexture.createView() },
-          { binding: 5, resource: { buffer: this.canvasSizeDependentResources!.offsetBuffer } },
-          { binding: 6, resource: { buffer: this.canvasSizeDependentResources!.shiftLock! } },
-          { binding: 7, resource: this.canvasSizeDependentResources!.accumulatedTargetState!.createView() },
-          { binding: 8, resource: this.canvasSizeDependentResources!.shiftTargetState!.createView() }
-        ]
-      });
+      shiftGroup = createGroup(device, "bind group for motion correction pass", bindGroupLayouts.shiftGroupLayout!,
+        ...accumulated, ...shifted,
+        // { buffer: sized.depthBuffer },
+        sized.absolutePositionTexture.createView(), ...whole(sized.offsetBuffer, sized.shiftLock!), sized.accumulatedTargetState!.createView(), sized.shiftTargetState!.createView()
+      );
       // Create selective average group with array views
-      selectiveAverageGroup = device.createBindGroup({ 
-        label: "bind group accumulation pass", layout: this.antialiasingModule ? bindGroupLayouts.selectiveAverageGroupLayout! : bindGroupLayouts.drawnAverageGroupLayout!, 
-        entries: [
-          { binding: 0, resource: this.canvasSizeDependentResources!.temporalIn!.createView({ dimension: "2d-array", arrayLayerCount: 2 }) },
-          { binding: 1, resource: this.canvasSizeDependentResources!.shiftTargetFloat!.createView({ dimension: "2d-array", arrayLayerCount: 1 }) },
-          { binding: 2, resource: this.canvasSizeDependentResources!.shiftTargetUint!.createView({ dimension: "2d-array", arrayLayerCount: 2 }) },
-          { binding: 3, resource: this.canvasSizeDependentResources!.accumulatedTargetFloat!.createView({ dimension: "2d-array", arrayLayerCount: 1 }) },
-          { binding: 4, resource: this.canvasSizeDependentResources!.accumulatedTargetUint!.createView({ dimension: "2d-array", arrayLayerCount: 2 }) },
-          { binding: 5, resource: temporalTargetView },
-          { binding: 6, resource: this.canvasSizeDependentResources!.shiftTargetState!.createView() },
-          { binding: 7, resource: this.canvasSizeDependentResources!.accumulatedTargetState!.createView() }
-        ] 
-      });
+      selectiveAverageGroup = createGroup(device, "bind group accumulation pass", this.antialiasingModule ? bindGroupLayouts.selectiveAverageGroupLayout! : bindGroupLayouts.drawnAverageGroupLayout!,
+        layers(sized.temporalIn!, 2), ...shifted, ...accumulated, temporalTargetView, sized.shiftTargetState!.createView(), sized.accumulatedTargetState!.createView()
+      );
 
-      temporalDynamicGroup = device.createBindGroup({
-        label: "dynamic binding group for temporal pass", layout: bindGroupLayouts.temporalDynamicGroupLayout!,
-        entries: [
-          { binding: 0, resource: { buffer: uniformFloatBuffer } },
-          { binding: 1, resource: { buffer: uniformUintBuffer } },
-          { binding: 2, resource: { buffer: gpuBufferManagers.instanceTransformGPUManager.gpuResource } }
-        ]
-      });
+      temporalDynamicGroup = createGroup(device, "dynamic binding group for temporal pass", bindGroupLayouts.temporalDynamicGroupLayout!,
+        ...whole(uniformFloatBuffer, uniformUintBuffer, gpuBufferManagers.instanceTransformGPUManager.gpuResource));
     }
 
     if (this.antialiasingModule) this.antialiasingModule.createBindGroup(this.canvasSizeDependentResources!.canvasIn);
