@@ -1,5 +1,5 @@
 import { RendererType } from "../common/renderer.js";
-import { columns, FLOAT_TEXTURE, RendererWGPU, SharedBindGroupLayouts, SharedGPUBufferManagers, SharedPipelines, SharedSizedResources, UINT_LAYERS, WebGPUReferences } from "./renderer-webgpu.js";
+import { columns, encodeCompute, FLOAT_TEXTURE, RendererWGPU, SharedBindGroupLayouts, SharedGPUBufferManagers, SharedPipelines, SharedSizedResources, UINT_LAYERS, WebGPUReferences } from "./renderer-webgpu.js";
 import { Scene } from "../common/scene/scene.js";
 import { Camera } from "../common/scene/camera.js";
 import { Config } from "../common/config.js";
@@ -440,7 +440,7 @@ export class PathTracerWGPU extends RendererWGPU {
     let selectiveAverageGroup: GPUBindGroup | undefined;
     // let reprojectGroup: GPUBindGroup | undefined;
     let temporalDynamicGroup: GPUBindGroup | undefined;
-    
+
     if (this.engineState.temporal) {
       let temporalTargetView = this.antialiasingModule ? this.antialiasingModule.textureInView : canvasTarget.createView();
       // console.log(temporalTargetView);
@@ -566,103 +566,36 @@ export class PathTracerWGPU extends RendererWGPU {
     // Command encoders record commands for the GPU to execute.
     let commandEncoder = device.createCommandEncoder();
 
-    commandEncoder.clearBuffer(this.canvasSizeDependentResources.depthBuffer);
-    commandEncoder.clearBuffer(this.canvasSizeDependentResources.offsetBuffer);
-    // if (this.canvasSizeDependentResources.shiftLock) commandEncoder.clearBuffer(this.canvasSizeDependentResources.shiftLock);
-
-    // All rendering commands happen in a render pass
-    let depthEncoder = commandEncoder.beginRenderPass(renderPassDescriptor);
-    // Set the pipeline to use when drawing
-    depthEncoder.setPipeline(pipelines.depthPipeline);
-    // Set storage buffers for rester pass
-    depthEncoder.setBindGroup(0, groups.depthGroup);
-    depthEncoder.setBindGroup(1, groups.rasterGeometryGroup);
-    depthEncoder.setBindGroup(2, groups.rasterDynamicGroup);
-    // Draw vertices using the previously set pipeline
-    depthEncoder.draw(3, totalTriangleCount);
-    // End the render pass
-    depthEncoder.end();
-
-    
-
-    
-    // All rendering commands happen in a render pass
-    let renderEncoder = commandEncoder.beginRenderPass(renderPassDescriptor);
-    // Set the pipeline to use when drawing
-    renderEncoder.setPipeline(pipelines.rasterPipeline);
-    // Set storage buffers for rester pass
-    renderEncoder.setBindGroup(0, groups.rasterRenderGroup);
-    renderEncoder.setBindGroup(1, groups.rasterGeometryGroup);
-    renderEncoder.setBindGroup(2, groups.rasterDynamicGroup);
-    // Draw vertices using the previously set pipeline
-    renderEncoder.draw(3, totalTriangleCount);
-    // End the render pass
-    renderEncoder.end();
-
+    this.encodeRaster(commandEncoder, renderPassDescriptor, this.canvasSizeDependentResources, pipelines, groups, totalTriangleCount);
 
     if (this.engineState.temporal) {
-      let shiftEncoder = commandEncoder.beginComputePass();
-      // Set the storage buffers and textures for compute pass
-      shiftEncoder.setPipeline(pipelines.shiftPipeline!);
-      shiftEncoder.setBindGroup(0, shiftGroup);
-      shiftEncoder.setBindGroup(1, temporalDynamicGroup);
-      shiftEncoder.dispatchWorkgroups(clusterDims.x, clusterDims.y);
-      // End motion correction pass
-      shiftEncoder.end();
+      // Motion correction pass
+      encodeCompute(commandEncoder, pipelines.shiftPipeline!, clusterDims, shiftGroup, temporalDynamicGroup);
     }
-    
 
-    let computeClusterDims: Vector<2> = new Vector(Math.ceil(this.canvas.width / 8), Math.ceil(this.canvas.height / 8));
-    
     if (this.restir) {
       const { offsetBuffer, absolutePositionTexture, uvTexture, restirResources } = this.canvasSizeDependentResources;
       this.restir.encode(commandEncoder, computeTargetView, offsetBuffer, absolutePositionTexture, uvTexture, restirResources!, [groups.computeTextureGroup, groups.computeGeometryGroup, groups.computeDynamicGroup], this.canvas.width, this.canvas.height, sceneChanged);
     } else {
       // Run compute shader
-      let computeEncoder = commandEncoder.beginComputePass();
-      // Set the storage buffers and textures for compute pass
-      computeEncoder.setPipeline(pipelines.computePipeline!);
-      computeEncoder.setBindGroup(0, groups.computeRenderGroup);
-      computeEncoder.setBindGroup(1, groups.computeTextureGroup);
-      computeEncoder.setBindGroup(2, groups.computeGeometryGroup);
-      computeEncoder.setBindGroup(3, groups.computeDynamicGroup);
-      computeEncoder.dispatchWorkgroups(computeClusterDims.x, computeClusterDims.y);
-      // End compute pass
-      computeEncoder.end();
+      encodeCompute(commandEncoder, pipelines.computePipeline!, clusterDims, groups.computeRenderGroup, groups.computeTextureGroup, groups.computeGeometryGroup, groups.computeDynamicGroup);
     }
 
     // Execute temporal pass if activated
     if (this.engineState.temporal) {
-      let selectiveAverageEncoder = commandEncoder.beginComputePass();
-      // Set the storage buffers and textures for compute pass
       if (this.antialiasingModule) pipelines.selectiveAveragePipeline ??= this.createComputePipeline(device, averageShader(false), "selective average pipeline", bindGroupLayouts.selectiveAverageGroupLayout!, bindGroupLayouts.temporalDynamicGroupLayout!);
-      selectiveAverageEncoder.setPipeline(this.antialiasingModule ? pipelines.selectiveAveragePipeline! : pipelines.drawnAveragePipeline!);
-      selectiveAverageEncoder.setBindGroup(0, selectiveAverageGroup);
-      selectiveAverageEncoder.setBindGroup(1, temporalDynamicGroup);
-      selectiveAverageEncoder.dispatchWorkgroups(clusterDims.x, clusterDims.y);
-
-      selectiveAverageEncoder.end();
+      encodeCompute(commandEncoder, this.antialiasingModule ? pipelines.selectiveAveragePipeline! : pipelines.drawnAveragePipeline!, clusterDims, selectiveAverageGroup, temporalDynamicGroup);
     }
-    
+
     if (this.antialiasingModule) {
       this.antialiasingModule.renderFrame(commandEncoder);
     }
 
-    
     // The average has drawn on the canvas already where nothing reads it
     if (!this.engineState.temporal || this.antialiasingModule) {
-      let canvasEncoder = commandEncoder.beginComputePass();
-      // Set the storage buffers and textures for compute pass
-      canvasEncoder.setPipeline(pipelines.canvasPipeline);
-      canvasEncoder.setBindGroup(0, groups.canvasGroup);
-      canvasEncoder.setBindGroup(1, groups.postDynamicGroup);
-      canvasEncoder.dispatchWorkgroups(clusterDims.x, clusterDims.y);
-      // End compute pass
-      canvasEncoder.end();
+      encodeCompute(commandEncoder, pipelines.canvasPipeline, clusterDims, groups.canvasGroup, groups.postDynamicGroup);
     }
-    
-    
-    
+
     // Finish recording commands, which creates a command buffer.
     let commandBuffer = commandEncoder.finish();
     device.queue.submit([commandBuffer]);

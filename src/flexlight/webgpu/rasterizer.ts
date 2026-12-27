@@ -1,7 +1,7 @@
 
 
 import { RendererType } from "../common/renderer.js";
-import { columns, RendererWGPU, SharedBindGroupLayouts, SharedGPUBufferManagers, SharedPipelines, SharedSizedResources, WebGPUReferences } from "./renderer-webgpu.js";
+import { columns, encodeCompute, RendererWGPU, SharedBindGroupLayouts, SharedGPUBufferManagers, SharedPipelines, SharedSizedResources, WebGPUReferences } from "./renderer-webgpu.js";
 import { Scene } from "../common/scene/scene.js";
 import { Camera } from "../common/scene/camera.js";
 import { Config } from "../common/config.js";
@@ -238,63 +238,17 @@ export class RasterizerWGPU extends RendererWGPU {
     // Command encoders record commands for the GPU to execute.
     let commandEncoder = device.createCommandEncoder();
 
-    commandEncoder.clearBuffer(this.canvasSizeDependentResources.depthBuffer);
-    commandEncoder.clearBuffer(this.canvasSizeDependentResources.offsetBuffer);
-    // if (this.canvasSizeDependentResources.shiftLock) commandEncoder.clearBuffer(this.canvasSizeDependentResources.shiftLock);
-
-    // All rendering commands happen in a render pass
-    let depthEncoder = commandEncoder.beginRenderPass(renderPassDescriptor);
-    // Set the pipeline to use when drawing
-    depthEncoder.setPipeline(pipelines.depthPipeline);
-    // Set storage buffers for rester pass
-    depthEncoder.setBindGroup(0, groups.depthGroup);
-    depthEncoder.setBindGroup(1, groups.rasterGeometryGroup);
-    depthEncoder.setBindGroup(2, groups.rasterDynamicGroup);
-    // Draw vertices using the previously set pipeline
-    depthEncoder.draw(3, totalTriangleCount);
-    // End the render pass
-    depthEncoder.end();
-
-    
-    // All rendering commands happen in a render pass
-    let renderEncoder = commandEncoder.beginRenderPass(renderPassDescriptor);
-    // Set the pipeline to use when drawing
-    renderEncoder.setPipeline(pipelines.rasterPipeline);
-    // Set storage buffers for rester pass
-    renderEncoder.setBindGroup(0, groups.rasterRenderGroup);
-    renderEncoder.setBindGroup(1, groups.rasterGeometryGroup);
-    renderEncoder.setBindGroup(2, groups.rasterDynamicGroup);
-    // Draw vertices using the previously set pipeline
-    renderEncoder.draw(3, totalTriangleCount);
-    // End the render pass
-    renderEncoder.end();
+    this.encodeRaster(commandEncoder, renderPassDescriptor, this.canvasSizeDependentResources, pipelines, groups, totalTriangleCount);
 
     // Run compute shader
-    let computeEncoder = commandEncoder.beginComputePass();
-    // Set the storage buffers and textures for compute pass
-    computeEncoder.setPipeline(pipelines.computePipeline);
-    computeEncoder.setBindGroup(0, groups.computeRenderGroup);
-    computeEncoder.setBindGroup(1, groups.computeTextureGroup);
-    computeEncoder.setBindGroup(2, groups.computeGeometryGroup);
-    computeEncoder.setBindGroup(3, groups.computeDynamicGroup);
-    computeEncoder.dispatchWorkgroups(clusterDims.x, clusterDims.y);
-    // End compute pass
-    computeEncoder.end();
-    
+    encodeCompute(commandEncoder, pipelines.computePipeline, clusterDims, groups.computeRenderGroup, groups.computeTextureGroup, groups.computeGeometryGroup, groups.computeDynamicGroup);
+
     if (this.antialiasingModule) {
       this.antialiasingModule.renderFrame(commandEncoder);
     }
 
-    
-    let canvasEncoder = commandEncoder.beginComputePass();
-    // Set the storage buffers and textures for compute pass
-    canvasEncoder.setPipeline(pipelines.canvasPipeline);
-    canvasEncoder.setBindGroup(0, groups.canvasGroup);
-    canvasEncoder.setBindGroup(1, groups.postDynamicGroup);
-    canvasEncoder.dispatchWorkgroups(clusterDims.x, clusterDims.y);
-    // End compute pass
-    canvasEncoder.end();
-    
+    encodeCompute(commandEncoder, pipelines.canvasPipeline, clusterDims, groups.canvasGroup, groups.postDynamicGroup);
+
     // Finish recording commands, which creates a command buffer.
     let commandBuffer = commandEncoder.finish();
     device.queue.submit([commandBuffer]);
