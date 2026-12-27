@@ -369,7 +369,7 @@ export abstract class RendererWGPU extends Renderer {
         const { rasterGeometryGroupLayout, rasterDynamicGroupLayout } = layouts;
         return {
             depthPipeline: this.createRenderPipeline(device, UniformsSource + PathtracerVertexShader + PathtracerDepthShader, "depth pipeline", layouts.depthGroupLayout, rasterGeometryGroupLayout, rasterDynamicGroupLayout),
-            rasterPipeline: this.createRenderPipeline(device, UniformsSource + PathtracerRasterShader, "raster pipeline", layouts.rasterRenderGroupLayout, rasterGeometryGroupLayout, rasterDynamicGroupLayout),
+            rasterPipeline: this.createRenderPipeline(device, UniformsSource + PathtracerVertexShader + PathtracerRasterShader, "raster pipeline", layouts.rasterRenderGroupLayout, rasterGeometryGroupLayout, rasterDynamicGroupLayout),
             // Pipeline for rendering to canvas
             canvasPipeline: this.createComputePipeline(device, TonemapSource + PathtracerCanvasShader, "canvas pipeline", layouts.canvasGroupLayout, layouts.postDynamicGroupLayout)
         };
