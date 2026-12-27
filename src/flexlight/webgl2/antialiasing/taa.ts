@@ -1,6 +1,7 @@
 "use strict";
 
-import { Vector, vector_scale } from "../../common/lib/math";
+import { Vector } from "../../common/lib/math";
+import { FRAMES, nextJitter } from "../../common/lib/jitter";
 import { AntialiasingModule } from "./antialiasing-module";
 import { WebGPUAntialiasingType } from "../../webgpu/antialiasing/antialiasing-module";
 import { bindTextures, createFullscreenProgram } from "../program";
@@ -8,27 +9,12 @@ import { bindTextures, createFullscreenProgram } from "../program";
 // @ts-ignore
 import TAAShader from "../shaders/taa-fragment.glsl";
 
-const FRAMES: number = 8;
-
-const halton = (index: number, base: number): number => {
-    let result: number = 0;
-    let f: number = 1;
-    while (index > 0) {
-        f = f / base;
-        result = result + f * (index % base);
-        index = Math.floor(index / base);
-    }
-    return result;
-};
-
 export class TAA extends AntialiasingModule {
     readonly type: WebGPUAntialiasingType = "taa";
     private gl: WebGL2RenderingContext;
     private canvas: HTMLCanvasElement;
     private program: WebGLProgram;
     private frameIndex: number = 0;
-    // Halton sequence with base 2 for x and base 3 for y coordinate
-    private randomVecs: Array<Vector<2>> = Array.from({ length: FRAMES }, (_, i) => new Vector(halton(i, 2) - 0.5, halton(i, 3) - 0.5));
     // History of the last FRAMES frames, one per layer
     private texture: WebGLTexture;
     // Framebuffers to blit the current frame into its history layer
@@ -72,10 +58,5 @@ export class TAA extends AntialiasingModule {
         gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
 
-    // Jitter of the frame rendered next, which renderFrame will store at frameIndex + 1
-    jitter = (): Vector<2> => {
-        let frameIndex = (this.frameIndex + 1) % FRAMES;
-        let scale = 0.4 / Math.min(this.canvas.width, this.canvas.height);
-        return vector_scale(this.randomVecs[frameIndex]!, scale);
-    }
+    jitter = (): Vector<2> => nextJitter(this.frameIndex, this.canvas);
 }
