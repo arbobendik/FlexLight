@@ -60,12 +60,6 @@ interface CanvasSizeDependentResources {
 }
 
 
-interface RasterizerBindGroupLayouts extends SharedBindGroupLayouts {
-  computeGeometryGroupLayout: GPUBindGroupLayout;
-  computeTextureGroupLayout: GPUBindGroupLayout;
-  computeDynamicGroupLayout: GPUBindGroupLayout;
-  computeRenderGroupLayout: GPUBindGroupLayout;
-}
 
 
 interface RasterizerGPUBufferManagers {
@@ -155,55 +149,7 @@ export class RasterizerWGPU extends RendererWGPU {
   }
   
 
-  private createBindGroupLayouts(device: GPUDevice): RasterizerBindGroupLayouts {
-    const computeGeometryGroupLayout: GPUBindGroupLayout = device.createBindGroupLayout({
-      entries: [
-        { binding: 0, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float", viewDimension: "2d-array" } }, // prototype triangles
-        { binding: 1, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "uint", viewDimension: "2d-array" } },               // prototype bvh
-        { binding: 2, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float", viewDimension: "2d-array" } }, // prototype bounding vertices
-      ]
-    });
-
-    const computeTextureGroupLayout: GPUBindGroupLayout = device.createBindGroupLayout({
-      entries: [
-        { binding: 0, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "uint", viewDimension: "2d-array" } },               // texture data buffer
-        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },                                    // texture instance buffer
-        { binding: 2, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "float", viewDimension: "2d" } },                    // environment map
-        { binding: 3, visibility: GPUShaderStage.COMPUTE, sampler: { type: "filtering" } },                                           // environment map sampler
-      ]
-    });
-
-    const computeDynamicGroupLayout: GPUBindGroupLayout = device.createBindGroupLayout({
-      entries: [
-        { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: "uniform" } },            // uniforms
-        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "uniform" } },            // uniforms
-        { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },  // light sources
-
-        { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },  // instances uint
-        { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },  // instances transform
-        { binding: 5, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },  // instances material
-        { binding: 6, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },  // instances bvh
-        { binding: 7, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },  // instances bounding vertices
-      ]
-    });
-
-    const computeRenderGroupLayout: GPUBindGroupLayout = device.createBindGroupLayout({
-      entries: [
-        { binding: 0, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "rgba32float", viewDimension: "2d-array" } }, // output
-        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },                                                      // offset texture
-        { binding: 2, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float" } },                                              // 3d positions
-        { binding: 3, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float" } }                                               // uvs
-      ]
-    });
-
-
-    return {
-      ...this.createSharedBindGroupLayouts(device),
-      computeGeometryGroupLayout, computeTextureGroupLayout, computeDynamicGroupLayout, computeRenderGroupLayout
-    }
-  }
-
-  private createPipelines(device: GPUDevice, bindGroupLayouts: RasterizerBindGroupLayouts): RasterizerPipelines {
+  private createPipelines(device: GPUDevice, bindGroupLayouts: SharedBindGroupLayouts): RasterizerPipelines {
     // Init pipelines
     const depthPipeline = this.createRenderPipeline(device, UniformsSource + PathtracerDepthShader, "depth pipeline", bindGroupLayouts.depthGroupLayout, bindGroupLayouts.rasterGeometryGroupLayout, bindGroupLayouts.rasterDynamicGroupLayout);
     const rasterPipeline = this.createRenderPipeline(device, UniformsSource + PathtracerRasterShader, "raster pipeline", bindGroupLayouts.rasterRenderGroupLayout, bindGroupLayouts.rasterGeometryGroupLayout, bindGroupLayouts.rasterDynamicGroupLayout);
@@ -225,7 +171,7 @@ export class RasterizerWGPU extends RendererWGPU {
     this.engineState.roughGlass = this.scene.roughGlass;
     this.engineState.clearTexels = this.scene.clearTexels;
 
-    const bindGroupLayouts = this.createBindGroupLayouts(device);
+    const bindGroupLayouts = this.createSharedBindGroupLayouts(device);
     const pipelines = this.createPipelines(device, bindGroupLayouts);
     // Render passes are given attachments to write into.
     const renderPassColorAttachment: GPURenderPassColorAttachment = { view: context.getCurrentTexture().createView(), clearValue: [0, 0, 0, 0], loadOp: "clear", storeOp: "store" };
@@ -265,7 +211,7 @@ export class RasterizerWGPU extends RendererWGPU {
   // Internal render engine Functions
   private frameCycle (
     device: GPUDevice, context: GPUCanvasContext,
-    bindGroupLayouts: RasterizerBindGroupLayouts, pipelines: RasterizerPipelines,
+    bindGroupLayouts: SharedBindGroupLayouts, pipelines: RasterizerPipelines,
     renderPassDescriptor: GPURenderPassDescriptor, uniformFloatBuffer: GPUBuffer, uniformUintBuffer: GPUBuffer,
     gpuManagers: RasterizerGPUBufferManagers
   ) {
@@ -317,7 +263,7 @@ export class RasterizerWGPU extends RendererWGPU {
 
   async renderFrame (
     device: GPUDevice, context: GPUCanvasContext,
-    bindGroupLayouts: RasterizerBindGroupLayouts, pipelines: RasterizerPipelines,
+    bindGroupLayouts: SharedBindGroupLayouts, pipelines: RasterizerPipelines,
     renderPassDescriptor: GPURenderPassDescriptor, uniformFloatBuffer: GPUBuffer, uniformUintBuffer: GPUBuffer,
     gpuBufferManagers: RasterizerGPUBufferManagers
   ) {
