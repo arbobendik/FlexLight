@@ -1,5 +1,5 @@
 import { RendererType } from "../common/renderer.js";
-import { RendererWGPU, SharedBindGroupLayouts, WebGPUReferences } from "./renderer-webgpu.js";
+import { FLOAT_TEXTURE, RendererWGPU, SharedBindGroupLayouts, UINT_LAYERS, WebGPUReferences } from "./renderer-webgpu.js";
 import { Scene } from "../common/scene/scene.js";
 import { Camera } from "../common/scene/camera.js";
 import { Config } from "../common/config.js";
@@ -85,10 +85,6 @@ interface CanvasSizeDependentResources {
 
 
 interface PathTracerBindGroupLayouts extends SharedBindGroupLayouts {
-  computeGeometryGroupLayout: GPUBindGroupLayout;
-  computeTextureGroupLayout: GPUBindGroupLayout;
-  computeDynamicGroupLayout: GPUBindGroupLayout;
-  computeRenderGroupLayout: GPUBindGroupLayout;
   shiftGroupLayout: GPUBindGroupLayout | undefined;
   selectiveAverageGroupLayout: GPUBindGroupLayout | undefined;
   drawnAverageGroupLayout: GPUBindGroupLayout | undefined;
@@ -270,48 +266,6 @@ export class PathTracerWGPU extends RendererWGPU {
   
 
   private createBindGroupLayouts(device: GPUDevice): PathTracerBindGroupLayouts {
-    const computeGeometryGroupLayout: GPUBindGroupLayout = device.createBindGroupLayout({
-      entries: [
-        { binding: 0, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float", viewDimension: "2d-array" } }, // prototype triangles
-        { binding: 1, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "uint", viewDimension: "2d-array" } },               // prototype bvh
-        { binding: 2, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float", viewDimension: "2d-array" } }, // prototype bounding vertices
-        { binding: 3, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "uint", viewDimension: "2d-array" } },               // light bvh, restir_temporal then samples 13 of 16 textures
-      ]
-    });
-
-    const computeTextureGroupLayout: GPUBindGroupLayout = device.createBindGroupLayout({
-      entries: [
-        { binding: 0, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "uint", viewDimension: "2d-array" } },               // texture data buffer
-        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },                                    // texture instance buffer
-        { binding: 2, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "float", viewDimension: "2d" } },                    // environment map
-        { binding: 3, visibility: GPUShaderStage.COMPUTE, sampler: { type: "filtering" } },                                           // environment map sampler
-        { binding: 4, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float", viewDimension: "2d" } },       // environment map luminance cdf
-      ]
-    });
-
-    const computeDynamicGroupLayout: GPUBindGroupLayout = device.createBindGroupLayout({
-      entries: [
-        { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: "uniform" } },            // uniforms
-        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "uniform" } },            // uniforms
-        { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },  // light sources
-
-        { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },  // instances uint
-        { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },  // instances transform
-        { binding: 5, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },  // instances material
-        { binding: 6, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },  // instances bvh
-        { binding: 7, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },  // instances bounding vertices
-      ]
-    });
-
-    const computeRenderGroupLayout: GPUBindGroupLayout = device.createBindGroupLayout({
-      entries: [
-        { binding: 0, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "rgba32float", viewDimension: "2d-array" } }, // output
-        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },                                                      // offset texture
-        { binding: 2, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float" } },                                              // 3d positions
-        { binding: 3, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float" } },                                              // uvs
-      ]
-    });
-
     let shiftGroupLayout: GPUBindGroupLayout | undefined = undefined;
     let selectiveAverageGroupLayout: GPUBindGroupLayout | undefined = undefined;
     let drawnAverageGroupLayout: GPUBindGroupLayout | undefined = undefined;
@@ -358,8 +312,9 @@ export class PathTracerWGPU extends RendererWGPU {
     }
 
     return {
-      ...this.createSharedBindGroupLayouts(device),
-      computeGeometryGroupLayout, computeTextureGroupLayout, computeDynamicGroupLayout, computeRenderGroupLayout,
+      ...this.createSharedBindGroupLayouts(device,
+        [UINT_LAYERS],    // light bvh, restir_temporal then samples 13 of 16 textures
+        [FLOAT_TEXTURE]), // environment map luminance cdf
       shiftGroupLayout, selectiveAverageGroupLayout, drawnAverageGroupLayout, /*reprojectGroupLayout,*/ temporalDynamicGroupLayout
     }
   }

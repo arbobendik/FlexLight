@@ -18,9 +18,10 @@ type LayoutEntry = Omit<GPUBindGroupLayoutEntry, "binding" | "visibility"> & { v
 const UNIFORM: LayoutEntry = { buffer: { type: "uniform" } };
 const READ_STORAGE: LayoutEntry = { buffer: { type: "read-only-storage" } };
 const WRITE_STORAGE: LayoutEntry = { buffer: { type: "storage" } };
-const FLOAT_TEXTURE: LayoutEntry = { texture: { sampleType: "unfilterable-float", viewDimension: "2d" } };
+export const FLOAT_TEXTURE: LayoutEntry = { texture: { sampleType: "unfilterable-float", viewDimension: "2d" } };
 const FLOAT_LAYERS: LayoutEntry = { texture: { sampleType: "unfilterable-float", viewDimension: "2d-array" } };
-const written = (format: GPUTextureFormat): LayoutEntry => ({ storageTexture: { access: "write-only", format, viewDimension: "2d" } });
+export const UINT_LAYERS: LayoutEntry = { texture: { sampleType: "uint", viewDimension: "2d-array" } };
+const written = (format: GPUTextureFormat, viewDimension: "2d" | "2d-array" = "2d"): LayoutEntry => ({ storageTexture: { access: "write-only", format, viewDimension } });
 
 // A layout of entries bound in their order, for the given stages unless an entry names its own
 const createLayout = (device: GPUDevice, visibility: number, ...entries: Array<LayoutEntry>): GPUBindGroupLayout =>
@@ -31,6 +32,10 @@ export interface SharedBindGroupLayouts {
     rasterRenderGroupLayout: GPUBindGroupLayout;
     rasterGeometryGroupLayout: GPUBindGroupLayout;
     rasterDynamicGroupLayout: GPUBindGroupLayout;
+    computeGeometryGroupLayout: GPUBindGroupLayout;
+    computeTextureGroupLayout: GPUBindGroupLayout;
+    computeDynamicGroupLayout: GPUBindGroupLayout;
+    computeRenderGroupLayout: GPUBindGroupLayout;
     postDynamicGroupLayout: GPUBindGroupLayout;
     canvasGroupLayout: GPUBindGroupLayout;
 }
@@ -93,7 +98,8 @@ export abstract class RendererWGPU extends Renderer {
         return { context, device };
     }
 
-    protected createSharedBindGroupLayouts(device: GPUDevice): SharedBindGroupLayouts {
+    // Those of the prototypes and the textures with the renderer's own entries behind
+    protected createSharedBindGroupLayouts(device: GPUDevice, geometryEntries: Array<LayoutEntry> = [], textureEntries: Array<LayoutEntry> = []): SharedBindGroupLayouts {
         const { VERTEX, FRAGMENT, COMPUTE } = GPUShaderStage;
         return {
             depthGroupLayout: createLayout(device, FRAGMENT, WRITE_STORAGE),  // depth
@@ -109,6 +115,36 @@ export abstract class RendererWGPU extends Renderer {
                 { ...UNIFORM, visibility: VERTEX | FRAGMENT },  // uniforms
                 READ_STORAGE,                                   // instances uint
                 READ_STORAGE                                    // instances transform
+            ),
+            computeGeometryGroupLayout: createLayout(device, COMPUTE,
+                FLOAT_LAYERS,   // prototype triangles
+                UINT_LAYERS,    // prototype bvh
+                FLOAT_LAYERS,   // prototype bounding vertices
+                ...geometryEntries
+            ),
+            computeTextureGroupLayout: createLayout(device, COMPUTE,
+                UINT_LAYERS,                                                // texture data buffer
+                READ_STORAGE,                                               // texture instance buffer
+                { texture: { sampleType: "float", viewDimension: "2d" } },  // environment map
+                { sampler: { type: "filtering" } },                         // environment map sampler
+                ...textureEntries
+            ),
+            computeDynamicGroupLayout: createLayout(device, COMPUTE,
+                UNIFORM,        // uniforms
+                UNIFORM,        // uniforms
+                READ_STORAGE,   // light sources
+
+                READ_STORAGE,   // instances uint
+                READ_STORAGE,   // instances transform
+                READ_STORAGE,   // instances material
+                READ_STORAGE,   // instances bvh
+                READ_STORAGE    // instances bounding vertices
+            ),
+            computeRenderGroupLayout: createLayout(device, COMPUTE,
+                written("rgba32float", "2d-array"), // output
+                READ_STORAGE,                       // offset texture
+                FLOAT_TEXTURE,                      // 3d positions
+                FLOAT_TEXTURE                       // uvs
             ),
             postDynamicGroupLayout: createLayout(device, COMPUTE, UNIFORM, UNIFORM),  // uniforms
             canvasGroupLayout: createLayout(device, COMPUTE,
