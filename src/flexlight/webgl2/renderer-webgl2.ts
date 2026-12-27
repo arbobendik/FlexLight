@@ -115,17 +115,7 @@ export abstract class RendererWGL2 extends Renderer {
 
   halt = (): boolean => {
     // Unbind GPUBuffers
-    Prototype.triangleManager.releaseGPUBuffer();
-    Prototype.BVHManager.releaseGPUBuffer();
-    Prototype.boundingVertexManager.releaseGPUBuffer();
-    Texture.textureInstanceBufferManager.releaseGPUBuffer();
-    Texture.textureDataBufferManager.releaseGPUBuffer();
-    this.scene.instanceUintManager.releaseGPUBuffer();
-    this.scene.instanceTransformManager.releaseGPUBuffer();
-    this.scene.instanceMaterialManager.releaseGPUBuffer();
-    this.scene.instanceBVHManager.releaseGPUBuffer();
-    this.scene.instanceBoundingVertexManager.releaseGPUBuffer();
-    this.scene.lightManager.releaseGPUBuffer();
+    this.releaseGPUBuffers();
     // Also release environment map
     this.scene.environmentMapManager.releaseGPUBuffer();
 
