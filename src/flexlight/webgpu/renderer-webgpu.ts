@@ -20,6 +20,8 @@ import PathtracerDepthShader from './shaders/pathtracer-depth.wgsl';
 // @ts-ignore
 import UniformsSource from './shaders/uniforms.wgsl';
 // @ts-ignore
+import PathtracerVertexShader from './shaders/pathtracer-vertex.wgsl';
+// @ts-ignore
 import PathtracerRasterShader from './shaders/pathtracer-raster.wgsl';
 // @ts-ignore
 import PathtracerCanvasShader from './shaders/canvas.wgsl';
@@ -366,7 +368,7 @@ export abstract class RendererWGPU extends Renderer {
     protected createSharedPipelines(device: GPUDevice, layouts: SharedBindGroupLayouts): SharedPipelines {
         const { rasterGeometryGroupLayout, rasterDynamicGroupLayout } = layouts;
         return {
-            depthPipeline: this.createRenderPipeline(device, UniformsSource + PathtracerDepthShader, "depth pipeline", layouts.depthGroupLayout, rasterGeometryGroupLayout, rasterDynamicGroupLayout),
+            depthPipeline: this.createRenderPipeline(device, UniformsSource + PathtracerVertexShader + PathtracerDepthShader, "depth pipeline", layouts.depthGroupLayout, rasterGeometryGroupLayout, rasterDynamicGroupLayout),
             rasterPipeline: this.createRenderPipeline(device, UniformsSource + PathtracerRasterShader, "raster pipeline", layouts.rasterRenderGroupLayout, rasterGeometryGroupLayout, rasterDynamicGroupLayout),
             // Pipeline for rendering to canvas
             canvasPipeline: this.createComputePipeline(device, TonemapSource + PathtracerCanvasShader, "canvas pipeline", layouts.canvasGroupLayout, layouts.postDynamicGroupLayout)
