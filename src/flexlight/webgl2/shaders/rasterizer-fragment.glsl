@@ -46,61 +46,17 @@ SampledColor sampleLights(Material material, Ray camera_ray, uint init_random_st
         // Handle if light is an area light
         if (light.is_area_light == 1.0) {
             // CASE 0: Area ligh
-            uint instance_id = uint(light.position.x);
-            float triangle_count = light.position.y;
-
-            Random random_triangle = pcg(random_state);
-            random_state = random_triangle.state;
-
-            uint triangle_instance_offset = access_instance_uint(instance_id * INSTANCE_UINT_SIZE);
-
-            // Choose random triangle from instance
-            target = uvec2(instance_id, uint(random_triangle.value * triangle_count));
-            uint triangle_offset = triangle_instance_offset + target.y * TRIANGLE_SIZE;
-            // Fetch triangle coordinates from scene graph texture
-            vec4 t0 = access_triangle(triangle_offset);
-            vec4 t1 = access_triangle(triangle_offset + 1u);
-            vec4 t2 = access_triangle(triangle_offset + 2u);
-            vec4 t3 = access_triangle(triangle_offset + 3u);
-            vec4 t4 = access_triangle(triangle_offset + 4u);
-
-            // Fetch triangle coordinates from scene graph texture
-            Transform transform = access_instance_transform(instance_id * 2u);
-            // Assemble and transform triangle with shift.
-            mat3 t = transform.rotation * mat3(t0.xyz, vec3(t0.w, t1.xy), vec3(t1.zw, t2.x)) + mat3(transform.shift, transform.shift, transform.shift);
-
-            // Assemble and transform normals
-            // Normals by the inverse transpose of the instance's matrix, which keeps them normal under a scale that is not uniform
-            mat3 normals = transpose(access_instance_transform(instance_id * 2u + 1u).rotation) * mat3(t2.yzw, t3.xyz, vec3(t3.w, t4.xy));
-            // Compute edge vectors
-            vec3 edge1 = t[1] - t[0];
-            vec3 edge2 = t[2] - t[0];
-            // Choose random barycentric coordinates
-            Random random_value_0 = pcg(random_state);
-            Random random_value_1 = pcg(random_value_0.state);
-            random_state = random_value_1.state;
-
-            vec2 u = vec2(random_value_0.value, random_value_1.value);
-            if (u.x + u.y > 1.0) {
-                u = vec2(1.0 - u.x, 1.0 - u.y);
-            }
-            vec3 geometry_uvw = vec3(1.0 - u.x - u.y, u.x, u.y);
-            // Interpolate smooth normal
-            vec3 light_smooth_n = normalize(normals * geometry_uvw);
-            // Interpolate point on triangle
-            vec3 light_position = t * geometry_uvw;
-            // Calculate normal
-            vec3 edge_cross = cross(edge1, edge2);
-            float light_area = max(length(edge_cross) * 0.5, BIAS);
+            AreaPoint point = sampleAreaLight(light, random_state);
+            target = point.target;
             // Calculate light direction
-            vec3 dir = light_position - camera_ray.origin;
+            vec3 dir = point.position - camera_ray.origin;
             float len = length(dir);
 
             vec3 l = normalize(dir);
             // Outgoing angle at light source
-            float light_n_dot_ml = max(dot(light_smooth_n, - l), 0.0);
+            float light_n_dot_ml = max(dot(point.smooth_n, - l), 0.0);
             // Calculate brightness
-            vec3 brightness = light.color * light_area * triangle_count * light_n_dot_ml / (len * len);
+            vec3 brightness = light.color * point.area * light.position.y * light_n_dot_ml / (len * len);
             // The light across the face by the geometry normal reaches the lobes that refract or pass through
             bool refracted = dot(geometry_n, - camera_ray.unit_direction) * dot(geometry_n, l) <= 0.0;
             BSDF(camera_ray.unit_direction, l, smooth_n, shaded, eta_i, eta_o, refracted, facets, init_random_state, throughputs, pdfs);

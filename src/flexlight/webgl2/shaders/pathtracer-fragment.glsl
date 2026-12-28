@@ -420,67 +420,24 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
         // Handle if light is an area light
         if (AREA_LIGHTS && light.is_area_light == 1.0) {
             // CASE 0: Area ligh
-            uint instance_id = uint(light.position.x);
-            float triangle_count = light.position.y;
-
-            Random random_triangle = pcg(random_state);
-            random_state = random_triangle.state;
-
-            uint triangle_instance_offset = access_instance_uint(instance_id * INSTANCE_UINT_SIZE);
-
-            // Choose random triangle from instance
-            target = uvec2(instance_id, uint(random_triangle.value * triangle_count));
-            uint triangle_offset = triangle_instance_offset + target.y * TRIANGLE_SIZE;
-            // Fetch triangle coordinates from scene graph texture
-            vec4 t0 = access_triangle(triangle_offset);
-            vec4 t1 = access_triangle(triangle_offset + 1u);
-            vec4 t2 = access_triangle(triangle_offset + 2u);
-            vec4 t3 = access_triangle(triangle_offset + 3u);
-            vec4 t4 = access_triangle(triangle_offset + 4u);
-
-            // Fetch triangle coordinates from scene graph texture
-            Transform transform = access_instance_transform(instance_id * 2u);
-            // Assemble and transform triangle with shift.
-            mat3 t = transform.rotation * mat3(t0.xyz, vec3(t0.w, t1.xy), vec3(t1.zw, t2.x)) + mat3(transform.shift, transform.shift, transform.shift);
-
-            // Assemble and transform normals
-            // Normals by the inverse transpose of the instance's matrix, which keeps them normal under a scale that is not uniform
-            mat3 normals = transpose(access_instance_transform(instance_id * 2u + 1u).rotation) * mat3(t2.yzw, t3.xyz, vec3(t3.w, t4.xy));
-            // Compute edge vectors
-            vec3 edge1 = t[1] - t[0];
-            vec3 edge2 = t[2] - t[0];
-            // Choose random barycentric coordinates
-            Random random_value_0 = pcg(random_state);
-            Random random_value_1 = pcg(random_value_0.state);
-            random_state = random_value_1.state;
-
-            vec2 u = vec2(random_value_0.value, random_value_1.value);
-            if (u.x + u.y > 1.0) {
-                u = vec2(1.0 - u.x, 1.0 - u.y);
-            }
-            vec3 geometry_uvw = vec3(1.0 - u.x - u.y, u.x, u.y);
-            // Interpolate smooth normal
-            vec3 light_smooth_n = normalize(normals * geometry_uvw);
-            // Interpolate point on triangle
-            light_position = t * geometry_uvw;
-            // Calculate normal
-            vec3 edge_cross = cross(edge1, edge2);
-            float light_area = max(length(edge_cross) * 0.5, BIAS);
+            AreaPoint point = sampleAreaLight(light, random_state);
+            target = point.target;
+            light_position = point.position;
 
             // Calculate light direction, from the lifted start, as FlexKernels' walk measures its lights
             start = liftedStart(camera_ray.origin, smooth_n, geometry_n, geometry_offset, material, light_position);
             dir = light_position - start;
             // Outgoing angle at light source
-            float light_n_dot_ml = max(dot(light_smooth_n, - normalize(dir)), 0.0);
+            float light_n_dot_ml = max(dot(point.smooth_n, - normalize(dir)), 0.0);
             // Calculate intensity with respect to sampling probability of triangle and point on triangle
-            intensity = light_area * triangle_count * light_n_dot_ml;
+            intensity = point.area * light.position.y * light_n_dot_ml;
 #if EMISSIVE_TEX
-            light.color = emissionAt(target, u, light.color);
+            light.color = emissionAt(target, point.uv, light.color);
 #endif
 #if CLEAR_TEXELS
             // As the rays that meet it do, in the mean: they pass its clear texels without their light
             let_through = 1.0;
-            if (passesTexel(target.x, target.y, u)) light.color *= 1.0 - let_through;
+            if (passesTexel(target.x, target.y, point.uv)) light.color *= 1.0 - let_through;
 #endif
         } else if (light.is_area_light == 0.0) {
             // CASE 1: Point light
