@@ -1,21 +1,32 @@
 import { RendererType } from "../common/renderer.js";
-import { columns, createGroup, createLayout, encodeCompute, FLOAT_LAYERS, FLOAT_TEXTURE, READ_STORAGE, RendererWGPU, SharedBindGroupLayouts, SharedGPUBufferManagers, SharedPipelines, SharedSizedResources, UINT_LAYERS, UINT_TEXTURE, UNIFORM, WebGPUReferences, whole, WRITE_STORAGE, written } from "./renderer-webgpu.js";
+import { RendererWGPU, WebGPUReferences } from "./renderer-webgpu.js";
 import { Scene } from "../common/scene/scene.js";
 import { Camera } from "../common/scene/camera.js";
 import { Config } from "../common/config.js";
+import { Prototype } from "../common/scene/prototype.js";
 import { EnvironmentMap } from "../common/scene/environment-map.js";
 // import { Float16Array } from "../common/buffer/float-16-array.js";
+import { BufferToGPUBuffer } from "./buffer-to-gpu/buffer-to-gpubuffer.js";
 import { BufferToRGBA } from "./buffer-to-gpu/buffer-to-rgba.js";
+import { EnvironmentMapWebGPU } from "./environment-map-webgpu.js";
+import { Texture } from "../common/scene/texture.js";
 // import { AlbedoTexture, EmissiveTexture, MetallicTexture, NormalTexture, RoughnessTexture, Texture } from "../common/scene/texture.js";
-import { Matrix, moore_penrose, POW32M1, Vector } from "../common/lib/math.js";
+import { Matrix, moore_penrose, POW32M1, Vector, vector_scale } from "../common/lib/math.js";
+import { AntialiasingModule } from "./antialiasing/antialiasing-module.js";
+import { WebGPUAntialiasingType } from "./antialiasing/antialiasing-module.js";
 
+import { FXAA } from "./antialiasing/fxaa.js";
 import { TAA } from "./antialiasing/taa.js";
 import { ReSTIR, ReSTIRResources } from "./restir.js";
 import { TriangleEmission } from "./triangle-emission.js";
 
 // Ignore all shader imports, the bundler will handle them as intended.
 // @ts-ignore
+import PathtracerDepthShader from './shaders/pathtracer-depth.wgsl';
+// @ts-ignore
 import UniformsSource from './shaders/uniforms.wgsl';
+// @ts-ignore
+import PathtracerRasterShader from './shaders/pathtracer-raster.wgsl';
 import { foldProgram, PathTracerShader } from "../common/lib/fold";
 // @ts-ignore
 import PathtracerShiftShader from './shaders/pathtracer-shift.wgsl';
@@ -28,6 +39,8 @@ import PathtracerComputeSource from './shaders/pathtracer-compute.wgsl';
 // @ts-ignore
 import PathtracerSelectiveAverageShader from './shaders/pathtracer-selective-average.wgsl';
 // @ts-ignore
+import PathtracerCanvasShader from './shaders/canvas.wgsl';
+// @ts-ignore
 import TonemapSource from './shaders/tonemap.wgsl';
 // WGSL has no includes, the shared kernels, the material and the scene precede the shader of the path tracer and of ReSTIR
 // SKY compiles the sampling of the sky out where FlexKernels reads the environment map's size
@@ -37,18 +50,28 @@ const averageShader = (draws: boolean): string => UniformsSource + TonemapSource
 const pathTracerShader: PathTracerShader = (constants, entries) => foldProgram("", constants["SKY"] === 0 ? KERNELS.replace(/^(fn environmentMapped_\d+\(\) -> bool\n\{)[\s\S]*?^\}/m, "$1\n    return false;\n}") : KERNELS, SceneSource + PathtracerComputeSource, { FLAT_LAMPS: 0, ...constants }, entries);
 
 
-interface PathTracerPipelines extends SharedPipelines {
+interface PathTracerPipelines {
+  depthPipeline: GPURenderPipeline;
+  rasterPipeline: GPURenderPipeline;
+
   computePipeline: GPUComputePipeline | undefined;
   shiftPipeline: GPUComputePipeline | undefined;
   // Compiled once an antialiasing first reads the average
   selectiveAveragePipeline: GPUComputePipeline | undefined;
   drawnAveragePipeline: GPUComputePipeline | undefined;
   // reprojectPipeline: GPUComputePipeline | undefined;
+  canvasPipeline: GPUComputePipeline;
   triangleEmission: TriangleEmission;
 }
 
 
-interface CanvasSizeDependentResources extends SharedSizedResources {
+interface CanvasSizeDependentResources {
+  depthBuffer: GPUBuffer;
+  offsetBuffer: GPUBuffer;
+  absolutePositionTexture: GPUTexture;
+  uvTexture: GPUTexture;
+
+  canvasIn: GPUTexture;
   shiftTargetFloat: GPUTexture | undefined;
   shiftTargetUint: GPUTexture | undefined;
   accumulatedTargetFloat: GPUTexture | undefined;
@@ -61,18 +84,43 @@ interface CanvasSizeDependentResources extends SharedSizedResources {
 }
 
 
-interface PathTracerBindGroupLayouts extends SharedBindGroupLayouts {
+interface PathTracerBindGroupLayouts {
+  depthGroupLayout: GPUBindGroupLayout;
+  rasterRenderGroupLayout: GPUBindGroupLayout;
+  rasterGeometryGroupLayout: GPUBindGroupLayout;
+  rasterDynamicGroupLayout: GPUBindGroupLayout;
+  computeGeometryGroupLayout: GPUBindGroupLayout;
+  computeTextureGroupLayout: GPUBindGroupLayout;
+  computeDynamicGroupLayout: GPUBindGroupLayout;
+  computeRenderGroupLayout: GPUBindGroupLayout;
   shiftGroupLayout: GPUBindGroupLayout | undefined;
   selectiveAverageGroupLayout: GPUBindGroupLayout | undefined;
   drawnAverageGroupLayout: GPUBindGroupLayout | undefined;
   // reprojectGroupLayout: GPUBindGroupLayout | undefined;
   temporalDynamicGroupLayout: GPUBindGroupLayout | undefined;
+  postDynamicGroupLayout: GPUBindGroupLayout;
+  canvasGroupLayout: GPUBindGroupLayout;
 }
 
 
-interface PathTracerGPUBufferManagers extends SharedGPUBufferManagers {
+interface PathTracerGPUBufferManagers {
+  // Pototype GPU Buffer Managers
+  triangleGPUManager: BufferToRGBA<Float16Array<ArrayBuffer>>;
+  BVHGPUManager: BufferToRGBA<Uint32Array<ArrayBuffer>>;
+  boundingVertexGPUManager: BufferToRGBA<Float16Array<ArrayBuffer>>;
   // Light GPU Managers
+  lightGPUManager: BufferToGPUBuffer<Float32Array<ArrayBuffer>>;
   lightTreeGPUManager: BufferToRGBA<Uint32Array<ArrayBuffer>>;
+  // Texture GPU Managers
+  textureInstanceGPUManager: BufferToGPUBuffer<Uint32Array<ArrayBuffer>>;
+  textureDataGPUManager: BufferToRGBA<Uint8Array<ArrayBuffer>>;
+  environmentMapGPUManager: EnvironmentMapWebGPU;
+  // Scene GPU Managers
+  instanceUintGPUManager: BufferToGPUBuffer<Uint32Array<ArrayBuffer>>;
+  instanceTransformGPUManager: BufferToGPUBuffer<Float32Array<ArrayBuffer>>;
+  instanceMaterialGPUManager: BufferToGPUBuffer<Float32Array<ArrayBuffer>>;
+  instanceBVHGPUManager: BufferToGPUBuffer<Uint32Array<ArrayBuffer>>;
+  instanceBoundingVertexGPUManager: BufferToGPUBuffer<Float32Array<ArrayBuffer>>;
 }
 
 interface EngineState {
@@ -98,6 +146,7 @@ interface EngineState {
   sky: boolean;
   environmentMap: EnvironmentMap | undefined;
   renderResolution: number;
+  antialiasing: WebGPUAntialiasingType;
 }
 
 // let rasterRenderFormats = ["rgba32float", "rg32float"];
@@ -109,10 +158,12 @@ const UNREST_FRAMES = 32;
 export class PathTracerWGPU extends RendererWGPU {
   readonly type: RendererType = "pathtracer";
 
+  private resizeHook: (() => void) | undefined;
   // Whether the canvas has the size of the page and the settings
   private isSized: boolean = false;
   
   private canvasSizeDependentResources: CanvasSizeDependentResources | undefined;
+  private antialiasingModule: AntialiasingModule | undefined;
   private restir: ReSTIR | undefined;
   // Mean emission of emissive textures being computed, the frames held back until it is read back
   private triangleEmissionPass: Promise<void> | undefined;
@@ -125,9 +176,11 @@ export class PathTracerWGPU extends RendererWGPU {
   private framesAtRest: number = 0;
   private engineState: EngineState = {
     temporal: false, restir: false, translucent: false, sheen: false, anisotropic: false, coat: false, dispersion: false, transmission: false, metallic: false, roughGlass: false, relief: false, areaLights: false, emissiveTexture: false, roughnessTexture: false, metallicTexture: false, lamps: true, absorption: false, straightThrough: false, clearTexels: false, sky: true,
-    environmentMap: undefined, renderResolution: 0
+    environmentMap: undefined, renderResolution: 0, antialiasing: undefined
   };
 
+  // Requested at once for the first start, released as the renderer halts
+  private references: Promise<WebGPUReferences | undefined> | undefined;
   // The two compute pipelines last asked for by entry point and constants, once they are ready too, and the device they are of
   private compiled: Map<string, { device: GPUDevice, pipeline: Promise<GPUComputePipeline>, ready?: GPUComputePipeline }> = new Map();
 
@@ -147,15 +200,50 @@ export class PathTracerWGPU extends RendererWGPU {
     return references;
   }
 
-  protected override releaseGPUBuffers(): void {
-    super.releaseGPUBuffers();
+  halt = (): boolean => {
+    // Unbind GPUBuffers
+    Prototype.triangleManager.releaseGPUBuffer();
+    Prototype.BVHManager.releaseGPUBuffer();
+    Prototype.boundingVertexManager.releaseGPUBuffer();
+    Texture.textureInstanceBufferManager.releaseGPUBuffer();
+    Texture.textureDataBufferManager.releaseGPUBuffer();
+    this.scene.instanceUintManager.releaseGPUBuffer();
+    this.scene.instanceTransformManager.releaseGPUBuffer();
+    this.scene.instanceMaterialManager.releaseGPUBuffer();
+    this.scene.instanceBVHManager.releaseGPUBuffer();
+    this.scene.instanceBoundingVertexManager.releaseGPUBuffer();
+    this.scene.lightManager.releaseGPUBuffer();
     this.scene.lightTreeManager.releaseGPUBuffer();
+    // Also release environment map
+    this.scene.environmentMapManager.releaseGPUBuffer();
+
+    let wasRunning = this.isRunning;
+    this.isRunning = false;
+    this.references = undefined;
+    if (this.resizeHook) window.removeEventListener("resize", this.resizeHook);
+    return wasRunning;
   }
 
+  
   private resize (device: GPUDevice): void {
     this.isSized = true;
-    const shared = this.createSharedSizedResources(device, this.canvasSizeDependentResources);
-    const { width, height } = this.canvas;
+    let width = Math.round(this.canvas.clientWidth * this.config.renderResolution);
+    let height = Math.round(this.canvas.clientHeight * this.config.renderResolution);
+
+    this.canvas.width = width;
+    this.canvas.height = height;
+
+    // Free old textures and buffers if they exist
+    if (this.canvasSizeDependentResources) for (let [_key, resource] of Object.entries(this.canvasSizeDependentResources)) try { resource.destroy(); } catch {}
+
+    // Create new textures and buffers
+    const depthBuffer = device.createBuffer({ size: height * width * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    const offsetBuffer = device.createBuffer({ size: width * height * 2 * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+
+    const absolutePositionTexture = device.createTexture({ size: [width, height], format: "rgba32float", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
+    const uvTexture = device.createTexture({ size: [width, height], format: "rg32float", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
+    // Init temporal render texture
+    const canvasIn = device.createTexture({ size: [width, height], format: "rgba32float", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
 
     let temporalIn: GPUTexture | undefined = undefined;
     let shiftTargetFloat: GPUTexture | undefined = undefined;
@@ -189,7 +277,8 @@ export class PathTracerWGPU extends RendererWGPU {
 
     // Create new canvas size dependent resources
     this.canvasSizeDependentResources = {
-      ...shared, temporalIn, shiftTargetFloat, shiftTargetUint, accumulatedTargetFloat, accumulatedTargetUint, shiftTargetState, accumulatedTargetState, shiftLock, restirResources
+      depthBuffer, offsetBuffer, absolutePositionTexture, uvTexture, canvasIn,
+      temporalIn, shiftTargetFloat, shiftTargetUint, accumulatedTargetFloat, accumulatedTargetUint, shiftTargetState, accumulatedTargetState, shiftLock, restirResources
     }
   }
   
@@ -210,37 +299,142 @@ export class PathTracerWGPU extends RendererWGPU {
   
 
   private createBindGroupLayouts(device: GPUDevice): PathTracerBindGroupLayouts {
+    const depthGroupLayout: GPUBindGroupLayout = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "storage" } }  // depth
+      ]
+    });
+
+    const rasterRenderGroupLayout: GPUBindGroupLayout = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "read-only-storage" } },                                                 // depth
+        { binding: 1, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "storage" } },                                                           // offset texture
+        { binding: 2, visibility: GPUShaderStage.FRAGMENT, storageTexture: { access: "write-only", format: "rgba32float", viewDimension: "2d" } },  // 3d positions
+        { binding: 3, visibility: GPUShaderStage.FRAGMENT, storageTexture: { access: "write-only", format: "rg32float", viewDimension: "2d" } }     // uvs
+      ]
+    });
+
+    const rasterGeometryGroupLayout: GPUBindGroupLayout = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.VERTEX, texture: { sampleType: "unfilterable-float", viewDimension: "2d-array" } }  // prototype triangles
+      ]
+    });
+    
+    const rasterDynamicGroupLayout: GPUBindGroupLayout = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } }, // uniforms
+        { binding: 1, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } }, // uniforms
+        { binding: 2, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },                 // instances uint
+        { binding: 3, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },                 // instances transform
+      ]
+    });
+
+    const computeGeometryGroupLayout: GPUBindGroupLayout = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float", viewDimension: "2d-array" } }, // prototype triangles
+        { binding: 1, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "uint", viewDimension: "2d-array" } },               // prototype bvh
+        { binding: 2, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float", viewDimension: "2d-array" } }, // prototype bounding vertices
+        { binding: 3, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "uint", viewDimension: "2d-array" } },               // light bvh, restir_temporal then samples 13 of 16 textures
+      ]
+    });
+
+    const computeTextureGroupLayout: GPUBindGroupLayout = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "uint", viewDimension: "2d-array" } },               // texture data buffer
+        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },                                    // texture instance buffer
+        { binding: 2, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "float", viewDimension: "2d" } },                    // environment map
+        { binding: 3, visibility: GPUShaderStage.COMPUTE, sampler: { type: "filtering" } },                                           // environment map sampler
+        { binding: 4, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float", viewDimension: "2d" } },       // environment map luminance cdf
+      ]
+    });
+
+    const computeDynamicGroupLayout: GPUBindGroupLayout = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: "uniform" } },            // uniforms
+        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "uniform" } },            // uniforms
+        { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },  // light sources
+
+        { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },  // instances uint
+        { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },  // instances transform
+        { binding: 5, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },  // instances material
+        { binding: 6, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },  // instances bvh
+        { binding: 7, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },  // instances bounding vertices
+      ]
+    });
+
+    const computeRenderGroupLayout: GPUBindGroupLayout = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "rgba32float", viewDimension: "2d-array" } }, // output
+        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },                                                      // offset texture
+        { binding: 2, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float" } },                                              // 3d positions
+        { binding: 3, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float" } },                                              // uvs
+      ]
+    });
+
     let shiftGroupLayout: GPUBindGroupLayout | undefined = undefined;
     let selectiveAverageGroupLayout: GPUBindGroupLayout | undefined = undefined;
     let drawnAverageGroupLayout: GPUBindGroupLayout | undefined = undefined;
     // let reprojectGroupLayout: GPUBindGroupLayout | undefined = undefined;
     let temporalDynamicGroupLayout: GPUBindGroupLayout | undefined = undefined;
     if (this.engineState.temporal) {
-      const { COMPUTE } = GPUShaderStage;
-      shiftGroupLayout = createLayout(device, COMPUTE,
-        FLOAT_LAYERS, UINT_LAYERS, written("rgba32float", "2d-array"), written("rgba32uint", "2d-array"),
-        // READ_STORAGE,
-        FLOAT_TEXTURE, READ_STORAGE, WRITE_STORAGE, UINT_TEXTURE, written("r32uint")
-      );
+      shiftGroupLayout = device.createBindGroupLayout({
+        entries: [
+          { binding: 0, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float", viewDimension: "2d-array" } },
+          { binding: 1, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "uint", viewDimension: "2d-array" } },
+          { binding: 2, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "rgba32float", viewDimension: "2d-array" } },
+          { binding: 3, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "rgba32uint", viewDimension: "2d-array" } },
+          // { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },
+          { binding: 4, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float", viewDimension: "2d" } }, 
+          { binding: 5, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },
+          { binding: 6, visibility: GPUShaderStage.COMPUTE, buffer: { type: "storage" } },
+          { binding: 7, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "uint", viewDimension: "2d" } },
+          { binding: 8, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "r32uint", viewDimension: "2d" } }
+        ]
+      });
 
-      const averageGroupLayout = (format: GPUTextureFormat): GPUBindGroupLayout => createLayout(device, COMPUTE,
-        FLOAT_LAYERS, FLOAT_LAYERS, UINT_LAYERS, written("rgba32float", "2d-array"), written("rgba32uint", "2d-array"), written(format), UINT_TEXTURE, written("r32uint")
-      );
+      const averageGroupLayout = (format: GPUTextureFormat): GPUBindGroupLayout => device.createBindGroupLayout({
+        entries: [
+          { binding: 0, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float", viewDimension: "2d-array" } },
+          { binding: 1, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float", viewDimension: "2d-array" } },
+          { binding: 2, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "uint", viewDimension: "2d-array" } },
+          { binding: 3, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "rgba32float", viewDimension: "2d-array" } },
+          { binding: 4, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "rgba32uint", viewDimension: "2d-array" } },
+          { binding: 5, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format, viewDimension: "2d" } },
+          { binding: 6, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "uint", viewDimension: "2d" } },
+          { binding: 7, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "r32uint", viewDimension: "2d" } }
+        ]
+      });
       selectiveAverageGroupLayout = averageGroupLayout("rgba32float");
       drawnAverageGroupLayout = averageGroupLayout("rgba8unorm");
 
-      temporalDynamicGroupLayout = createLayout(device, COMPUTE,
-        UNIFORM,      // uniforms
-        UNIFORM,      // uniforms
-        READ_STORAGE  // instance transforms
-      );
+      temporalDynamicGroupLayout = device.createBindGroupLayout({
+        entries: [
+          { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: "uniform" } },          // uniforms
+          { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "uniform" } },          // uniforms
+          { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } } // instance transforms
+        ]
+      });
     }
 
+    const postDynamicGroupLayout = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: "uniform" } },   // uniforms
+        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "uniform" } }    // uniforms
+      ]
+    });
+
+    const canvasGroupLayout = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float" } },                                        // compute output
+        { binding: 1, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "rgba8unorm", viewDimension: "2d" } }   // canvas target
+      ]
+    });
+
     return {
-      ...this.createSharedBindGroupLayouts(device,
-        [UINT_LAYERS],    // light bvh, restir_temporal then samples 13 of 16 textures
-        [FLOAT_TEXTURE]), // environment map luminance cdf
-      shiftGroupLayout, selectiveAverageGroupLayout, drawnAverageGroupLayout, /*reprojectGroupLayout,*/ temporalDynamicGroupLayout
+      depthGroupLayout, rasterRenderGroupLayout, rasterGeometryGroupLayout, rasterDynamicGroupLayout,
+      computeGeometryGroupLayout, computeTextureGroupLayout, computeDynamicGroupLayout, computeRenderGroupLayout,
+      shiftGroupLayout, selectiveAverageGroupLayout, drawnAverageGroupLayout, /*reprojectGroupLayout,*/ temporalDynamicGroupLayout,
+      postDynamicGroupLayout, canvasGroupLayout
     }
   }
 
@@ -263,7 +457,8 @@ export class PathTracerWGPU extends RendererWGPU {
 
   private async createPipelines(device: GPUDevice, bindGroupLayouts: PathTracerBindGroupLayouts): Promise<PathTracerPipelines> {
     // Init pipelines
-    const shared = this.createSharedPipelines(device, bindGroupLayouts);
+    const depthPipeline = this.createRenderPipeline(device, UniformsSource + PathtracerDepthShader, "depth pipeline", bindGroupLayouts.depthGroupLayout, bindGroupLayouts.rasterGeometryGroupLayout, bindGroupLayouts.rasterDynamicGroupLayout);
+    const rasterPipeline = this.createRenderPipeline(device, UniformsSource + PathtracerRasterShader, "raster pipeline", bindGroupLayouts.rasterRenderGroupLayout, bindGroupLayouts.rasterGeometryGroupLayout, bindGroupLayouts.rasterDynamicGroupLayout);
     const computePipeline = this.engineState.restir ? undefined : this.compileCompute(device, bindGroupLayouts).pipeline;
 
     let shiftPipeline: GPUComputePipeline | undefined = undefined;
@@ -279,8 +474,11 @@ export class PathTracerWGPU extends RendererWGPU {
       // reprojectPipeline = this.createComputePipeline(device, PathtracerReprojectShader, "reproject pipeline", bindGroupLayouts.reprojectGroupLayout!, bindGroupLayouts.temporalDynamicGroupLayout!);
     }
 
+    // Pipeline for rendering to canvas
+    const canvasPipeline = this.createComputePipeline(device, TonemapSource + PathtracerCanvasShader, "canvas pipeline", bindGroupLayouts.canvasGroupLayout, bindGroupLayouts.postDynamicGroupLayout);
+    
     const triangleEmission = new TriangleEmission(device, pathTracerShader({}, ["triangle_emissions"]));
-    return { ...shared, computePipeline: await computePipeline, shiftPipeline, selectiveAveragePipeline: undefined, drawnAveragePipeline, /*reprojectPipeline,*/ triangleEmission };
+    return { depthPipeline, rasterPipeline, computePipeline: await computePipeline, shiftPipeline, selectiveAveragePipeline: undefined, drawnAveragePipeline, /*reprojectPipeline,*/ canvasPipeline, triangleEmission };
   }
   
   private async prepareEngine(device: GPUDevice, context: GPUCanvasContext) {
@@ -321,10 +519,27 @@ export class PathTracerWGPU extends RendererWGPU {
     // Create uniform buffer for shader uniforms, calculate uniform buffer size
     const uniformFloatBuffer: GPUBuffer = device.createBuffer({ size: 12 * 4 * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const uniformUintBuffer: GPUBuffer = device.createBuffer({ size: 4 * 4 * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    // Link GPUBufferManagers to BufferManagers
     const gpuManagers: PathTracerGPUBufferManagers = {
-      ...this.createSharedGPUManagers(device, false),
-      lightTreeGPUManager: new BufferToRGBA<Uint32Array<ArrayBuffer>>(this.scene.lightTreeManager, device, "uint", "light tree buffer")
-    };
+      // Prototype GPU Managers
+      triangleGPUManager: new BufferToRGBA<Float16Array<ArrayBuffer>>(Prototype.triangleManager, device, "float", "triangle buffer"),
+      BVHGPUManager: new BufferToRGBA<Uint32Array<ArrayBuffer>>(Prototype.BVHManager, device, "uint", "bvh buffer"),
+      boundingVertexGPUManager: new BufferToRGBA<Float16Array<ArrayBuffer>>(Prototype.boundingVertexManager, device, "float", "bounding vertex buffer"),
+      // Texture GPU Managers
+      textureInstanceGPUManager: new BufferToGPUBuffer<Uint32Array<ArrayBuffer>>(Texture.textureInstanceBufferManager, device, "texture instance buffer"),
+      textureDataGPUManager: new BufferToRGBA<Uint8Array<ArrayBuffer>>(Texture.textureDataBufferManager, device, "uint", "texture data buffer"),
+      // Environment Map GPU Manager
+      environmentMapGPUManager: new EnvironmentMapWebGPU(device, this.scene, "environment map", false),
+      // Scene GPU Managers
+      instanceUintGPUManager: new BufferToGPUBuffer<Uint32Array<ArrayBuffer>>(this.scene.instanceUintManager, device, "instance uint buffer"),
+      instanceTransformGPUManager: new BufferToGPUBuffer<Float32Array<ArrayBuffer>>(this.scene.instanceTransformManager, device, "instance transform buffer"),
+      instanceMaterialGPUManager: new BufferToGPUBuffer<Float32Array<ArrayBuffer>>(this.scene.instanceMaterialManager, device, "instance material buffer"),
+
+      instanceBVHGPUManager: new BufferToGPUBuffer<Uint32Array<ArrayBuffer>>(this.scene.instanceBVHManager, device, "instance bvh buffer"),
+      instanceBoundingVertexGPUManager: new BufferToGPUBuffer<Float32Array<ArrayBuffer>>(this.scene.instanceBoundingVertexManager, device, "instance bounding vertex buffer"),
+      lightGPUManager: new BufferToGPUBuffer<Float32Array<ArrayBuffer>>(this.scene.lightManager, device, "light buffer"),
+      lightTreeGPUManager: new BufferToRGBA<Uint32Array<ArrayBuffer>>(this.scene.lightTreeManager, device, "uint", "light tree buffer"),
+    }
     // Canvas parameters and textures are set by the next frame, as a new size clears the canvas, which shows the last picture until then
     this.isSized = false;
     // this.#renderFrame();
@@ -361,7 +576,18 @@ export class PathTracerWGPU extends RendererWGPU {
     // Check if recompile is required
     if (this.engineState.temporal !== this.config.temporal || this.engineState.restir !== this.config.restir || this.engineState.renderResolution !== this.config.renderResolution || this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.coat !== this.scene.coat || this.engineState.dispersion !== this.scene.dispersion || this.engineState.transmission !== this.scene.transmission || this.engineState.metallic !== this.scene.metallic || this.engineState.roughGlass !== this.scene.roughGlass || this.engineState.relief !== this.scene.relief || this.engineState.areaLights !== this.scene.areaLights || this.engineState.emissiveTexture !== this.scene.emissiveTexture || this.engineState.roughnessTexture !== this.scene.roughnessTexture || this.engineState.metallicTexture !== this.scene.metallicTexture || this.engineState.restir && this.engineState.lamps !== lamps || this.engineState.absorption !== this.scene.absorption || this.engineState.straightThrough !== this.scene.straightThrough || this.engineState.clearTexels !== this.scene.clearTexels || (this.engineState.environmentMap !== this.scene.environmentMap && (this.engineState.sky || !sky))) {
       // Unbind GPUBuffers
-      this.releaseGPUBuffers();
+      Prototype.triangleManager.releaseGPUBuffer();
+      Prototype.BVHManager.releaseGPUBuffer();
+      Prototype.boundingVertexManager.releaseGPUBuffer();
+      Texture.textureInstanceBufferManager.releaseGPUBuffer();
+      Texture.textureDataBufferManager.releaseGPUBuffer();
+      this.scene.instanceUintManager.releaseGPUBuffer();
+      this.scene.instanceTransformManager.releaseGPUBuffer();
+      this.scene.instanceMaterialManager.releaseGPUBuffer();
+      this.scene.instanceBVHManager.releaseGPUBuffer();
+      this.scene.instanceBoundingVertexManager.releaseGPUBuffer();
+      this.scene.lightManager.releaseGPUBuffer();
+      this.scene.lightTreeManager.releaseGPUBuffer();
 
       console.log("RECOMPILE");
       console.log(this.engineState.temporal, this.config.temporal);
@@ -376,7 +602,22 @@ export class PathTracerWGPU extends RendererWGPU {
       }, 1000 / this.fpsLimit);
     });
     
-    this.swapAntialiasing(device);
+    // Swap antialiasing program if needed
+    // console.log (this.engineState.antialiasing, this.config.antialiasing);
+    if (this.engineState.antialiasing !== this.config.antialiasing) {
+      // Use internal antialiasing variable for actual state of antialiasing.
+      this.engineState.antialiasing = this.config.antialiasing;
+      switch (this.config.antialiasing) {
+        case "fxaa":
+          this.antialiasingModule = new FXAA(device, this.canvas);
+          break;
+        case "taa":
+          this.antialiasingModule = new TAA(device, this.canvas);
+          break;
+        default:
+          this.antialiasingModule = undefined;
+      }
+    }
     // Update scene buffers on CPU and sync to GPU
     const totalTriangleCount: number = this.scene.updateBuffers();
     // The light BVH waits for the mean emission of emissive textures, frames hold back until it is computed anew
@@ -408,6 +649,9 @@ export class PathTracerWGPU extends RendererWGPU {
     // Calculate jitter for temporal antialiasing
     let jitter = { x: 0, y: 0 };
     if (this.antialiasingModule instanceof TAA) jitter = this.antialiasingModule.jitter();
+    // Calculate projection matrix
+    // let dir = { x: this.camera.direction.x, y: this.camera.direction.y };
+    let dirJitter = { x: this.camera.direction.x + jitter.x, y: this.camera.direction.y + jitter.y };
     let canvasTarget = context.getCurrentTexture();
     // Assemble lists to fill bind groups
     let computeTargetView =
@@ -417,47 +661,170 @@ export class PathTracerWGPU extends RendererWGPU {
 
     if (!computeTargetView) throw new Error("Could not create compute target view.");
 
+    // Fill render binding groups
+    const depthGroup = device.createBindGroup({
+      label: "depth buffer for depth testing raster pass",
+      layout: bindGroupLayouts.depthGroupLayout,
+      entries: [ { binding: 0, resource: { buffer: this.canvasSizeDependentResources!.depthBuffer }} ]
+    });
+
+    const rasterRenderGroup = device.createBindGroup({
+      label: "render output group for raster pass",
+      layout: bindGroupLayouts.rasterRenderGroupLayout,
+      entries: [
+        { binding: 0, resource: { buffer: this.canvasSizeDependentResources!.depthBuffer }},
+        { binding: 1, resource: { buffer: this.canvasSizeDependentResources!.offsetBuffer } },
+        { binding: 2, resource: this.canvasSizeDependentResources!.absolutePositionTexture.createView() },
+        { binding: 3, resource: this.canvasSizeDependentResources!.uvTexture.createView() }
+      ]
+    });
+
+
+
+    
+    const computeRenderGroup = device.createBindGroup({
+      label: "render input group for compute pass",
+      layout: bindGroupLayouts.computeRenderGroupLayout,
+      entries: [
+        { binding: 0, resource: computeTargetView },
+        { binding: 1, resource: { buffer: this.canvasSizeDependentResources!.offsetBuffer } },
+        { binding: 2, resource: this.canvasSizeDependentResources!.absolutePositionTexture.createView() },
+        { binding: 3, resource: this.canvasSizeDependentResources!.uvTexture.createView() },
+      ]
+    });
+    
+
     let shiftGroup: GPUBindGroup | undefined;
     let selectiveAverageGroup: GPUBindGroup | undefined;
     // let reprojectGroup: GPUBindGroup | undefined;
     let temporalDynamicGroup: GPUBindGroup | undefined;
-
+    
     if (this.engineState.temporal) {
       let temporalTargetView = this.antialiasingModule ? this.antialiasingModule.textureInView : canvasTarget.createView();
       // console.log(temporalTargetView);
       if (!temporalTargetView) throw new Error("Could not create temporal target view.");
-      const sized = this.canvasSizeDependentResources;
-      // The array views of a float and of a uint target
-      const layers = (texture: GPUTexture, arrayLayerCount: number): GPUTextureView => texture.createView({ dimension: "2d-array", arrayLayerCount });
-      const accumulated = [layers(sized.accumulatedTargetFloat!, 1), layers(sized.accumulatedTargetUint!, 2)], shifted = [layers(sized.shiftTargetFloat!, 1), layers(sized.shiftTargetUint!, 2)];
       // Create shift group with array views
-      shiftGroup = createGroup(device, "bind group for motion correction pass", bindGroupLayouts.shiftGroupLayout!,
-        ...accumulated, ...shifted,
-        // { buffer: sized.depthBuffer },
-        sized.absolutePositionTexture.createView(), ...whole(sized.offsetBuffer, sized.shiftLock!), sized.accumulatedTargetState!.createView(), sized.shiftTargetState!.createView()
-      );
+      shiftGroup = device.createBindGroup({ 
+        label: "bind group for motion correction pass", layout: bindGroupLayouts.shiftGroupLayout!, 
+        entries: [
+          { binding: 0, resource: this.canvasSizeDependentResources!.accumulatedTargetFloat!.createView({ dimension: "2d-array", arrayLayerCount: 1 }) },
+          { binding: 1, resource: this.canvasSizeDependentResources!.accumulatedTargetUint!.createView({ dimension: "2d-array", arrayLayerCount: 2 }) },
+          { binding: 2, resource: this.canvasSizeDependentResources!.shiftTargetFloat!.createView({ dimension: "2d-array", arrayLayerCount: 1 }) },
+          { binding: 3, resource: this.canvasSizeDependentResources!.shiftTargetUint!.createView({ dimension: "2d-array", arrayLayerCount: 2 }) },
+          // { binding: 4, resource: { buffer: this.canvasSizeDependentResources!.depthBuffer } },
+          { binding: 4, resource: this.canvasSizeDependentResources!.absolutePositionTexture.createView() },
+          { binding: 5, resource: { buffer: this.canvasSizeDependentResources!.offsetBuffer } },
+          { binding: 6, resource: { buffer: this.canvasSizeDependentResources!.shiftLock! } },
+          { binding: 7, resource: this.canvasSizeDependentResources!.accumulatedTargetState!.createView() },
+          { binding: 8, resource: this.canvasSizeDependentResources!.shiftTargetState!.createView() }
+        ]
+      });
       // Create selective average group with array views
-      selectiveAverageGroup = createGroup(device, "bind group accumulation pass", this.antialiasingModule ? bindGroupLayouts.selectiveAverageGroupLayout! : bindGroupLayouts.drawnAverageGroupLayout!,
-        layers(sized.temporalIn!, 2), ...shifted, ...accumulated, temporalTargetView, sized.shiftTargetState!.createView(), sized.accumulatedTargetState!.createView()
-      );
+      selectiveAverageGroup = device.createBindGroup({ 
+        label: "bind group accumulation pass", layout: this.antialiasingModule ? bindGroupLayouts.selectiveAverageGroupLayout! : bindGroupLayouts.drawnAverageGroupLayout!, 
+        entries: [
+          { binding: 0, resource: this.canvasSizeDependentResources!.temporalIn!.createView({ dimension: "2d-array", arrayLayerCount: 2 }) },
+          { binding: 1, resource: this.canvasSizeDependentResources!.shiftTargetFloat!.createView({ dimension: "2d-array", arrayLayerCount: 1 }) },
+          { binding: 2, resource: this.canvasSizeDependentResources!.shiftTargetUint!.createView({ dimension: "2d-array", arrayLayerCount: 2 }) },
+          { binding: 3, resource: this.canvasSizeDependentResources!.accumulatedTargetFloat!.createView({ dimension: "2d-array", arrayLayerCount: 1 }) },
+          { binding: 4, resource: this.canvasSizeDependentResources!.accumulatedTargetUint!.createView({ dimension: "2d-array", arrayLayerCount: 2 }) },
+          { binding: 5, resource: temporalTargetView },
+          { binding: 6, resource: this.canvasSizeDependentResources!.shiftTargetState!.createView() },
+          { binding: 7, resource: this.canvasSizeDependentResources!.accumulatedTargetState!.createView() }
+        ] 
+      });
 
-      temporalDynamicGroup = createGroup(device, "dynamic binding group for temporal pass", bindGroupLayouts.temporalDynamicGroupLayout!,
-        ...whole(uniformFloatBuffer, uniformUintBuffer, gpuBufferManagers.instanceTransformGPUManager.gpuResource));
+      temporalDynamicGroup = device.createBindGroup({
+        label: "dynamic binding group for temporal pass", layout: bindGroupLayouts.temporalDynamicGroupLayout!,
+        entries: [
+          { binding: 0, resource: { buffer: uniformFloatBuffer } },
+          { binding: 1, resource: { buffer: uniformUintBuffer } },
+          { binding: 2, resource: { buffer: gpuBufferManagers.instanceTransformGPUManager.gpuResource } }
+        ]
+      });
     }
 
     if (this.antialiasingModule) this.antialiasingModule.createBindGroup(this.canvasSizeDependentResources!.canvasIn);
+    
+    const canvasGroup = device.createBindGroup({
+      label: "render input group for canvas pass", layout: bindGroupLayouts.canvasGroupLayout!,
+      entries: [
+        { binding: 0, resource: this.canvasSizeDependentResources!.canvasIn.createView({ dimension: "2d" }) },
+        { binding: 1, resource: canvasTarget.createView() }
+      ]
+    });
 
+    // Create buffer groups with static buffers
+    const rasterGeometryGroup = device.createBindGroup({
+      label: "bind group for raster geometry pass",
+      layout: bindGroupLayouts.rasterGeometryGroupLayout,
+      entries: [
+        { binding: 0, resource: gpuBufferManagers.triangleGPUManager.gpuResource }
+      ]
+    });
+
+    
+    const computeGeometryGroup = device.createBindGroup({
+      label: "bind group for compute geometry pass",
+      layout: bindGroupLayouts.computeGeometryGroupLayout,
+      entries: [
+        { binding: 0, resource: gpuBufferManagers.triangleGPUManager.gpuResource },
+        { binding: 1, resource: gpuBufferManagers.BVHGPUManager.gpuResource },
+        { binding: 2, resource: gpuBufferManagers.boundingVertexGPUManager.gpuResource },
+        { binding: 3, resource: gpuBufferManagers.lightTreeGPUManager.gpuResource }
+      ]
+    });
+
+    const computeTextureGroup = device.createBindGroup({
+      label: "bind group for compute texture pass",
+      layout: bindGroupLayouts.computeTextureGroupLayout,
+      entries: [
+        { binding: 0, resource: gpuBufferManagers.textureDataGPUManager.gpuResource },
+        { binding: 1, resource: { buffer: gpuBufferManagers.textureInstanceGPUManager.gpuResource } },
+        { binding: 2, resource: gpuBufferManagers.environmentMapGPUManager.gpuResource },
+        { binding: 3, resource: gpuBufferManagers.environmentMapGPUManager.gpuSampler },
+        { binding: 4, resource: gpuBufferManagers.environmentMapGPUManager.cdf.createView() }
+      ]
+    });
+
+    
     // Set render target for canvas
     renderPassDescriptor.colorAttachments = [{ view: canvasTarget.createView(), clearValue: [0, 0, 0, 0], loadOp: "clear", storeOp: "store" }];
 
     // Calculate camera offset and projection matrix
     const aspect: number = this.canvas.width / this.canvas.height;
-    const viewMatrix: Matrix<3, 3> = this.camera.viewMatrix(aspect, jitter);
+    const fov_x_rad: number = this.camera.fov * Math.PI / 180.0;
+    const focal_x: number = 1.0 / Math.tan(fov_x_rad / 2.0);
+    const focal_y: number = focal_x * aspect;
+    // 2. View matrix (camera orientation)
+    const cos_x: number = Math.cos(dirJitter.x);
+    const sin_x: number = Math.sin(dirJitter.x);
+    const cos_y: number = Math.cos(dirJitter.y);
+    const sin_y: number = Math.sin(dirJitter.y);
+    // Camera basis vectors in world space.
+    const right_vec: Vector<3> = new Vector<3>(cos_x, 0, -sin_x);
+    const up_vec: Vector<3> = new Vector<3>(-sin_x * sin_y, cos_y, -cos_x * sin_y);
+    const forward_vec: Vector<3> = new Vector<3>(sin_x * cos_y, sin_y, cos_x * cos_y);
+
+    // World-to-camera rotation matrix has camera basis vectors as rows.
+    const worldToCamera: Matrix<3, 3> = new Matrix<3, 3>(
+      right_vec,
+      up_vec,
+      vector_scale(forward_vec, -1)
+    );
+    
+    const viewMatrix: Matrix<3, 3> = new Matrix<3, 3>(
+      vector_scale(worldToCamera[0]!, focal_x),
+      vector_scale(worldToCamera[1]!, focal_y),
+      worldToCamera[2]!
+    );
 
     const invViewMatrix: Matrix<3, 3> = moore_penrose(viewMatrix);
     const temporalCount = this.engineState.temporal ? this.frameCounter : 0;
     const view: Array<number> = [
-      ...columns(viewMatrix),
+      viewMatrix[0]![0]!, viewMatrix[1]![0]!, viewMatrix[2]![0]!, 0,
+      viewMatrix[0]![1]!, viewMatrix[1]![1]!, viewMatrix[2]![1]!, 0,
+      viewMatrix[0]![2]!, viewMatrix[1]![2]!, viewMatrix[2]![2]!, 0,
       this.camera.position.x, this.camera.position.y, this.camera.position.z, 0
     ];
     const sceneChanged: boolean = this.sceneChanged();
@@ -469,7 +836,9 @@ export class PathTracerWGPU extends RendererWGPU {
       // View matrix
       ...view.slice(0, 12),
       // View matrix inverse
-      ...columns(invViewMatrix),
+      invViewMatrix[0]![0]!, invViewMatrix[1]![0]!, invViewMatrix[2]![0]!, 0,
+      invViewMatrix[0]![1]!, invViewMatrix[1]![1]!, invViewMatrix[2]![1]!, 0,
+      invViewMatrix[0]![2]!, invViewMatrix[1]![2]!, invViewMatrix[2]![2]!, 0,
       // Camera
       ...view.slice(12),
       // Ambient light
@@ -516,45 +885,146 @@ export class PathTracerWGPU extends RendererWGPU {
       // gpuBufferManagers.environmentMapGPUManager.mipLevelCount
     ]));
 
-    // The raster passes', the shading's, the canvas' groups with the light tree and the environment map's distribution behind
-    const groups = this.createSharedBindGroups(device, bindGroupLayouts, this.canvasSizeDependentResources, gpuBufferManagers, [uniformFloatBuffer, uniformUintBuffer], computeTargetView, canvasTarget,
-      [gpuBufferManagers.lightTreeGPUManager.gpuResource], [gpuBufferManagers.environmentMapGPUManager.cdf.createView()]);
+    // Create buffer groups with dynamic buffers
+    const rasterDynamicGroup = device.createBindGroup({
+      label: "dynamic binding group for raster pass",
+      layout: bindGroupLayouts.rasterDynamicGroupLayout,
+      entries: [
+        { binding: 0, resource: { buffer: uniformFloatBuffer } },
+        { binding: 1, resource: { buffer: uniformUintBuffer } },
+        { binding: 2, resource: { buffer: gpuBufferManagers.instanceUintGPUManager.gpuResource } },
+        { binding: 3, resource: { buffer: gpuBufferManagers.instanceTransformGPUManager.gpuResource } }
+      ],
+    });
+
+    const computeDynamicGroup = device.createBindGroup({
+      label: "dynamic binding group for compute pass",
+      layout: bindGroupLayouts.computeDynamicGroupLayout,
+      entries: [
+        { binding: 0, resource: { buffer: uniformFloatBuffer } },
+        { binding: 1, resource: { buffer: uniformUintBuffer } },
+        { binding: 2, resource: { buffer: gpuBufferManagers.lightGPUManager.gpuResource } },
+
+        { binding: 3, resource: { buffer: gpuBufferManagers.instanceUintGPUManager.gpuResource } },
+        { binding: 4, resource: { buffer: gpuBufferManagers.instanceTransformGPUManager.gpuResource } },
+        { binding: 5, resource: { buffer: gpuBufferManagers.instanceMaterialGPUManager.gpuResource } },
+
+        { binding: 6, resource: { buffer: gpuBufferManagers.instanceBVHGPUManager.gpuResource } },
+        { binding: 7, resource: { buffer: gpuBufferManagers.instanceBoundingVertexGPUManager.gpuResource } },
+      ],
+    });
+
+    const postDynamicGroup = device.createBindGroup({
+      label: "dynamic binding group for post processing passes",
+      layout: bindGroupLayouts.postDynamicGroupLayout,
+      entries: [
+        { binding: 0, resource: { buffer: uniformFloatBuffer } },
+        { binding: 1, resource: { buffer: uniformUintBuffer } }
+      ]
+    });
 
     const clusterDims: Vector<2> = new Vector(Math.ceil(this.canvas.width / 8), Math.ceil(this.canvas.height / 8));
 
     // Command encoders record commands for the GPU to execute.
     let commandEncoder = device.createCommandEncoder();
 
-    this.encodeRaster(commandEncoder, renderPassDescriptor, this.canvasSizeDependentResources, pipelines, groups, totalTriangleCount);
+    commandEncoder.clearBuffer(this.canvasSizeDependentResources.depthBuffer);
+    commandEncoder.clearBuffer(this.canvasSizeDependentResources.offsetBuffer);
+    // if (this.canvasSizeDependentResources.shiftLock) commandEncoder.clearBuffer(this.canvasSizeDependentResources.shiftLock);
+
+    // All rendering commands happen in a render pass
+    let depthEncoder = commandEncoder.beginRenderPass(renderPassDescriptor);
+    // Set the pipeline to use when drawing
+    depthEncoder.setPipeline(pipelines.depthPipeline);
+    // Set storage buffers for rester pass
+    depthEncoder.setBindGroup(0, depthGroup);
+    depthEncoder.setBindGroup(1, rasterGeometryGroup);
+    depthEncoder.setBindGroup(2, rasterDynamicGroup);
+    // Draw vertices using the previously set pipeline
+    depthEncoder.draw(3, totalTriangleCount);
+    // End the render pass
+    depthEncoder.end();
+
+    
+
+    
+    // All rendering commands happen in a render pass
+    let renderEncoder = commandEncoder.beginRenderPass(renderPassDescriptor);
+    // Set the pipeline to use when drawing
+    renderEncoder.setPipeline(pipelines.rasterPipeline);
+    // Set storage buffers for rester pass
+    renderEncoder.setBindGroup(0, rasterRenderGroup);
+    renderEncoder.setBindGroup(1, rasterGeometryGroup);
+    renderEncoder.setBindGroup(2, rasterDynamicGroup);
+    // Draw vertices using the previously set pipeline
+    renderEncoder.draw(3, totalTriangleCount);
+    // End the render pass
+    renderEncoder.end();
+
 
     if (this.engineState.temporal) {
+      let shiftEncoder = commandEncoder.beginComputePass();
+      // Set the storage buffers and textures for compute pass
+      shiftEncoder.setPipeline(pipelines.shiftPipeline!);
+      shiftEncoder.setBindGroup(0, shiftGroup);
+      shiftEncoder.setBindGroup(1, temporalDynamicGroup);
+      shiftEncoder.dispatchWorkgroups(clusterDims.x, clusterDims.y);
       // End motion correction pass
-      encodeCompute(commandEncoder, pipelines.shiftPipeline!, clusterDims, shiftGroup, temporalDynamicGroup);
+      shiftEncoder.end();
     }
+    
 
+    let computeClusterDims: Vector<2> = new Vector(Math.ceil(this.canvas.width / 8), Math.ceil(this.canvas.height / 8));
+    
     if (this.restir) {
       const { offsetBuffer, absolutePositionTexture, uvTexture, restirResources } = this.canvasSizeDependentResources;
-      this.restir.encode(commandEncoder, computeTargetView, offsetBuffer, absolutePositionTexture, uvTexture, restirResources!, [groups.computeTextureGroup, groups.computeGeometryGroup, groups.computeDynamicGroup], this.canvas.width, this.canvas.height, sceneChanged);
+      this.restir.encode(commandEncoder, computeTargetView, offsetBuffer, absolutePositionTexture, uvTexture, restirResources!, [computeTextureGroup, computeGeometryGroup, computeDynamicGroup], this.canvas.width, this.canvas.height, sceneChanged);
     } else {
       // Run compute shader
-      encodeCompute(commandEncoder, pipelines.computePipeline!, clusterDims, groups.computeRenderGroup, groups.computeTextureGroup, groups.computeGeometryGroup, groups.computeDynamicGroup);
+      let computeEncoder = commandEncoder.beginComputePass();
+      // Set the storage buffers and textures for compute pass
+      computeEncoder.setPipeline(pipelines.computePipeline!);
+      computeEncoder.setBindGroup(0, computeRenderGroup);
+      computeEncoder.setBindGroup(1, computeTextureGroup);
+      computeEncoder.setBindGroup(2, computeGeometryGroup);
+      computeEncoder.setBindGroup(3, computeDynamicGroup);
+      computeEncoder.dispatchWorkgroups(computeClusterDims.x, computeClusterDims.y);
+      // End compute pass
+      computeEncoder.end();
     }
 
     // Execute temporal pass if activated
     if (this.engineState.temporal) {
+      let selectiveAverageEncoder = commandEncoder.beginComputePass();
+      // Set the storage buffers and textures for compute pass
       if (this.antialiasingModule) pipelines.selectiveAveragePipeline ??= this.createComputePipeline(device, averageShader(false), "selective average pipeline", bindGroupLayouts.selectiveAverageGroupLayout!, bindGroupLayouts.temporalDynamicGroupLayout!);
-      encodeCompute(commandEncoder, this.antialiasingModule ? pipelines.selectiveAveragePipeline! : pipelines.drawnAveragePipeline!, clusterDims, selectiveAverageGroup, temporalDynamicGroup);
-    }
+      selectiveAverageEncoder.setPipeline(this.antialiasingModule ? pipelines.selectiveAveragePipeline! : pipelines.drawnAveragePipeline!);
+      selectiveAverageEncoder.setBindGroup(0, selectiveAverageGroup);
+      selectiveAverageEncoder.setBindGroup(1, temporalDynamicGroup);
+      selectiveAverageEncoder.dispatchWorkgroups(clusterDims.x, clusterDims.y);
 
+      selectiveAverageEncoder.end();
+    }
+    
     if (this.antialiasingModule) {
       this.antialiasingModule.renderFrame(commandEncoder);
     }
 
+    
     // The average has drawn on the canvas already where nothing reads it
     if (!this.engineState.temporal || this.antialiasingModule) {
-      encodeCompute(commandEncoder, pipelines.canvasPipeline, clusterDims, groups.canvasGroup, groups.postDynamicGroup);
+      let canvasEncoder = commandEncoder.beginComputePass();
+      // Set the storage buffers and textures for compute pass
+      canvasEncoder.setPipeline(pipelines.canvasPipeline);
+      canvasEncoder.setBindGroup(0, canvasGroup);
+      canvasEncoder.setBindGroup(1, postDynamicGroup);
+      canvasEncoder.dispatchWorkgroups(clusterDims.x, clusterDims.y);
+      // End compute pass
+      canvasEncoder.end();
     }
-
+    
+    
+    
     // Finish recording commands, which creates a command buffer.
     let commandBuffer = commandEncoder.finish();
     device.queue.submit([commandBuffer]);

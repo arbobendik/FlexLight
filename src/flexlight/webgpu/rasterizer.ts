@@ -1,38 +1,104 @@
 
 
 import { RendererType } from "../common/renderer.js";
-import { columns, encodeCompute, RendererWGPU, SharedBindGroupLayouts, SharedGPUBufferManagers, SharedPipelines, SharedSizedResources, WebGPUReferences } from "./renderer-webgpu.js";
+import { RendererWGPU, WebGPUReferences } from "./renderer-webgpu.js";
 import { Scene } from "../common/scene/scene.js";
 import { Camera } from "../common/scene/camera.js";
 import { Config } from "../common/config.js";
+import { Prototype } from "../common/scene/prototype.js";
 // import { Float16Array } from "../common/buffer/float-16-array.js";
+import { BufferToGPUBuffer } from "./buffer-to-gpu/buffer-to-gpubuffer.js";
+import { BufferToRGBA } from "./buffer-to-gpu/buffer-to-rgba.js";
+import { EnvironmentMapWebGPU } from "./environment-map-webgpu.js";
+import { Texture } from "../common/scene/texture.js";
 // import { AlbedoTexture, EmissiveTexture, MetallicTexture, NormalTexture, RoughnessTexture, Texture } from "../common/scene/texture.js";
 import { given } from "../common/lib/fold";
-import { Matrix, moore_penrose, Vector } from "../common/lib/math.js";
+import { Matrix, moore_penrose, Vector, vector_scale } from "../common/lib/math.js";
+import { AntialiasingModule } from "./antialiasing/antialiasing-module.js";
+import { WebGPUAntialiasingType } from "./antialiasing/antialiasing-module.js";
 
+import { FXAA } from "./antialiasing/fxaa.js";
 import { TAA } from "./antialiasing/taa.js";
 
 // Ignore all shader imports, the bundler will handle them as intended.
+// @ts-ignore
+import PathtracerDepthShader from './shaders/pathtracer-depth.wgsl';
+// @ts-ignore
+import UniformsSource from './shaders/uniforms.wgsl';
+// @ts-ignore
+import PathtracerRasterShader from './shaders/pathtracer-raster.wgsl';
 // @ts-ignore
 import FlexKernelsShader from './shaders/flexkernels/pathtracer.wgsl';
 // @ts-ignore
 import SceneSource from './shaders/scene.wgsl';
 // @ts-ignore
 import RasterizerComputeSource from './shaders/rasterizer-compute.wgsl';
+// @ts-ignore
+import PathtracerCanvasShader from './shaders/canvas.wgsl';
+// @ts-ignore
+import TonemapSource from './shaders/tonemap.wgsl';
 // WGSL has no includes, the shared kernels, the material and the scene precede the rasterizer's shader
 const RASTERIZER_COMPUTE_SHADER = FlexKernelsShader + SceneSource + RasterizerComputeSource;
 
 
-interface RasterizerPipelines extends SharedPipelines {
+interface RasterizerPipelines {
+  depthPipeline: GPURenderPipeline;
+  rasterPipeline: GPURenderPipeline;
+
   computePipeline: GPUComputePipeline;
+  canvasPipeline: GPUComputePipeline;
 }
 
+
+interface CanvasSizeDependentResources {
+  depthBuffer: GPUBuffer;
+  offsetBuffer: GPUBuffer;
+  absolutePositionTexture: GPUTexture;
+  uvTexture: GPUTexture;
+
+  canvasIn: GPUTexture;
+}
+
+
+interface RasterizerBindGroupLayouts {
+  depthGroupLayout: GPUBindGroupLayout;
+  rasterRenderGroupLayout: GPUBindGroupLayout;
+  rasterGeometryGroupLayout: GPUBindGroupLayout;
+  rasterDynamicGroupLayout: GPUBindGroupLayout;
+  computeGeometryGroupLayout: GPUBindGroupLayout;
+  computeTextureGroupLayout: GPUBindGroupLayout;
+  computeDynamicGroupLayout: GPUBindGroupLayout;
+  computeRenderGroupLayout: GPUBindGroupLayout;
+  postDynamicGroupLayout: GPUBindGroupLayout;
+  canvasGroupLayout: GPUBindGroupLayout;
+}
+
+
+interface RasterizerGPUBufferManagers {
+  // Pototype GPU Buffer Managers
+  triangleGPUManager: BufferToRGBA<Float16Array<ArrayBuffer>>;
+  BVHGPUManager: BufferToRGBA<Uint32Array<ArrayBuffer>>;
+  boundingVertexGPUManager: BufferToRGBA<Float16Array<ArrayBuffer>>;
+  // Light GPU Managers
+  lightGPUManager: BufferToGPUBuffer<Float32Array<ArrayBuffer>>;
+  // Texture GPU Managers
+  textureInstanceGPUManager: BufferToGPUBuffer<Uint32Array<ArrayBuffer>>;
+  textureDataGPUManager: BufferToRGBA<Uint8Array<ArrayBuffer>>;
+  environmentMapGPUManager: EnvironmentMapWebGPU;
+  // Scene GPU Managers
+  instanceUintGPUManager: BufferToGPUBuffer<Uint32Array<ArrayBuffer>>;
+  instanceTransformGPUManager: BufferToGPUBuffer<Float32Array<ArrayBuffer>>;
+  instanceMaterialGPUManager: BufferToGPUBuffer<Float32Array<ArrayBuffer>>;
+  instanceBVHGPUManager: BufferToGPUBuffer<Uint32Array<ArrayBuffer>>;
+  instanceBoundingVertexGPUManager: BufferToGPUBuffer<Float32Array<ArrayBuffer>>;
+}
 
 interface EngineState {
   temporal: boolean;
   roughGlass: boolean;
   clearTexels: boolean;
   renderResolution: number;
+  antialiasing: WebGPUAntialiasingType;
 }
 
 // let rasterRenderFormats = ["rgba32float", "rg32float"];
@@ -42,10 +108,13 @@ const TEMPORAL_MAX = 2 ** 23 - 1;
 export class RasterizerWGPU extends RendererWGPU {
   readonly type: RendererType = "rasterizer";
 
-  private canvasSizeDependentResources: SharedSizedResources | undefined;
+  private resizeHook: (() => void) | undefined;
+  
+  private canvasSizeDependentResources: CanvasSizeDependentResources | undefined;
+  private antialiasingModule: AntialiasingModule | undefined;
   private engineState: EngineState = {
     temporal: false, roughGlass: false, clearTexels: false,
-    renderResolution: 0
+    renderResolution: 0, antialiasing: undefined
   };
 
   // Create new PathTracer from canvas and setup movement
@@ -53,10 +122,54 @@ export class RasterizerWGPU extends RendererWGPU {
     super(scene, canvas, camera, config);
   }
 
+  halt = (): boolean => {
+    // Unbind GPUBuffers
+    Prototype.triangleManager.releaseGPUBuffer();
+    Prototype.BVHManager.releaseGPUBuffer();
+    Prototype.boundingVertexManager.releaseGPUBuffer();
+    Texture.textureInstanceBufferManager.releaseGPUBuffer();
+    Texture.textureDataBufferManager.releaseGPUBuffer();
+    this.scene.instanceUintManager.releaseGPUBuffer();
+    this.scene.instanceTransformManager.releaseGPUBuffer();
+    this.scene.instanceMaterialManager.releaseGPUBuffer();
+    this.scene.instanceBVHManager.releaseGPUBuffer();
+    this.scene.instanceBoundingVertexManager.releaseGPUBuffer();
+    this.scene.lightManager.releaseGPUBuffer();
+    // Also release environment map
+    this.scene.environmentMapManager.releaseGPUBuffer();
+
+    let wasRunning = this.isRunning;
+    this.isRunning = false;
+    if (this.resizeHook) window.removeEventListener("resize", this.resizeHook);
+    return wasRunning;
+  }
+
+  
   private resize (device: GPUDevice): void {
-    this.canvasSizeDependentResources = this.createSharedSizedResources(device, this.canvasSizeDependentResources);
+    let width = Math.round(this.canvas.clientWidth * this.config.renderResolution);
+    let height = Math.round(this.canvas.clientHeight * this.config.renderResolution);
+
+    this.canvas.width = width;
+    this.canvas.height = height;
+
+    // Free old textures and buffers if they exist
+    if (this.canvasSizeDependentResources) for (let [_key, resource] of Object.entries(this.canvasSizeDependentResources)) try { resource.destroy(); } catch {}
+
+    // Create new textures and buffers
+    const depthBuffer = device.createBuffer({ size: height * width * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    const offsetBuffer = device.createBuffer({ size: width * height * 2 * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+
+    const absolutePositionTexture = device.createTexture({ size: [width, height], format: "rgba32float", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
+    const uvTexture = device.createTexture({ size: [width, height], format: "rg32float", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
+    // Init temporal render texture
+    const canvasIn = device.createTexture({ size: [width, height], format: "rgba32float", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
     // Init antialiasing module texture if antialiasing module exists
     if (this.antialiasingModule) this.antialiasingModule.createTexture();
+
+    // Create new canvas size dependent resources
+    this.canvasSizeDependentResources = {
+      depthBuffer, offsetBuffer, absolutePositionTexture, uvTexture, canvasIn
+    }
   }
   
   async render() {
@@ -73,13 +186,110 @@ export class RasterizerWGPU extends RendererWGPU {
   }
   
 
-  private createPipelines(device: GPUDevice, bindGroupLayouts: SharedBindGroupLayouts): RasterizerPipelines {
+  private createBindGroupLayouts(device: GPUDevice): RasterizerBindGroupLayouts {
+    const depthGroupLayout: GPUBindGroupLayout = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "storage" } }  // depth
+      ]
+    });
+
+    const rasterRenderGroupLayout: GPUBindGroupLayout = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "read-only-storage" } },                                                 // depth
+        { binding: 1, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "storage" } },                                                           // offset texture
+        { binding: 2, visibility: GPUShaderStage.FRAGMENT, storageTexture: { access: "write-only", format: "rgba32float", viewDimension: "2d" } },  // 3d positions
+        { binding: 3, visibility: GPUShaderStage.FRAGMENT, storageTexture: { access: "write-only", format: "rg32float", viewDimension: "2d" } }     // uvs
+      ]
+    });
+
+    const rasterGeometryGroupLayout: GPUBindGroupLayout = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.VERTEX, texture: { sampleType: "unfilterable-float", viewDimension: "2d-array" } }  // prototype triangles
+      ]
+    });
+    
+    const rasterDynamicGroupLayout: GPUBindGroupLayout = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } }, // uniforms
+        { binding: 1, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } }, // uniforms
+        { binding: 2, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },                 // instances uint
+        { binding: 3, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },                 // instances transform
+      ]
+    });
+
+    const computeGeometryGroupLayout: GPUBindGroupLayout = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float", viewDimension: "2d-array" } }, // prototype triangles
+        { binding: 1, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "uint", viewDimension: "2d-array" } },               // prototype bvh
+        { binding: 2, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float", viewDimension: "2d-array" } }, // prototype bounding vertices
+      ]
+    });
+
+    const computeTextureGroupLayout: GPUBindGroupLayout = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "uint", viewDimension: "2d-array" } },               // texture data buffer
+        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },                                    // texture instance buffer
+        { binding: 2, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "float", viewDimension: "2d" } },                    // environment map
+        { binding: 3, visibility: GPUShaderStage.COMPUTE, sampler: { type: "filtering" } },                                           // environment map sampler
+      ]
+    });
+
+    const computeDynamicGroupLayout: GPUBindGroupLayout = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: "uniform" } },            // uniforms
+        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "uniform" } },            // uniforms
+        { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },  // light sources
+
+        { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },  // instances uint
+        { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },  // instances transform
+        { binding: 5, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },  // instances material
+        { binding: 6, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },  // instances bvh
+        { binding: 7, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },  // instances bounding vertices
+      ]
+    });
+
+    const computeRenderGroupLayout: GPUBindGroupLayout = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "rgba32float", viewDimension: "2d-array" } }, // output
+        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },                                                      // offset texture
+        { binding: 2, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float" } },                                              // 3d positions
+        { binding: 3, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float" } }                                               // uvs
+      ]
+    });
+
+
+    const postDynamicGroupLayout = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: "uniform" } },   // uniforms
+        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: "uniform" } }    // uniforms
+      ]
+    });
+
+    const canvasGroupLayout = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: "unfilterable-float" } },                                        // compute output
+        { binding: 1, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: "write-only", format: "rgba8unorm", viewDimension: "2d" } }   // canvas target
+      ]
+    });
+
+    return {
+      depthGroupLayout, rasterRenderGroupLayout, rasterGeometryGroupLayout, rasterDynamicGroupLayout,
+      computeGeometryGroupLayout, computeTextureGroupLayout, computeDynamicGroupLayout, computeRenderGroupLayout,
+      postDynamicGroupLayout, canvasGroupLayout
+    }
+  }
+
+  private createPipelines(device: GPUDevice, bindGroupLayouts: RasterizerBindGroupLayouts): RasterizerPipelines {
     // Init pipelines
+    const depthPipeline = this.createRenderPipeline(device, UniformsSource + PathtracerDepthShader, "depth pipeline", bindGroupLayouts.depthGroupLayout, bindGroupLayouts.rasterGeometryGroupLayout, bindGroupLayouts.rasterDynamicGroupLayout);
+    const rasterPipeline = this.createRenderPipeline(device, UniformsSource + PathtracerRasterShader, "raster pipeline", bindGroupLayouts.rasterRenderGroupLayout, bindGroupLayouts.rasterGeometryGroupLayout, bindGroupLayouts.rasterDynamicGroupLayout);
     // Light's bounces between facets compiled in for a scene with such a material alone
     const computePipeline = this.createComputePipeline(device, `const ROUGH_GLASS: bool = ${this.engineState.roughGlass};\n` + given(RASTERIZER_COMPUTE_SHADER, { CLEAR_TEXELS: this.engineState.clearTexels }), "compute pipeline",
       bindGroupLayouts.computeRenderGroupLayout, bindGroupLayouts.computeTextureGroupLayout, bindGroupLayouts.computeGeometryGroupLayout, bindGroupLayouts.computeDynamicGroupLayout);
+    // Pipeline for rendering to canvas
+    const canvasPipeline = this.createComputePipeline(device, TonemapSource + PathtracerCanvasShader, "canvas pipeline", bindGroupLayouts.canvasGroupLayout, bindGroupLayouts.postDynamicGroupLayout);
     
-    return { ...this.createSharedPipelines(device, bindGroupLayouts), computePipeline };
+    return { depthPipeline, rasterPipeline, computePipeline, canvasPipeline };
   }
   
   private prepareEngine(device: GPUDevice, context: GPUCanvasContext) {
@@ -91,7 +301,7 @@ export class RasterizerWGPU extends RendererWGPU {
     this.engineState.roughGlass = this.scene.roughGlass;
     this.engineState.clearTexels = this.scene.clearTexels;
 
-    const bindGroupLayouts = this.createSharedBindGroupLayouts(device);
+    const bindGroupLayouts = this.createBindGroupLayouts(device);
     const pipelines = this.createPipelines(device, bindGroupLayouts);
     // Render passes are given attachments to write into.
     const renderPassColorAttachment: GPURenderPassColorAttachment = { view: context.getCurrentTexture().createView(), clearValue: [0, 0, 0, 0], loadOp: "clear", storeOp: "store" };
@@ -99,7 +309,26 @@ export class RasterizerWGPU extends RendererWGPU {
     // Create uniform buffer for shader uniforms, calculate uniform buffer size
     const uniformFloatBuffer: GPUBuffer = device.createBuffer({ size: 9 * 4 * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const uniformUintBuffer: GPUBuffer = device.createBuffer({ size: 4 * 4 * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    const gpuManagers = this.createSharedGPUManagers(device, true);
+    // Link GPUBufferManagers to BufferManagers
+    const gpuManagers: RasterizerGPUBufferManagers = {
+      // Prototype GPU Managers
+      triangleGPUManager: new BufferToRGBA<Float16Array<ArrayBuffer>>(Prototype.triangleManager, device, "float", "triangle buffer"),
+      BVHGPUManager: new BufferToRGBA<Uint32Array<ArrayBuffer>>(Prototype.BVHManager, device, "uint", "bvh buffer"),
+      boundingVertexGPUManager: new BufferToRGBA<Float16Array<ArrayBuffer>>(Prototype.boundingVertexManager, device, "float", "bounding vertex buffer"),
+      // Texture GPU Managers
+      textureInstanceGPUManager: new BufferToGPUBuffer<Uint32Array<ArrayBuffer>>(Texture.textureInstanceBufferManager, device, "texture instance buffer"),
+      textureDataGPUManager: new BufferToRGBA<Uint8Array<ArrayBuffer>>(Texture.textureDataBufferManager, device, "uint", "texture data buffer"),
+      // Environment Map GPU Manager
+      environmentMapGPUManager: new EnvironmentMapWebGPU(device, this.scene, "environment map"),
+      // Scene GPU Managers
+      instanceUintGPUManager: new BufferToGPUBuffer<Uint32Array<ArrayBuffer>>(this.scene.instanceUintManager, device, "instance uint buffer"),
+      instanceTransformGPUManager: new BufferToGPUBuffer<Float32Array<ArrayBuffer>>(this.scene.instanceTransformManager, device, "instance transform buffer"),
+      instanceMaterialGPUManager: new BufferToGPUBuffer<Float32Array<ArrayBuffer>>(this.scene.instanceMaterialManager, device, "instance material buffer"),
+
+      instanceBVHGPUManager: new BufferToGPUBuffer<Uint32Array<ArrayBuffer>>(this.scene.instanceBVHManager, device, "instance bvh buffer"),
+      instanceBoundingVertexGPUManager: new BufferToGPUBuffer<Float32Array<ArrayBuffer>>(this.scene.instanceBoundingVertexManager, device, "instance bounding vertex buffer"),
+      lightGPUManager: new BufferToGPUBuffer<Float32Array<ArrayBuffer>>(this.scene.lightManager, device, "light buffer"),
+    }
     // Init canvas parameters and textures with resize
     this.resize(device);
     // this.#renderFrame();
@@ -112,9 +341,9 @@ export class RasterizerWGPU extends RendererWGPU {
   // Internal render engine Functions
   private frameCycle (
     device: GPUDevice, context: GPUCanvasContext,
-    bindGroupLayouts: SharedBindGroupLayouts, pipelines: RasterizerPipelines,
+    bindGroupLayouts: RasterizerBindGroupLayouts, pipelines: RasterizerPipelines,
     renderPassDescriptor: GPURenderPassDescriptor, uniformFloatBuffer: GPUBuffer, uniformUintBuffer: GPUBuffer,
-    gpuManagers: SharedGPUBufferManagers
+    gpuManagers: RasterizerGPUBufferManagers
   ) {
     if (!this.isRunning) return;
     // Check if recompile is required
@@ -122,7 +351,17 @@ export class RasterizerWGPU extends RendererWGPU {
       this.engineState.temporal = this.config.temporal;
       this.engineState.renderResolution = this.config.renderResolution;
       // Unbind GPUBuffers
-      this.releaseGPUBuffers();
+      Prototype.triangleManager.releaseGPUBuffer();
+      Prototype.BVHManager.releaseGPUBuffer();
+      Prototype.boundingVertexManager.releaseGPUBuffer();
+      Texture.textureInstanceBufferManager.releaseGPUBuffer();
+      Texture.textureDataBufferManager.releaseGPUBuffer();
+      this.scene.instanceUintManager.releaseGPUBuffer();
+      this.scene.instanceTransformManager.releaseGPUBuffer();
+      this.scene.instanceMaterialManager.releaseGPUBuffer();
+      this.scene.instanceBVHManager.releaseGPUBuffer();
+      this.scene.instanceBoundingVertexManager.releaseGPUBuffer();
+      this.scene.lightManager.releaseGPUBuffer();
 
       console.log("RECOMPILE");
       // Update Textures
@@ -136,7 +375,21 @@ export class RasterizerWGPU extends RendererWGPU {
       }, 1000 / this.fpsLimit);
     });
     
-    this.swapAntialiasing(device);
+    // Swap antialiasing program if needed
+    if (this.engineState.antialiasing !== this.config.antialiasing) {
+      // Use internal antialiasing variable for actual state of antialiasing.
+      this.engineState.antialiasing = this.config.antialiasing;
+      switch (this.config.antialiasing) {
+        case "fxaa":
+          this.antialiasingModule = new FXAA(device, this.canvas);
+          break;
+        case "taa":
+          this.antialiasingModule = new TAA(device, this.canvas);
+          break;
+        default:
+          this.antialiasingModule = undefined;
+      }
+    }
     // Render new Image, work through queue
     this.renderFrame(
       device, context,
@@ -150,15 +403,18 @@ export class RasterizerWGPU extends RendererWGPU {
 
   async renderFrame (
     device: GPUDevice, context: GPUCanvasContext,
-    bindGroupLayouts: SharedBindGroupLayouts, pipelines: RasterizerPipelines,
+    bindGroupLayouts: RasterizerBindGroupLayouts, pipelines: RasterizerPipelines,
     renderPassDescriptor: GPURenderPassDescriptor, uniformFloatBuffer: GPUBuffer, uniformUintBuffer: GPUBuffer,
-    gpuBufferManagers: SharedGPUBufferManagers
+    gpuBufferManagers: RasterizerGPUBufferManagers
   ) {
     // Immediately return if no canvas size dependent resources aren't available
     if (!this.canvasSizeDependentResources) return;
     // Calculate jitter for temporal antialiasing
     let jitter = { x: 0, y: 0 };
     if (this.antialiasingModule instanceof TAA) jitter = this.antialiasingModule.jitter();
+    // Calculate projection matrix
+    // let dir = { x: this.camera.direction.x, y: this.camera.direction.y };
+    let dirJitter = { x: this.camera.direction.x + jitter.x, y: this.camera.direction.y + jitter.y };
     let canvasTarget = context.getCurrentTexture();
     // Assemble lists to fill bind groups
     let computeTargetView =
@@ -167,18 +423,111 @@ export class RasterizerWGPU extends RendererWGPU {
 
     if (!computeTargetView) throw new Error("Could not create compute target view.");
 
+    // Fill render binding groups
+    const depthGroup = device.createBindGroup({
+      label: "depth buffer for depth testing raster pass",
+      layout: bindGroupLayouts.depthGroupLayout,
+      entries: [ { binding: 0, resource: { buffer: this.canvasSizeDependentResources!.depthBuffer }} ]
+    });
+
+    const rasterRenderGroup = device.createBindGroup({
+      label: "render output group for raster pass",
+      layout: bindGroupLayouts.rasterRenderGroupLayout,
+      entries: [
+        { binding: 0, resource: { buffer: this.canvasSizeDependentResources!.depthBuffer }},
+        { binding: 1, resource: { buffer: this.canvasSizeDependentResources!.offsetBuffer } },
+        { binding: 2, resource: this.canvasSizeDependentResources!.absolutePositionTexture.createView() },
+        { binding: 3, resource: this.canvasSizeDependentResources!.uvTexture.createView() }
+      ]
+    });
+    
+    const computeRenderGroup = device.createBindGroup({
+      label: "render input group for compute pass",
+      layout: bindGroupLayouts.computeRenderGroupLayout,
+      entries: [
+        { binding: 0, resource: computeTargetView },
+        { binding: 1, resource: { buffer: this.canvasSizeDependentResources!.offsetBuffer } },
+        { binding: 2, resource: this.canvasSizeDependentResources!.absolutePositionTexture.createView() },
+        { binding: 3, resource: this.canvasSizeDependentResources!.uvTexture.createView() }
+      ]
+    });
+
     if (this.antialiasingModule) this.antialiasingModule.createBindGroup(this.canvasSizeDependentResources!.canvasIn);
+    
+    const canvasGroup = device.createBindGroup({
+      label: "render input group for canvas pass", layout: bindGroupLayouts.canvasGroupLayout!,
+      entries: [
+        { binding: 0, resource: this.canvasSizeDependentResources!.canvasIn.createView({ dimension: "2d" }) },
+        { binding: 1, resource: canvasTarget.createView() }
+      ]
+    });
 
     // Update scene buffers on CPU and sync to GPU
     const totalTriangleCount: number = this.scene.updateBuffers();
 
+    // Create buffer groups with static buffers
+    const rasterGeometryGroup = device.createBindGroup({
+      label: "bind group for raster geometry pass",
+      layout: bindGroupLayouts.rasterGeometryGroupLayout,
+      entries: [
+        { binding: 0, resource: gpuBufferManagers.triangleGPUManager.gpuResource }
+      ]
+    });
+
+    
+    const computeGeometryGroup = device.createBindGroup({
+      label: "bind group for compute geometry pass",
+      layout: bindGroupLayouts.computeGeometryGroupLayout,
+      entries: [
+        { binding: 0, resource: gpuBufferManagers.triangleGPUManager.gpuResource },
+        { binding: 1, resource: gpuBufferManagers.BVHGPUManager.gpuResource },
+        { binding: 2, resource: gpuBufferManagers.boundingVertexGPUManager.gpuResource }
+      ]
+    });
+
+    const computeTextureGroup = device.createBindGroup({
+      label: "bind group for compute texture pass",
+      layout: bindGroupLayouts.computeTextureGroupLayout,
+      entries: [
+        { binding: 0, resource: gpuBufferManagers.textureDataGPUManager.gpuResource },
+        { binding: 1, resource: { buffer: gpuBufferManagers.textureInstanceGPUManager.gpuResource } },
+        { binding: 2, resource: gpuBufferManagers.environmentMapGPUManager.gpuResource },
+        { binding: 3, resource: gpuBufferManagers.environmentMapGPUManager.gpuSampler }
+      ]
+    });
+
+    
     // Set render target for canvas
     const colorAttachments = renderPassDescriptor.colorAttachments;
     for (const attachment of colorAttachments) if (attachment) attachment.view = canvasTarget.createView();
 
     // Calculate camera offset and projection matrix
     const aspect: number = this.canvas.width / this.canvas.height;
-    const viewMatrix: Matrix<3, 3> = this.camera.viewMatrix(aspect, jitter);
+    const fov_x_rad: number = this.camera.fov * Math.PI / 180.0;
+    const focal_x: number = 1.0 / Math.tan(fov_x_rad / 2.0);
+    const focal_y: number = focal_x * aspect;
+    // 2. View matrix (camera orientation)
+    const cos_x: number = Math.cos(dirJitter.x);
+    const sin_x: number = Math.sin(dirJitter.x);
+    const cos_y: number = Math.cos(dirJitter.y);
+    const sin_y: number = Math.sin(dirJitter.y);
+    // Camera basis vectors in world space.
+    const right_vec: Vector<3> = new Vector<3>(cos_x, 0, -sin_x);
+    const up_vec: Vector<3> = new Vector<3>(-sin_x * sin_y, cos_y, -cos_x * sin_y);
+    const forward_vec: Vector<3> = new Vector<3>(sin_x * cos_y, sin_y, cos_x * cos_y);
+
+    // World-to-camera rotation matrix has camera basis vectors as rows.
+    const worldToCamera: Matrix<3, 3> = new Matrix<3, 3>(
+      right_vec,
+      up_vec,
+      vector_scale(forward_vec, -1)
+    );
+    
+    const viewMatrix: Matrix<3, 3> = new Matrix<3, 3>(
+      vector_scale(worldToCamera[0]!, focal_x),
+      vector_scale(worldToCamera[1]!, focal_y),
+      worldToCamera[2]!
+    );
 
     let invViewMatrix = moore_penrose(viewMatrix);
     
@@ -187,9 +536,13 @@ export class RasterizerWGPU extends RendererWGPU {
     // Update uniform values on GPU
     if (uniformFloatBuffer) device.queue.writeBuffer(uniformFloatBuffer, 0, new Float32Array([
       // View matrix
-      ...columns(viewMatrix),
+      viewMatrix[0]![0]!, viewMatrix[1]![0]!, viewMatrix[2]![0]!, 0,
+      viewMatrix[0]![1]!, viewMatrix[1]![1]!, viewMatrix[2]![1]!, 0,
+      viewMatrix[0]![2]!, viewMatrix[1]![2]!, viewMatrix[2]![2]!, 0,
       // View matrix inverse
-      ...columns(invViewMatrix),
+      invViewMatrix[0]![0]!, invViewMatrix[1]![0]!, invViewMatrix[2]![0]!, 0,
+      invViewMatrix[0]![1]!, invViewMatrix[1]![1]!, invViewMatrix[2]![1]!, 0,
+      invViewMatrix[0]![2]!, invViewMatrix[1]![2]!, invViewMatrix[2]![2]!, 0,
       // Camera
       this.camera.position.x, this.camera.position.y, this.camera.position.z, 0,
       // Ambient light
@@ -231,24 +584,106 @@ export class RasterizerWGPU extends RendererWGPU {
       this.frameCounter
     ]));
 
-    const groups = this.createSharedBindGroups(device, bindGroupLayouts, this.canvasSizeDependentResources, gpuBufferManagers, [uniformFloatBuffer, uniformUintBuffer], computeTargetView, canvasTarget);
+    // Create buffer groups with dynamic buffers
+    const rasterDynamicGroup = device.createBindGroup({
+      label: "dynamic binding group for raster pass",
+      layout: bindGroupLayouts.rasterDynamicGroupLayout,
+      entries: [
+        { binding: 0, resource: { buffer: uniformFloatBuffer } },
+        { binding: 1, resource: { buffer: uniformUintBuffer } },
+        { binding: 2, resource: { buffer: gpuBufferManagers.instanceUintGPUManager.gpuResource } },
+        { binding: 3, resource: { buffer: gpuBufferManagers.instanceTransformGPUManager.gpuResource } }
+      ],
+    });
+
+    const computeDynamicGroup = device.createBindGroup({
+      label: "dynamic binding group for compute pass",
+      layout: bindGroupLayouts.computeDynamicGroupLayout,
+      entries: [
+        { binding: 0, resource: { buffer: uniformFloatBuffer } },
+        { binding: 1, resource: { buffer: uniformUintBuffer } },
+        { binding: 2, resource: { buffer: gpuBufferManagers.lightGPUManager.gpuResource } },
+
+        { binding: 3, resource: { buffer: gpuBufferManagers.instanceUintGPUManager.gpuResource } },
+        { binding: 4, resource: { buffer: gpuBufferManagers.instanceTransformGPUManager.gpuResource } },
+        { binding: 5, resource: { buffer: gpuBufferManagers.instanceMaterialGPUManager.gpuResource } },
+
+        { binding: 6, resource: { buffer: gpuBufferManagers.instanceBVHGPUManager.gpuResource } },
+        { binding: 7, resource: { buffer: gpuBufferManagers.instanceBoundingVertexGPUManager.gpuResource } },
+      ],
+    });
+
+    const postDynamicGroup = device.createBindGroup({
+      label: "dynamic binding group for post processing passes",
+      layout: bindGroupLayouts.postDynamicGroupLayout,
+      entries: [
+        { binding: 0, resource: { buffer: uniformFloatBuffer } },
+        { binding: 1, resource: { buffer: uniformUintBuffer } }
+      ]
+    });
 
     const clusterDims: Vector<2> = new Vector(Math.ceil(this.canvas.width / 8), Math.ceil(this.canvas.height / 8));
 
     // Command encoders record commands for the GPU to execute.
     let commandEncoder = device.createCommandEncoder();
 
-    this.encodeRaster(commandEncoder, renderPassDescriptor, this.canvasSizeDependentResources, pipelines, groups, totalTriangleCount);
+    commandEncoder.clearBuffer(this.canvasSizeDependentResources.depthBuffer);
+    commandEncoder.clearBuffer(this.canvasSizeDependentResources.offsetBuffer);
+    // if (this.canvasSizeDependentResources.shiftLock) commandEncoder.clearBuffer(this.canvasSizeDependentResources.shiftLock);
+
+    // All rendering commands happen in a render pass
+    let depthEncoder = commandEncoder.beginRenderPass(renderPassDescriptor);
+    // Set the pipeline to use when drawing
+    depthEncoder.setPipeline(pipelines.depthPipeline);
+    // Set storage buffers for rester pass
+    depthEncoder.setBindGroup(0, depthGroup);
+    depthEncoder.setBindGroup(1, rasterGeometryGroup);
+    depthEncoder.setBindGroup(2, rasterDynamicGroup);
+    // Draw vertices using the previously set pipeline
+    depthEncoder.draw(3, totalTriangleCount);
+    // End the render pass
+    depthEncoder.end();
+
+    
+    // All rendering commands happen in a render pass
+    let renderEncoder = commandEncoder.beginRenderPass(renderPassDescriptor);
+    // Set the pipeline to use when drawing
+    renderEncoder.setPipeline(pipelines.rasterPipeline);
+    // Set storage buffers for rester pass
+    renderEncoder.setBindGroup(0, rasterRenderGroup);
+    renderEncoder.setBindGroup(1, rasterGeometryGroup);
+    renderEncoder.setBindGroup(2, rasterDynamicGroup);
+    // Draw vertices using the previously set pipeline
+    renderEncoder.draw(3, totalTriangleCount);
+    // End the render pass
+    renderEncoder.end();
 
     // Run compute shader
-    encodeCompute(commandEncoder, pipelines.computePipeline, clusterDims, groups.computeRenderGroup, groups.computeTextureGroup, groups.computeGeometryGroup, groups.computeDynamicGroup);
-
+    let computeEncoder = commandEncoder.beginComputePass();
+    // Set the storage buffers and textures for compute pass
+    computeEncoder.setPipeline(pipelines.computePipeline);
+    computeEncoder.setBindGroup(0, computeRenderGroup);
+    computeEncoder.setBindGroup(1, computeTextureGroup);
+    computeEncoder.setBindGroup(2, computeGeometryGroup);
+    computeEncoder.setBindGroup(3, computeDynamicGroup);
+    computeEncoder.dispatchWorkgroups(clusterDims.x, clusterDims.y);
+    // End compute pass
+    computeEncoder.end();
+    
     if (this.antialiasingModule) {
       this.antialiasingModule.renderFrame(commandEncoder);
     }
 
-    encodeCompute(commandEncoder, pipelines.canvasPipeline, clusterDims, groups.canvasGroup, groups.postDynamicGroup);
-
+    
+    let canvasEncoder = commandEncoder.beginComputePass();
+    // Set the storage buffers and textures for compute pass
+    canvasEncoder.setPipeline(pipelines.canvasPipeline);
+    canvasEncoder.setBindGroup(0, canvasGroup);
+    canvasEncoder.setBindGroup(1, postDynamicGroup);
+    canvasEncoder.dispatchWorkgroups(clusterDims.x, clusterDims.y);
+    // End compute pass
+    canvasEncoder.end();
+    
     // Finish recording commands, which creates a command buffer.
     let commandBuffer = commandEncoder.finish();
     device.queue.submit([commandBuffer]);

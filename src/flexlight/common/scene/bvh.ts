@@ -14,14 +14,13 @@ export interface Bounding {
     max: Vector<3>;
 }
 
-// What a leaf and a node have in common, C being the kind of their children
-abstract class BVHPart<C> {
-    children: Array<C>;
+export class BVHLeaf<T extends number | IndexedInstance | IndexedPointLight> {
+    children: Array<T>;
     bounding: Bounding;
     id: number;
     private _offset: number | undefined;
     
-    constructor(children: Array<C>, bounding: Bounding, id: number) {
+    constructor(children: Array<T>, bounding: Bounding, id: number) {
         this.children = children;
         this.bounding = bounding;
         this.id = id;
@@ -33,7 +32,12 @@ abstract class BVHPart<C> {
 
     get offset(): number {
         if (this._offset) return this._offset;
-        else throw new Error("Offset not set for " + this.constructor.name + " with id: " + this.id);
+        else throw new Error("Offset not set for BVHLeaf with id: " + this.id);
+    }
+
+    destroy() {
+        // Dereference children
+        this.children = [];
     }
 
     *[Symbol.iterator]() {
@@ -43,18 +47,37 @@ abstract class BVHPart<C> {
     }
 }
 
-export class BVHLeaf<T extends number | IndexedInstance | IndexedPointLight> extends BVHPart<T> {
-    destroy() {
-        // Dereference children
-        this.children = [];
-    }
-}
+export class BVHNode<T extends number | IndexedInstance | IndexedPointLight> {
+    children: Array<BVHNode<T> | BVHLeaf<T>>;
+    bounding: Bounding;
+    id: number;
+    private _offset: number | undefined;
 
-export class BVHNode<T extends number | IndexedInstance | IndexedPointLight> extends BVHPart<BVHNode<T> | BVHLeaf<T>> {
+    constructor(children: Array<BVHNode<T> | BVHLeaf<T>>, bounding: Bounding, id: number) {
+        this.children = children;
+        this.bounding = bounding;
+        this.id = id;
+    }
+
+    set offset(offset: number) {
+        this._offset = offset;
+    }
+
+    get offset(): number {
+        if (this._offset) return this._offset;
+        else throw new Error("Offset not set for BVHNode with id: " + this.id);
+    }
+
     destroy() {
         // Dereference children
         for (let child of this.children) child.destroy();
         this.children = [];
+    }
+
+    *[Symbol.iterator]() {
+        for (let child of this.children) {
+            yield child;
+        }
     }
 }
 
@@ -227,6 +250,15 @@ export abstract class BVH<T extends number | IndexedInstance | IndexedPointLight
             }
         }
         return nodesMap.get(0)!;
+    }
+
+    dfsConcatArrays(nodeHook: (node: BVHNode<T>) => void, leafHook: (leaf: BVHLeaf<T>) => void, root: BVHNode<T> | BVHLeaf<T>) {
+        if (root instanceof BVHLeaf) {
+            leafHook(root);
+        } else if (root instanceof BVHNode) {
+            nodeHook(root);
+            for (let child of root.children) this.dfsConcatArrays(nodeHook, leafHook, child);
+        }
     }
 
     dfsTraverse (nodeHook: (node: BVHNode<T>) => void, leafHook: (leaf: BVHLeaf<T>) => void, root: BVHNode<T> | BVHLeaf<T>) {
