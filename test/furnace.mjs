@@ -66,9 +66,10 @@
 // (argument dispersive), returns white at every wavelength its path draws, and the channels' weights each integrate
 // to one over the spectrum, integral w_c(λ) dλ = 1, so each channel meets one: within four standard errors path traced
 // and, through ReSTIR, its channels' means over eight independent realisations within 2%, its single pixels above one
-// or black at one wavelength. The metal's square set to transmit, of roughness 0.5 (argument clearmetal), is opaque all
-// the same: its left half returns what its right half does, which isn't set to transmit, within 0.004. Path traced, its wavelength stratified over each pixel's samples, the pixels' spread
-// about each channel's mean stays under 0.06 (0.03 measured; 0.18 drawn unstratified). A pane of the same glass with
+// or black at one wavelength; the same where the samples per pixel are 1 and 2 in turn (mode resampled), where reservoirs
+// kept over the change would make red 2.3% too bright. The metal's square set to transmit, of roughness 0.5 (argument clearmetal), is opaque all
+// the same: its left half returns what its right half does, which isn't set to transmit, within 0.004. Path traced, its wavelength even over each pixel's samples and its neighbours', the pixels' spread
+// about each channel's mean stays under 0.01 (0.0001 to 0.0006 measured; 0.18 drawn unstratified). A pane of the same glass with
 // parallel faces (argument dispersivepane) sends every wavelength on the way it came, so that the white around it stays
 // white in each pixel, each channel within 2% of one after 64 frames, path traced and through ReSTIR, without specks of
 // colour. A closed slab 4 x 4 x 0.05,
@@ -142,7 +143,7 @@ import { aimed, instancePlate, instanceSolids, passed } from "./solid.mjs";
 // The slab's and the pane's means, against half their light, hold at 16 x 16 pixels after 16 frames, far above their
 // noise; glass keeps 64 x 64, its few black pixels the loss it guards against
 const LOW = process.argv[2] === "slab" || process.argv[2] === "glasspane";
-const SIZE = LOW ? 16 : 64, FRAMES = process.argv[2] === "cylinder" ? 4096 : process.argv[2] === "groove" ? 1024 : process.argv[3] === "direct" ? 1024 : process.argv[3] === "still" ? 288 : process.argv[3] === "reprojections" ? 256 : LOW ? 16 : 64, SIDES = 6, DIELECTRIC = 1, [MATERIAL, MODE] = process.argv.slice(2);
+const SIZE = LOW ? 16 : 64, FRAMES = process.argv[2] === "cylinder" ? 4096 : process.argv[2] === "groove" ? 1024 : process.argv[3] === "direct" ? 1024 : process.argv[3] === "still" ? 288 : process.argv[3] === "reprojections" ? 256 : LOW ? 16 : 64, SIDES = 6, DIELECTRIC = 1, [MATERIAL, ASKED] = process.argv.slice(2), RESAMPLED = ASKED === "resampled", MODE = RESAMPLED ? "restir" : ASKED;
 const S = 2 / Math.hypot(2, 0.25), BACKLIT = 4 / Math.PI * S * Math.atan(S) * (MATERIAL === "leafhalf" || MATERIAL === "leafpane" ? 127 / 255 : MATERIAL === "lamphalf" ? 128 / 255 : MATERIAL === "lamptexel" ? 64 / 255 : 1), PANE = 5 * Math.SQRT1_2 / (Math.PI * 4.5), SHEEN = 0.2671, VELVET = 0.2800;
 const TINT = [0.0593, 0.0498, 0.0450];
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.6652, 0.2577, 0.1242], coatleaf: [1, 1, 1] };
@@ -158,7 +159,7 @@ const CHANNELS = MATERIAL === "dispersive" ? [1, 1, 1] : COATED[MATERIAL];
 const REALISATION = Number(process.argv[4] ?? 0);
 if (CHANNELS && MODE === "restir" && process.argv[4] === undefined) {
   const runs = Array.from({ length: 8 }, (_, k) =>
-    spawnSync(process.execPath, [process.argv[1], MATERIAL, MODE, String(k)], { encoding: "utf8" }));
+    spawnSync(process.execPath, [process.argv[1], MATERIAL, ASKED, String(k)], { encoding: "utf8" }));
   const realised = runs.map((r) => r.stdout.match(/^channels ([0-9., ]+) of/m)[1].split(", ").map(Number));
   const means = [0, 1, 2].map((k) => realised.reduce((a, r) => a + r[k], 0) / realised.length);
   console.log(`channels ${means.map((m) => m.toFixed(4)).join(", ")} of ${CHANNELS.join(", ")}`
@@ -542,6 +543,8 @@ engine.renderer.renderFrame = async (...args) => {
   if (MODE === "reprojections" || MODE === "still" || MATERIAL in BRIGHT) encoder.copyTextureToBuffer({ texture: picture }, { buffer, offset: row * SIZE, bytesPerRow: row }, [SIZE, SIZE, 1]);
   device.queue.submit([encoder.finish()]);
   frame++;
+  // One and two samples per pixel in turn
+  if (RESAMPLED) engine.config.samplesPerPixel = 1 + frame % 2;
   // Two samples per pixel in the middle third of the frames
   if (MODE === "samples") engine.config.samplesPerPixel = frame >= FRAMES / 3 && frame < 2 * FRAMES / 3 ? 2 : 1;
   if (MODE === "fewer") engine.config.samplesPerPixel = frame < FRAMES / 3 ? 2 : 1;
@@ -665,7 +668,7 @@ engine.renderer.renderFrame = async (...args) => {
     : MATERIAL === "glossy" ? whole
     : aniso ? whole
     : MATERIAL === "tint" ? tinted.every(([m, e], k) => meets(m, e, TINT[k]))
-    : MATERIAL === "dispersive" ? MODE === "restir" || tinted.every(([m, e]) => meets(m, e, 1) && e * SIZE < 0.06)
+    : MATERIAL === "dispersive" ? MODE === "restir" || tinted.every(([m, e]) => meets(m, e, 1) && e * SIZE < 0.01)
     // White under the coat returns all it receives exactly where every sample does, without a spread: 1e-5 of rounding
     // beside it, one-sided for white, which never comes out above one beyond its four standard errors and that rounding
     : MATERIAL in COATED ? MODE === "restir"

@@ -24,8 +24,8 @@
 // a half, within the same bounds. The furnace's
 // sheet of glass of IOR 1.5 dispersing, of Abbe number 20 (argument dispersive), returns a half at every wavelength its
 // path draws, the channels' weights each integrating to one over the spectrum: each channel's mean a half within four
-// standard errors of its pixels, and, its wavelength stratified over each pixel's samples, the pixels' spread about it
-// under 0.01 (0.0006 to 0.0015 measured; 0.018 to 0.030 drawn unstratified). Of the averaged light itself, as cards round a half,
+// standard errors of its pixels, and, its wavelength even over each pixel's samples and its neighbours', the pixels' spread about it
+// under 0.01 (0.0005 to 0.0006 measured; 0.018 to 0.030 drawn unstratified). Of the averaged light itself, as cards round a half,
 // which lies between two of the 8-bit canvas's steps, down more often than up.
 // solid.mjs's rays aimed from inside closed solids at their edges and corners (argument solid) all meet them, and its plate
 // of triangles of 2 mm leaves the floor beneath it black (arguments plate and rasterplate).

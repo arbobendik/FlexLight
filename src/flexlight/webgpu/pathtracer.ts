@@ -120,6 +120,8 @@ export class PathTracerWGPU extends RendererWGPU {
   private previousView: Array<number> = new Array(16).fill(0);
   // Samples per pixel drawn so far
   private samplesDrawn: number = 0;
+  // Samples per pixel of the previous frame
+  private previousSamples: number = 0;
   // Camera of the previous frame before antialiasing's jitter, and the frames drawn since it or the scene last moved
   private previousCamera: Array<number> = [];
   private framesAtRest: number = 0;
@@ -464,6 +466,10 @@ export class PathTracerWGPU extends RendererWGPU {
     const { position, direction, fov } = this.camera, camera: Array<number> = [position.x, position.y, position.z, direction.x, direction.y, fov];
     this.framesAtRest = sceneChanged || camera.some((value, i) => value !== this.previousCamera[i]) ? 0 : this.framesAtRest + 1;
     this.previousCamera = camera;
+    // Past dispersive glass ReSTIR takes the previous frame's wavelengths from its number and today's samples per pixel, wrong for
+    // one frame after these change: its reservoirs start anew then, while the average goes on
+    const wavelengthsLost: boolean = this.engineState.dispersion && this.config.samplesPerPixel !== this.previousSamples;
+    this.previousSamples = this.config.samplesPerPixel;
     // Update uniform values on GPU
     if (uniformFloatBuffer) device.queue.writeBuffer(uniformFloatBuffer, 0, new Float32Array([
       // View matrix
@@ -534,7 +540,7 @@ export class PathTracerWGPU extends RendererWGPU {
 
     if (this.restir) {
       const { offsetBuffer, absolutePositionTexture, uvTexture, restirResources } = this.canvasSizeDependentResources;
-      this.restir.encode(commandEncoder, computeTargetView, offsetBuffer, absolutePositionTexture, uvTexture, restirResources!, [groups.computeTextureGroup, groups.computeGeometryGroup, groups.computeDynamicGroup], this.canvas.width, this.canvas.height, sceneChanged);
+      this.restir.encode(commandEncoder, computeTargetView, offsetBuffer, absolutePositionTexture, uvTexture, restirResources!, [groups.computeTextureGroup, groups.computeGeometryGroup, groups.computeDynamicGroup], this.canvas.width, this.canvas.height, sceneChanged || wavelengthsLost);
     } else {
       // Run compute shader
       encodeCompute(commandEncoder, pipelines.computePipeline!, clusterDims, groups.computeRenderGroup, groups.computeTextureGroup, groups.computeGeometryGroup, groups.computeDynamicGroup);

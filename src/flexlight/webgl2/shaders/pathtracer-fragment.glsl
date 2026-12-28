@@ -601,8 +601,8 @@ vec3 calculatePointLightContrib(uint point_light_index) {
     return pointLightRadiance(point_light.color, point_light.intensity, point_light.variance);
 }
 
-// pixel and n, the pixel and its sample n = frame * samples + i, over which FlexKernels stratifies the wavelength
-SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random_state, uint pixel, uint n) {
+// wavelength_seed: FlexKernels' noiseOrigin of the pixel and its sample frame * samples + i, which draws the wavelength
+SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random_state, uint wavelength_seed) {
     // Use additive color mixing technique, so start with black
     vec3 final_color = vec3(0.0);
     vec3 importancy_factor = vec3(1.0);
@@ -777,10 +777,8 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 // First dispersive hit: λ drawn, which the rest of the path keeps, as FlexKernels' walk does
                 // f_c = integral w_c(λ) f(λ) dλ ≈ w_c(λ) / p(λ) * f(λ)
                 if (DISPERSION && wavelength == 0.0 && dispersive(material)) {
-                    Random random_wavelength = pcg(random_state);
-                    random_state = random_wavelength.state;
-                    // λ stratified over the pixel's samples, as FlexKernels' walk draws it
-                    vec2 drawn = sampleWavelength(stratifiedWavelengthU(pixel, n, random_wavelength.value));
+                    // λ even over the pixel's samples and its neighbours', as FlexKernels' walk draws it
+                    vec2 drawn = sampleWavelength(wavelengthU(wavelength_seed));
                     wavelength = drawn.x;
                     // From here the wavelength chooses the glass's index alone: the path keeps its three colours, which pathColor
                     // takes at λ where they meet light
@@ -995,7 +993,7 @@ void main() {
         // Generate multiple samples
         for (uint i = 0u; i < samples; i++) {
             SampledColor sampled_color = lightTrace(init_hit, absolute_position, camera_position, random_state,
-                uint(screen_pos.x) + render_size.x * row, frame * samples + i);
+                noiseOrigin(uvec2(uint(screen_pos.x), row), frame * samples + i));
             random_state = sampled_color.random_state;
             final_color += sampled_color.color;
         }
