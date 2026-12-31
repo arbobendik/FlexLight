@@ -462,6 +462,67 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, clip_space: v
     return SampledColor(final_color, random_state);
 }
 
+#if CLEAR_TEXELS
+fn nearestTraverseTriangleBVH(instance_index: u32, ray: Ray, best: Hit, skip_tri: u32) -> Hit {
+    var hit: Hit = best; var sp: u32 = 0u; var node: u32 = 0u;
+    let uo: u32 = instance_index * INSTANCE_UINT_SIZE; let tri_base: u32 = instance_uint[uo] / TRIANGLE_SIZE;
+    let inv_t: Transform = instance_transform[instance_index * 2u + 1u];
+    let inv_d: vec3<f32> = inv_t.rotation * ray.unit_direction; let lf: f32 = length(inv_d);
+    let t_ray: Ray = Ray(inv_t.rotation * (ray.origin + inv_t.shift), inv_d / lf + 1e-20f);
+    let inv_dir: vec3<f32> = 1.0f / t_ray.unit_direction; var t_hit: f32 = min(POW32, lf * hit.distance);
+    let bvh_base: u32 = instance_uint[uo + 1u]; let vtx_base: u32 = instance_uint[uo + 2u];
+    for (var steps: u32 = 0u; steps < UINT_MAX; steps++) {
+        if (sp >= 24u) { break; }
+        let ic: vec3<u32> = access_triangle_bvh(bvh_base + node * BVH_TRIANGLE_SIZE).xyz;
+        let vo: u32 = vtx_base + node * TRIANGLE_BOUNDING_VERTICES_SIZE;
+        let bv0 = access_triangle_bounding_vertices(vo); let bv1 = access_triangle_bounding_vertices(vo + 1u); let bv2 = access_triangle_bounding_vertices(vo + 2u);
+        if (ic.x == 0u) {
+            let m0: vec3<f32> = rayTriangle(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), vec3<f32>(bv1.zw, bv2.x), t_ray, t_hit, true);
+            if (m0.z != 0.0f && tri_base + ic.y != skip_tri) { t_hit = m0.z; hit = Hit(m0.xy, t_hit / lf, instance_index, tri_base + ic.y); }
+            if (ic.z != UINT_MAX) {
+                let bv3 = access_triangle_bounding_vertices(vo + 3u); let bv4 = access_triangle_bounding_vertices(vo + 4u);
+                let m1: vec3<f32> = rayTriangle(bv2.yzw, bv3.xyz, vec3<f32>(bv3.w, bv4.xy), t_ray, t_hit, true);
+                if (m1.z != 0.0f && tri_base + ic.z != skip_tri) { t_hit = m1.z; hit = Hit(m1.xy, t_hit / lf, instance_index, tri_base + ic.z); }
+            }
+        } else {
+            let d0: f32 = rayBoxInv(bv0.xyz, vec3<f32>(bv0.w, bv1.xy), t_ray.origin, inv_dir, t_hit);
+            var d1: f32 = POW32; if (ic.z != UINT_MAX) { d1 = rayBoxInv(vec3<f32>(bv1.zw, bv2.x), bv2.yzw, t_ray.origin, inv_dir, t_hit); }
+            if (max(d0, d1) != POW32) { triangle_stack[sp] = select(ic.y, ic.z, d0 < d1); sp += 1u; }
+            if (min(d0, d1) != POW32) { node = select(ic.z, ic.y, d0 < d1); continue; }
+        }
+        if (sp == 0u) { break; } sp -= 1u; node = triangle_stack[sp];
+    }
+    return hit;
+}
+fn nearestTraverseInstanceBVH(ray: Ray, skip_inst: u32, skip_tri: u32) -> Hit {
+    var hit: Hit = Hit(vec2<f32>(0.0f), POW32, UINT_MAX, UINT_MAX); var sp: u32 = 0u; var node: u32 = 0u;
+    let room: f32 = max(max(max(abs(ray.origin.x), abs(ray.origin.y)), abs(ray.origin.z)), 2048.0f) * exp2(-21.0f);
+    let inv_dir: vec3<f32> = 1.0f / (ray.unit_direction + 1e-20f);
+    for (var steps: u32 = 0u; steps < UINT_MAX; steps++) {
+        if (sp >= 16u) { break; }
+        let bo: u32 = node * BVH_INSTANCE_SIZE; let vo: u32 = node * INSTANCE_BOUNDING_VERTICES_SIZE;
+        let ind: u32 = instance_bvh[bo]; let c0: u32 = instance_bvh[bo + 1u]; let c1: u32 = instance_bvh[bo + 2u];
+        let bv0 = instance_bounding_vertices[vo]; let bv1 = instance_bounding_vertices[vo + 1u]; let bv2 = instance_bounding_vertices[vo + 2u];
+        var d0: f32 = POW32; var d1: f32 = POW32;
+        if (c0 != UINT_MAX_M1) { d0 = rayBoxInv(bv0.xyz - room, vec3<f32>(bv0.w, bv1.xy) + room, ray.origin, inv_dir, hit.distance); }
+        if (c1 != UINT_MAX && c1 != UINT_MAX_M1) { d1 = rayBoxInv(vec3<f32>(bv1.zw, bv2.x) - room, bv2.yzw + room, ray.origin, inv_dir, hit.distance); }
+        let near_c: u32 = select(c1, c0, d0 < d1); let far_c: u32 = select(c0, c1, d0 < d1);
+        if (ind == 0u) {
+            for (var turn: u32 = 0u; turn < 2u; turn++) {
+                if (select(min(d0, d1), max(d0, d1), turn == 1u) >= hit.distance) { break; }
+                let ci: u32 = select(near_c, far_c, turn == 1u);
+                hit = nearestTraverseTriangleBVH(ci, ray, hit, select(UINT_MAX, skip_tri, ci == skip_inst));
+            }
+        } else {
+            if (max(d0, d1) != POW32) { instance_stack[sp] = far_c; sp += 1u; }
+            if (min(d0, d1) != POW32) { node = near_c; continue; }
+        }
+        if (sp == 0u) { break; } sp -= 1u; node = instance_stack[sp];
+    }
+    return hit;
+}
+#endif
+
 @compute
 @workgroup_size(8, 8)
 fn compute(
@@ -520,10 +581,33 @@ fn compute(
 
     var random_state: u32 = stream(hash(uniforms_uint.frame), global_invocation_id.x + uniforms_uint.render_size.x * global_invocation_id.y);
     // Generate sample
-
+#if CLEAR_TEXELS
+    let ray_dir: vec3<f32> = normalize(absolute_position - uniforms_float.camera_position);
+    var cur_hit: Hit = init_hit; var cur_pos: vec3<f32> = absolute_position; var transmittance: f32 = 1.0f; var layer: u32 = 0u;
+    for (var steps: u32 = 0u; steps < 64u && layer < 8u; steps++) {
+        let local_tri: u32 = cur_hit.triangle_index - instance_uint[cur_hit.instance_index * INSTANCE_UINT_SIZE] / TRIANGLE_SIZE;
+        let_through = 1.0f; let passes: bool = passesTexel(cur_hit.instance_index, local_tri, cur_hit.uv);
+        let pass_share: f32 = select(0.0f, let_through, passes); let alpha: f32 = 1.0f - pass_share;
+        if (alpha > 0.0f) {
+            layer += 1u;
+            let sampled_color: SampledColor = lightTrace(cur_hit, cur_pos, uniforms_float.camera_position, screen_space, random_state);
+            random_state = sampled_color.random_state; final_color += transmittance * select(alpha, 1.0f, layer == 8u) * sampled_color.color;
+        }
+        transmittance *= pass_share;
+        if (transmittance <= 1e-4f || layer >= 8u) { break; }
+        cur_hit = nearestTraverseInstanceBVH(Ray(cur_pos, ray_dir), cur_hit.instance_index, cur_hit.triangle_index);
+        if (cur_hit.instance_index == UINT_MAX) {
+            if (uniforms_uint.environment_map_size.x > 1u && uniforms_uint.environment_map_size.y > 1u) { final_color += transmittance * env_map_sample(ray_dir, 0.0f); }
+            else { final_color += transmittance * uniforms_float.ambient; }
+            break;
+        }
+        cur_pos += ray_dir * cur_hit.distance; cur_hit.distance = distance(cur_pos, uniforms_float.camera_position);
+    }
+#else
     let sampled_color: SampledColor = lightTrace(init_hit, absolute_position, uniforms_float.camera_position, screen_space, random_state);
     random_state = sampled_color.random_state;
     final_color += sampled_color.color;
+#endif
 
     // Render to compute target
     textureStore(compute_out, screen_pos, 0, vec4<f32>(final_color, 1.0f));
