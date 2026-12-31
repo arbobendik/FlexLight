@@ -6,9 +6,20 @@ import { ObjectPrototype } from "./parser";
 import { Parser } from "./parser";
 
 // Basic GLTF type definitions
+interface GltfNode {
+    mesh?: number;
+    children?: number[];
+    name?: string;
+    matrix?: number[];
+    translation?: [number, number, number];
+    rotation?: [number, number, number, number];
+    scale?: [number, number, number];
+}
+
 interface Gltf {
-    scenes: { nodes: number[] }[];
-    nodes: { mesh?: number; children?: number[]; name?: string }[];
+    scene?: number;
+    scenes?: { nodes?: number[] }[];
+    nodes?: GltfNode[];
     meshes: { primitives: GltfPrimitive[]; name?: string }[];
     materials?: {
         name?: string;
@@ -98,6 +109,48 @@ const getAccessorData = (gltf: Gltf, accessorIndex: number, buffers: ArrayBuffer
 }
 
 
+type Mat4 = [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number];
+const IDENTITY_MAT4: Mat4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+
+// Column-major 4x4 matrix product a * b (glTF 2.0 §3.7.3.1)
+const mulMat4 = (a: Mat4, b: Mat4): Mat4 => {
+    const out = new Array<number>(16) as Mat4;
+    for (let c = 0; c < 4; c++) {
+        const b0 = b[c * 4]!, b1 = b[c * 4 + 1]!, b2 = b[c * 4 + 2]!, b3 = b[c * 4 + 3]!;
+        for (let r = 0; r < 4; r++) out[c * 4 + r] = a[r]! * b0 + a[4 + r]! * b1 + a[8 + r]! * b2 + a[12 + r]! * b3;
+    }
+    return out;
+};
+
+// Local 4x4 column-major transform of a glTF node: matrix or T * R * S
+const nodeLocalMatrix = (node: GltfNode): Mat4 => {
+    if (node.matrix && node.matrix.length === 16) return node.matrix.slice(0, 16) as Mat4;
+    const [tx, ty, tz] = node.translation ?? [0, 0, 0];
+    const [sx, sy, sz] = node.scale ?? [1, 1, 1];
+    let [qx, qy, qz, qw] = node.rotation ?? [0, 0, 0, 1];
+    const ql = Math.hypot(qx, qy, qz, qw);
+    if (ql > 0) qx /= ql, qy /= ql, qz /= ql, qw /= ql; else qx = 0, qy = 0, qz = 0, qw = 1;
+    const xx = qx * qx, yy = qy * qy, zz = qz * qz, xy = qx * qy, xz = qx * qz, yz = qy * qz, xw = qx * qw, yw = qy * qw, zw = qz * qw;
+    return [
+        (1 - 2 * (yy + zz)) * sx, 2 * (xy + zw) * sx, 2 * (xz - yw) * sx, 0,
+        2 * (xy - zw) * sy, (1 - 2 * (xx + zz)) * sy, 2 * (yz + xw) * sy, 0,
+        2 * (xz + yw) * sz, 2 * (yz - xw) * sz, (1 - 2 * (xx + yy)) * sz, 0,
+        tx, ty, tz, 1
+    ];
+};
+
+// Determinant and inverse-transpose of the upper-left 3x3 (column-major)
+const normalMatrix = (m: Mat4): { det: number; invT: number[] } => {
+    const a00 = m[0], a10 = m[1], a20 = m[2], a01 = m[4], a11 = m[5], a21 = m[6], a02 = m[8], a12 = m[9], a22 = m[10];
+    const c00 = a11 * a22 - a21 * a12, c10 = a21 * a02 - a01 * a22, c20 = a01 * a12 - a11 * a02;
+    const c01 = a20 * a12 - a10 * a22, c11 = a00 * a22 - a20 * a02, c21 = a10 * a02 - a00 * a12;
+    const c02 = a10 * a21 - a20 * a11, c12 = a20 * a01 - a00 * a21, c22 = a00 * a11 - a10 * a01;
+    const det = a00 * c00 + a10 * c10 + a20 * c20;
+    if (Math.abs(det) < 1e-18) return { det, invT: [a00, a10, a20, a01, a11, a21, a02, a12, a22] };
+    const inv = 1 / det;
+    return { det, invT: [c00 * inv, c10 * inv, c20 * inv, c01 * inv, c11 * inv, c21 * inv, c02 * inv, c12 * inv, c22 * inv] };
+};
+
 export class GltfParser extends Parser {
     // Create object from .gltf file
     static async *parse(path: string): AsyncGenerator<ObjectPrototype> {
@@ -156,19 +209,56 @@ export class GltfParser extends Parser {
         });
         console.log("All materials parsed.");
 
-        for (const [i, node] of gltf.nodes.entries()) {
+        // Walk the selected scene (glTF 2.0 §3.7.1) and bake parent * local world transforms into static geometry
+        const nodes = gltf.nodes ?? [];
+        const selectedScene = gltf.scenes && gltf.scenes.length > 0 ? gltf.scenes[gltf.scene ?? 0] : undefined;
+        let roots: number[];
+        if (selectedScene) {
+            roots = selectedScene.nodes ?? [];
+        } else {
+            const childSet = new Set<number>();
+            for (const n of nodes) for (const c of n.children ?? []) childSet.add(c);
+            roots = nodes.map((_, idx) => idx).filter((idx) => !childSet.has(idx));
+        }
+        const resolved: { nodeIndex: number; node: GltfNode; world: Mat4 }[] = [];
+        const visiting = new Set<number>();
+        const walk = (nodeIndex: number, parentWorld: Mat4) => {
+            const node = nodes[nodeIndex];
+            if (!node || visiting.has(nodeIndex)) return;
+            visiting.add(nodeIndex);
+            const world = mulMat4(parentWorld, nodeLocalMatrix(node));
+            if (node.mesh !== undefined) resolved.push({ nodeIndex, node, world });
+            for (const child of node.children ?? []) walk(child, world);
+            visiting.delete(nodeIndex);
+        };
+        for (const root of roots) walk(root, IDENTITY_MAT4);
+
+        for (const { nodeIndex: i, node, world } of resolved) {
             console.log(`Processing node ${i}:`, node);
-            if (node.mesh === undefined) {
-                console.log(`Node ${i} has no mesh, skipping.`);
-                continue;
-            }
-            
-            const mesh = gltf.meshes[node.mesh];
+            const mesh = gltf.meshes[node.mesh!];
             if (!mesh) {
                 console.log(`Mesh ${node.mesh} not found for node ${i}, skipping.`);
                 continue;
             }
             console.log(`Processing mesh ${node.mesh} for node ${i}:`, mesh);
+            const { det, invT } = normalMatrix(world);
+            const flip = det < 0;
+            const xformPos = (src: Float32Array, idx: number): [number, number, number] => {
+                const x = src[idx * 3]!, y = src[idx * 3 + 1]!, z = src[idx * 3 + 2]!;
+                return [
+                    world[0] * x + world[4] * y + world[8] * z + world[12],
+                    world[1] * x + world[5] * y + world[9] * z + world[13],
+                    world[2] * x + world[6] * y + world[10] * z + world[14]
+                ];
+            };
+            const xformNorm = (src: Float32Array, idx: number): [number, number, number] => {
+                const x = src[idx * 3]!, y = src[idx * 3 + 1]!, z = src[idx * 3 + 2]!;
+                const nx = invT[0]! * x + invT[3]! * y + invT[6]! * z;
+                const ny = invT[1]! * x + invT[4]! * y + invT[7]! * z;
+                const nz = invT[2]! * x + invT[5]! * y + invT[8]! * z;
+                const len = Math.hypot(nx, ny, nz);
+                return len > 0 ? [nx / len, ny / len, nz / len] : [0, 0, 1];
+            };
 
             for (const [j, primitive] of mesh.primitives.entries()) {
                 console.log(`Processing primitive ${j} of mesh ${node.mesh}:`, primitive);
@@ -228,27 +318,26 @@ export class GltfParser extends Parser {
                         continue;
                     }
 
-                    const p0 = positions.subarray(i0*3, i0*3+3);
-                    const p1 = positions.subarray(i1*3, i1*3+3);
-                    const p2 = positions.subarray(i2*3, i2*3+3);
+                    const a = i0, b = flip ? i2 : i1, c = flip ? i1 : i2;
+                    const p0 = xformPos(positions, a);
+                    const p1 = xformPos(positions, b);
+                    const p2 = xformPos(positions, c);
 
                     triangles.push(...p0, ...p1, ...p2);
-                    
+
                     if (normals) {
-                        triangles.push(...normals.subarray(i0*3, i0*3+3));
-                        triangles.push(...normals.subarray(i1*3, i1*3+3));
-                        triangles.push(...normals.subarray(i2*3, i2*3+3));
+                        triangles.push(...xformNorm(normals, a), ...xformNorm(normals, b), ...xformNorm(normals, c));
                     } else {
-                        const v0 = new Vector<3>(...Array.from(p0) as [number, number, number]);
-                        const v1 = new Vector<3>(...Array.from(p1) as [number, number, number]);
-                        const v2 = new Vector<3>(...Array.from(p2) as [number, number, number]);
+                        const v0 = new Vector<3>(...p0);
+                        const v1 = new Vector<3>(...p1);
+                        const v2 = new Vector<3>(...p2);
                         const normal = normalize(cross(vector_difference(v1, v0), vector_difference(v2, v0)));
                         triangles.push(...normal, ...normal, ...normal);
                     }
                     if (uvs) {
-                        triangles.push(...uvs.subarray(i0*2, i0*2+2));
-                        triangles.push(...uvs.subarray(i1*2, i1*2+2));
-                        triangles.push(...uvs.subarray(i2*2, i2*2+2));
+                        triangles.push(...uvs.subarray(a * 2, a * 2 + 2));
+                        triangles.push(...uvs.subarray(b * 2, b * 2 + 2));
+                        triangles.push(...uvs.subarray(c * 2, c * 2 + 2));
                     } else {
                         triangles.push(0,0, 0,0, 0,0);
                     }
