@@ -475,15 +475,15 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
             light_position = t * geometry_uvw;
             // Calculate normal
             vec3 edge_cross = cross(edge1, edge2);
-            float light_area = max(length(edge_cross) * 0.5, BIAS);
 
             // Calculate light direction, from the lifted start, as FlexKernels' walk measures its lights
             start = liftedStart(camera_ray.origin, smooth_n, geometry_n, geometry_offset, material, light_position);
             dir = light_position - start;
-            // Outgoing angle at light source
-            float light_n_dot_ml = max(dot(light_smooth_n, - normalize(dir)), 0.0);
+            // Solid-angle Jacobian uses the geometric face normal; one-sided radiance stays gated by the smooth normal
+            vec3 to_start = - normalize(dir);
+            float projected_area = dot(light_smooth_n, to_start) > 0.0 ? 0.5 * abs(dot(edge_cross, to_start)) : 0.0;
             // Calculate intensity with respect to sampling probability of triangle and point on triangle
-            intensity = light_area * triangle_count * light_n_dot_ml;
+            intensity = projected_area * triangle_count;
 #if EMISSIVE_TEX
             light.color = emissionAt(target, u, light.color);
 #endif
@@ -778,7 +778,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
 #else
                     float light_density = lightDensity(hit.instance_index, length(cross(edge1, edge2)) * 0.5, hit.dist,
 #endif
-                        max(cos_l, 0.0));
+                        abs(dot(- ray.unit_direction, geometry_n)));
                     final_color += scenePathColor(material.emissive * importancy_factor, spectral_weight, wavelength)
                         * max(sign(cos_l), 0.0) * nee_pdf / (nee_pdf + light_density);
                 }
