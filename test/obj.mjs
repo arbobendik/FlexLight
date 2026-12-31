@@ -5,7 +5,8 @@ const LOG = console.log, WARN = console.warn;
 globalThis.window = globalThis;
 globalThis.addEventListener = () => {};
 globalThis.WebGL2RenderingContext = globalThis.WebGLRenderingContext = new Proxy({}, { get: () => 0 });
-const F = await import("../public/build/flexlight/flexlight.js");
+const BUNDLE = process.argv[2] ?? "../public/build/flexlight/flexlight.js";
+const F = await import(BUNDLE);
 const MTL = [
   "newmtl Red", "Kd 1 0 0",
   "newmtl Blue", "Kd 0 0 1",
@@ -93,4 +94,40 @@ const checkPoly = (proto, name, wantTris, wantArea, wantN) => {
 checkPoly(concave[0], "Dart", 2, 1.5, [0, 0, 1]);
 checkPoly(concave[1], "LShape", 4, 3.0, [0, 0, 1]);
 checkPoly(concave[2], "TiltedDart", 2, 1.5, [-1, 0, 0]);
+// Scientific notation (e+NN, E+NN, e-NN) and unary '+' in OBJ vertices/normals/UVs and MTL parameters.
+const SCI_MTL = [
+  "newmtl Sci",
+  "Kd 5e-1\t+2.5e-1 1.0e+00",
+  "Ke 2.0e+00 +0.0e+00 0",
+  "Ns 5.0e+02",
+  "d +1.0e+00",
+  "Ni +1.5E+00",
+].join("\n");
+const SCI_OBJ = [
+  "o SciTri",
+  "usemtl Sci",
+  "v +0.0e+00 0 0",
+  "v\t1.5e+01\t0\t0",
+  "v 0 +2.0E+00 0",
+  "vt +2.5e-01 5.0e-01",
+  "vn 0 0 +1.0e+00",
+  "f 1/1/1 2/1/1 3/1/1",
+].join("\n");
+globalThis.fetch = async (url) => ({ text: async () => String(url).endsWith(".mtl") ? SCI_MTL : SCI_OBJ });
+const SCI = [];
+console.log = console.warn = () => {};
+for await (const proto of F.Prototype.fromObj("sci.obj", "sci.mtl")) SCI.push(proto);
+console.log = LOG;
+console.warn = WARN;
+const SCI_VERTS = [0, 0, 0, 15, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0.25, 0.5, 0.25, 0.5, 0.25, 0.5];
+{
+  const proto = SCI[0], mat = proto?.material;
+  const vertsOk = SCI.length === 1 && proto.triangles.length === 24 && SCI_VERTS.every((v, i) => near(proto.triangles[i], v));
+  const matOk = !!mat && [0.5, 0.25, 1].every((c, i) => near(mat.color[i], c)) && [2, 0, 0].every((c, i) => near(mat.emissive[i], c))
+    && near(mat.roughness, 0.5) && near(mat.transmission, 0) && near(mat.ior, 1.5);
+  console.log(`SciVerts: ${vertsOk ? "ok" : "WRONG"} (${proto ? proto.triangles.slice(0, 9).join(",") : "none"})`);
+  console.log(`SciMtl: ${matOk ? "ok" : "WRONG"} (color=[${mat?.color.join(",")}] emissive=[${mat?.emissive.join(",")}] rough=${mat?.roughness} trans=${mat?.transmission} ior=${mat?.ior})`);
+  if (!vertsOk) bad++;
+  if (!matOk) bad++;
+}
 process.exit(bad ? 1 : 0);
