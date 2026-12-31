@@ -1,6 +1,6 @@
 "use strict";
 
-import { cross, normalize, Vector, vector_difference, vector_scale, BIAS_32, vector_length } from "../lib/math";
+import { normalize, Vector, vector_scale, BIAS_32, vector_length } from "../lib/math";
 import { Material } from "./material";
 import { ObjectPrototype, Vertex } from "./parser";
 import { Parser } from "./parser";
@@ -178,25 +178,30 @@ export class ObjParser extends Parser {
                         }
                     }
                     
-                    let geometryNormal = new Vector<3>(0, 0, 0);
-
-                    for (let j = 2; j < data.length; j++) {
-                        if (!vertices[0] || !vertices[j] || !vertices[j - 1]) {
-                            console.warn("Malformed vertices:", vertices[0], vertices[j], vertices[j - 1]);
-                            continue;
-                        }
-
-                        let v0 = vector_difference(vertices[0]!.position, vertices[j]!.position);
-                        let v1 = vector_difference(vertices[0]!.position, vertices[j - 1]!.position);
-                        geometryNormal = normalize(cross(v1, v0));
-                        // If all vectors are non-zero, break
-                        if (vector_length(v0) > BIAS_32 && vector_length(v1) > BIAS_32 && vector_length(geometryNormal) > BIAS_32) break;
-                    }
-
-                    if (vector_length(geometryNormal) <= BIAS_32) {
+                    if (vertices.length < 3) {
                         console.warn("All vertices are on a line or polygon is degenerate.");
                         break;
                     }
+
+                    // Compute polygon plane normal via Newell's method (shifted by vertex 0 for precision)
+                    let nx = 0, ny = 0, nz = 0;
+                    const origin = vertices[0]!.position;
+                    for (let j = 0; j < vertices.length; j++) {
+                        const cur = vertices[j]!.position;
+                        const next = vertices[(j + 1) % vertices.length]!.position;
+                        const cx = cur.x - origin.x, cy = cur.y - origin.y, cz = cur.z - origin.z;
+                        const ex = next.x - origin.x, ey = next.y - origin.y, ez = next.z - origin.z;
+                        nx += (cy - ey) * (cz + ez);
+                        ny += (cz - ez) * (cx + ex);
+                        nz += (cx - ex) * (cy + ey);
+                    }
+
+                    const rawNormal = new Vector<3>(nx, ny, nz);
+                    if (vector_length(rawNormal) <= BIAS_32) {
+                        console.warn("All vertices are on a line or polygon is degenerate.");
+                        break;
+                    }
+                    const geometryNormal = normalize(rawNormal);
 
                     // Set all unset normals to the geometry normal
                     for (let j = 0; j < vertices.length; j++) {
@@ -208,7 +213,7 @@ export class ObjParser extends Parser {
                     let triangulated = Parser.earClipTriangulate(vertices, invertedNormal);
                     // If success, add triangles
                     if (triangulated) {
-                        for (const triangle of triangulated) addTriangle(triangle[0], triangle[1], triangle[2], invertedNormal);
+                        for (const triangle of triangulated) addTriangle(triangle[0], triangle[1], triangle[2], geometryNormal);
                         break;
                     }
 
