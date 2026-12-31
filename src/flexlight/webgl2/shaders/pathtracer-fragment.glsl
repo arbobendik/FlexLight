@@ -313,6 +313,169 @@ vec3 glassExtinction(Material material) {
     return - log(max(material.absorption, vec3(BIAS)));
 }
 
+// One triangle hit along a straight-through shadow ray; updates medium and returns geometric normal (0 if blocked)
+vec3 shadowHit(uint instance_index, uint local_tri, vec2 uv, vec3 dir, float dist, inout vec3 transmitted, inout vec3 medium) {
+    Material material = access_instance_material(instance_index);
+    uint loc = instance_index * INSTANCE_UINT_SIZE, albedo_texture_id = access_instance_uint(loc + 3u);
+    if (material.ior != 1.0) {
+#if CLEAR_TEXELS
+        if (albedo_texture_id == UINT_MAX) return vec3(0.0);
+#else
+        return vec3(0.0);
+#endif
+    }
+    bool encloses = material.tangent.y > 0.0 && material.transmission > 0.0;
+    uint tri_off = access_instance_uint(loc) + local_tri * TRIANGLE_SIZE;
+    vec3 uvw = vec3(1.0 - uv.x - uv.y, uv.x, uv.y), smooth_n = - dir;
+    vec4 t0 = access_triangle(tri_off), t1 = access_triangle(tri_off + 1u), t2 = access_triangle(tri_off + 2u);
+    Transform tr = access_instance_transform(instance_index * 2u);
+    mat3 t = tr.rotation * mat3(t0.xyz, vec3(t0.w, t1.xy), vec3(t1.zw, t2.x));
+    vec3 geom_n = normalize(cross(t[1] - t[0], t[2] - t[0])) * (determinant(tr.rotation) < 0.0 ? -1.0 : 1.0);
+    vec2 bary = vec2(0.0);
+    if (albedo_texture_id != UINT_MAX || METALLIC_TEX || (RELIEF && (COAT || SHEEN))) {
+        vec4 t4 = access_triangle(tri_off + 4u), t5 = access_triangle(tri_off + 5u);
+        bary = fract(mat3x2(t4.zw, t5.xy, t5.zw) * uvw);
+    }
+    float coverage = 1.0;
+    if (albedo_texture_id != UINT_MAX) {
+        vec4 albedo_data = textureSample(albedo_texture_id, bary) * INV_255;
+        material.albedo = albedo_data.xyz;
+#if CLEAR_TEXELS
+        coverage = albedo_data.w;
+#endif
+    }
+    if (METALLIC_TEX) { uint met_id = access_instance_uint(loc + 7u); if (met_id != UINT_MAX) material.metallic = textureSample(met_id, bary).x * INV_255; }
+    if (COAT || SHEEN) {
+        vec4 t3 = access_triangle(tri_off + 3u), t4 = access_triangle(tri_off + 4u);
+        mat3 normals = transpose(access_instance_transform(instance_index * 2u + 1u).rotation) * mat3(t2.yzw, t3.xyz, vec3(t3.w, t4.xy));
+        smooth_n = normalize(normals * uvw);
+        if (RELIEF) {
+            uint norm_id = access_instance_uint(loc + 4u);
+            if (norm_id != UINT_MAX) { vec4 t5 = access_triangle(tri_off + 5u); smooth_n = normalize(tangentToWorldNormalMap(normalize(textureSample(norm_id, bary).xyz * INV_255 * 2.0 - 1.0), normalMapTBN(t[0], t[1], t[2], t4.zw, t5.xy, t5.zw, smooth_n))); }
+        }
+    }
+    if (TRANSMISSION) {
+        bool enters = dot(dir, geom_n) < 0.0;
+        vec3 own = encloses ? glassExtinction(material) : vec3(0.0), seg = encloses && !enters ? own : medium;
+        if (seg != vec3(0.0)) transmitted *= exp(- seg * dist);
+        if (encloses) medium = enters ? own : vec3(0.0);
+    }
+    transmitted *= occluderTransmittance(dir, smooth_n, material, coverage);
+    return transmitted == vec3(0.0) ? vec3(0.0) : geom_n;
+}
+
+#if STRAIGHT_THROUGH
+// Inclusive watertight ray-triangle intersection (Woop/Benthin/Wald 2013) with zero edge overlap; nearest-hit walk deduplicates shared edges/vertices
+float edgeFn(vec2 p, vec2 q, vec3 p3, vec3 q3) {
+    bool lt = p3.x != q3.x ? p3.x < q3.x : (p3.y != q3.y ? p3.y < q3.y : p3.z < q3.z);
+    return lt ? q.x * p.y - q.y * p.x : -(p.x * q.y - p.y * q.x);
+}
+
+vec3 rayTriangleExact(vec3 a, vec3 b, vec3 c, vec3 orig, vec3 dir, float l) {
+    vec3 ad = abs(dir), A = a - orig, B = b - orig, C = c - orig, D = dir;
+    if (ad.x > ad.y && ad.x > ad.z) { A = A.yzx; B = B.yzx; C = C.yzx; D = D.yzx; }
+    else if (ad.y > ad.z) { A = A.zxy; B = B.zxy; C = C.zxy; D = D.zxy; }
+    float sz = 1.0 / D.z, sx = D.x * sz, sy = D.y * sz;
+    vec2 pa = A.xy - vec2(sx, sy) * A.z, pb = B.xy - vec2(sx, sy) * B.z, pc = C.xy - vec2(sx, sy) * C.z;
+    float U = edgeFn(pb, pc, b, c), V = edgeFn(pc, pa, c, a), W = edgeFn(pa, pb, a, b);
+    if ((U < 0.0 || V < 0.0 || W < 0.0) && (U > 0.0 || V > 0.0 || W > 0.0)) return vec3(0.0);
+    float det = U + V + W;
+    if (det == 0.0) return vec3(0.0);
+    float inv_det = 1.0 / det, s = (U * A.z + V * B.z + W * C.z) * sz * inv_det;
+    return s <= l && s > BIAS ? vec3(V * inv_det, W * inv_det, s) : vec3(0.0);
+}
+
+// Nearest triangle hit in one instance for straight-through shadow walk, skipping target triangle
+Hit shadowNearestTriangleBVH(uint instance_index, Ray ray, float max_len, uvec2 skip) {
+    uint loc = instance_index * INSTANCE_UINT_SIZE, bvh_base = access_instance_uint(loc + 1u), vtx_base = access_instance_uint(loc + 2u), stack[24], sp = 0u, node = 0u;
+    Transform inv = access_instance_transform(instance_index * 2u + 1u);
+    vec3 inv_d = inv.rotation * ray.unit_direction;
+    float lf = length(inv_d), t_hit = max_len * lf;
+    vec3 orig = inv.rotation * (ray.origin + inv.shift), dir = inv_d / lf, inv_dir = 1.0 / (dir + 1e-20);
+    Hit hit = Hit(vec2(0.0), UINT_MAX, UINT_MAX, 0u, max_len);
+    while (sp < 24u) {
+        uvec3 ic = access_triangle_bvh(bvh_base + node * BVH_TRIANGLE_SIZE).xyz;
+        uint vo = vtx_base + node * TRIANGLE_BOUNDING_VERTICES_SIZE;
+        vec4 bv0 = access_triangle_bounding_vertices(vo), bv1 = access_triangle_bounding_vertices(vo + 1u), bv2 = access_triangle_bounding_vertices(vo + 2u);
+        if (ic.x == 0u) {
+            for (int k = 0; k < 2; k++) {
+                uint tri = k == 0 ? ic.y : ic.z;
+                if (tri == UINT_MAX || all(equal(uvec2(instance_index, tri), skip))) continue;
+                vec3 a = bv0.xyz, b = vec3(bv0.w, bv1.xy), c = vec3(bv1.zw, bv2.x);
+                if (k == 1) { vec4 bv3 = access_triangle_bounding_vertices(vo + 3u), bv4 = access_triangle_bounding_vertices(vo + 4u); a = bv2.yzw; b = bv3.xyz; c = vec3(bv3.w, bv4.xy); }
+                vec3 met = rayTriangleExact(a, b, c, orig, dir, t_hit);
+                if (met.z != 0.0) { t_hit = met.z; hit = Hit(met.xy, instance_index, tri, 0u, max_len); }
+            }
+        } else {
+            float d0 = rayBoxInv(bv0.xyz, vec3(bv0.w, bv1.xy), orig, inv_dir, t_hit);
+            float d1 = ic.z != UINT_MAX ? rayBoxInv(vec3(bv1.zw, bv2.x), bv2.yzw, orig, inv_dir, t_hit) : POW32;
+            if (max(d0, d1) != POW32) stack[sp++] = d0 < d1 ? ic.z : ic.y;
+            if (min(d0, d1) != POW32) { node = d0 < d1 ? ic.y : ic.z; continue; }
+        }
+        if (sp == 0u) break;
+        node = stack[--sp];
+    }
+    if (hit.instance_index != UINT_MAX) hit.dist = t_hit / lf;
+    return hit;
+}
+
+// Nearest instance hit along a straight-through shadow ray up to max_len, skipping target triangle
+Hit shadowNearestInstanceBVH(Ray ray, float max_len, uvec2 skip) {
+    Hit hit = Hit(vec2(0.0), UINT_MAX, UINT_MAX, 0u, max_len);
+    uint stack[16], sp = 0u, node = 0u;
+    float room = max(max(max(abs(ray.origin.x), abs(ray.origin.y)), abs(ray.origin.z)), 2048.0) * exp2(-21.0);
+    vec3 inv_dir = 1.0 / (ray.unit_direction + 1e-20);
+    while (sp < 16u) {
+        uint bo = node * BVH_INSTANCE_SIZE, vo = node * INSTANCE_BOUNDING_VERTICES_SIZE;
+        uint ind = access_instance_bvh(bo), c0 = access_instance_bvh(bo + 1u), c1 = access_instance_bvh(bo + 2u);
+        vec4 bv0 = access_instance_bounding_vertices(vo), bv1 = access_instance_bounding_vertices(vo + 1u), bv2 = access_instance_bounding_vertices(vo + 2u);
+        float d0 = c0 != UINT_MAX_M1 ? rayBoxInv(bv0.xyz - room, vec3(bv0.w, bv1.xy) + room, ray.origin, inv_dir, hit.dist) : POW32;
+        float d1 = c1 != UINT_MAX && c1 != UINT_MAX_M1 ? rayBoxInv(vec3(bv1.zw, bv2.x) - room, bv2.yzw + room, ray.origin, inv_dir, hit.dist) : POW32;
+        float dn = min(d0, d1), df = max(d0, d1);
+        uint near_c = d0 < d1 ? c0 : c1, far_c = d0 < d1 ? c1 : c0;
+        if (ind == 0u) {
+            if (dn != POW32) { Hit nh = shadowNearestTriangleBVH(near_c, ray, hit.dist, skip); if (nh.instance_index != UINT_MAX && (hit.instance_index == UINT_MAX || nh.dist < hit.dist)) hit = nh; }
+            if (df != POW32 && df < hit.dist) { Hit nh = shadowNearestTriangleBVH(far_c, ray, hit.dist, skip); if (nh.instance_index != UINT_MAX && (hit.instance_index == UINT_MAX || nh.dist < hit.dist)) hit = nh; }
+        } else {
+            if (df != POW32) stack[sp++] = far_c;
+            if (dn != POW32) { node = near_c; continue; }
+        }
+        if (sp == 0u) break;
+        node = stack[--sp];
+    }
+    return hit;
+}
+#endif
+
+// Light let through along a shadow ray of length l: opaque fast path, or layer-by-layer straight-through transmittance
+vec3 shadowTransmittance(Ray ray, float l, vec3 extinction, uvec2 skip) {
+    if (!shadowTraverseInstanceBVH(ray, l, true, skip)) {
+        vec3 att = TRANSMISSION && extinction != vec3(0.0) && l < POW32 ? exp(- extinction * l) : vec3(1.0);
+#if CLEAR_TEXELS
+        return let_through * att;
+#else
+        return att;
+#endif
+    }
+#if STRAIGHT_THROUGH
+    vec3 transmitted = vec3(1.0), medium = extinction, start = ray.origin;
+    float left = l;
+    for (int step = 0; step < 64; step++) {
+        Hit hit = shadowNearestInstanceBVH(Ray(start, ray.unit_direction), left, skip);
+        if (hit.instance_index == UINT_MAX) return transmitted * (TRANSMISSION && medium != vec3(0.0) && left < POW32 ? exp(- medium * left) : vec3(1.0));
+        vec3 geom_n = shadowHit(hit.instance_index, hit.triangle_index, hit.uv, ray.unit_direction, hit.dist, transmitted, medium);
+        if (geom_n == vec3(0.0)) return vec3(0.0);
+        vec3 p = start + ray.unit_direction * hit.dist;
+        float step_dist = hit.dist + roundingLift(p, hit.dist) / max(abs(dot(ray.unit_direction, geom_n)), 0.05);
+        start += ray.unit_direction * step_dist;
+        if (l < POW32) { left -= step_dist; if (left <= BIAS) return transmitted; }
+    }
+    return transmitted;
+#else
+    return vec3(0.0);
+#endif
+}
+
 vec3 env_map_sample(vec3 dir) {
     float len = sqrt(dir.x * dir.x + dir.z * dir.z);
     float s = acos(dir.x / len);
@@ -590,17 +753,12 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
     vec3 shadow = reservoir_dir;
     Ray light_ray = Ray(reservoir_start, normalize(shadow));
 
-    if (shadowTraverseInstanceBVH(light_ray, reservoir_shadow_len, true, reservoir_target)) {
+    vec3 extinction = TRANSMISSION ? (dot(geometry_n, shadow) < 0.0 ? behind : front) : vec3(0.0);
+    vec3 transmitted = shadowTransmittance(light_ray, reservoir_shadow_len, extinction, reservoir_target);
+    if (transmitted == vec3(0.0)) {
         return SampledColor(vec3(0.0), random_state);
     } else {
-        if (TRANSMISSION) {
-            vec3 extinction = dot(geometry_n, shadow) < 0.0 ? behind : front;
-            if (extinction != vec3(0.0)) reservoir_color *= exp(- extinction * reservoir_shadow_len);
-        }
-        vec3 result = reservoir_color * w_sum;
-#if CLEAR_TEXELS
-        result *= let_through;
-#endif
+        vec3 result = reservoir_color * transmitted * w_sum;
         if (RELIEF && grooved) {
             lit_l = light_ray.unit_direction;
             lit_rad = result;
