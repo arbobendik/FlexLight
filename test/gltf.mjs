@@ -113,4 +113,58 @@ const tI16 = normLoaded.get("i16Pos").triangles.slice(0, 9);
 check("normI16Pos", vecNear(tI16, [-1, 0, 0, 1, 0, 0, 0, 1, 0]), `pos=[${tI16.join(",")}]`);
 const tI8 = normLoaded.get("i8Pos").triangles.slice(0, 9);
 check("normI8Pos", vecNear(tI8, [-1, 0, 0, 1, 0, 0, 0, 1, 0]), `pos=[${tI8.join(",")}]`);
+// glTF 2.0 §3.6.2.1: omitted bufferView produces a zero-filled typed array (with optional §3.6.2.3 sparse overrides).
+const SPARSE_IDX = new Uint16Array([1, 2]);
+const SPARSE_VAL = new Float32Array([2, 0, 0, 0, 3, 0]);
+const SO1 = pad4(POSITIONS.byteLength), SO2 = SO1 + pad4(SPARSE_IDX.byteLength);
+const OMIT_BUF = new ArrayBuffer(SO2 + pad4(SPARSE_VAL.byteLength));
+new Uint8Array(OMIT_BUF, 0, POSITIONS.byteLength).set(new Uint8Array(POSITIONS));
+new Uint8Array(OMIT_BUF, SO1, SPARSE_IDX.byteLength).set(new Uint8Array(SPARSE_IDX.buffer));
+new Uint8Array(OMIT_BUF, SO2, SPARSE_VAL.byteLength).set(new Uint8Array(SPARSE_VAL.buffer));
+const OMIT_GLTF = {
+  scenes: [{ nodes: [0, 1, 2, 3, 4] }],
+  nodes: ["omitUvFloat", "omitUvNormU16", "omitNormal", "omitIndices", "omitPosSparse"].map((name, i) => ({ mesh: i, name })),
+  meshes: [
+    { name: "omitUvFloat", primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 1 } }] },
+    { name: "omitUvNormU16", primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 2 } }] },
+    { name: "omitNormal", primitives: [{ attributes: { POSITION: 0, NORMAL: 3 } }] },
+    { name: "omitIndices", primitives: [{ attributes: { POSITION: 0 }, indices: 4 }] },
+    { name: "omitPosSparse", primitives: [{ attributes: { POSITION: 5 } }] },
+  ],
+  accessors: [
+    { bufferView: 0, componentType: 5126, count: 3, type: "VEC3" },
+    { componentType: 5126, count: 3, type: "VEC2" },
+    { componentType: 5123, normalized: true, count: 3, type: "VEC2" },
+    { componentType: 5126, count: 3, type: "VEC3" },
+    { componentType: 5123, count: 3, type: "SCALAR" },
+    { componentType: 5126, count: 3, type: "VEC3", sparse: { count: 2, indices: { bufferView: 1, componentType: 5123 }, values: { bufferView: 2 } } },
+  ],
+  bufferViews: [
+    { buffer: 0, byteOffset: 0, byteLength: POSITIONS.byteLength },
+    { buffer: 0, byteOffset: SO1, byteLength: SPARSE_IDX.byteLength },
+    { buffer: 0, byteOffset: SO2, byteLength: SPARSE_VAL.byteLength },
+  ],
+  buffers: [{ uri: "omit.bin", byteLength: OMIT_BUF.byteLength }],
+};
+globalThis.fetch = async (url) => String(url).endsWith(".gltf") ? { json: async () => OMIT_GLTF } : { arrayBuffer: async () => OMIT_BUF };
+const OMIT_LOADED = new Map();
+console.log = () => {};
+for await (const proto of F.Prototype.fromGltf("omit.gltf")) OMIT_LOADED.set(proto.label, proto);
+console.log = LOG;
+check("omitUvFloat", vecNear(OMIT_LOADED.get("omitUvFloat").triangles.slice(18, 24), [0, 0, 0, 0, 0, 0]), `uv=[${OMIT_LOADED.get("omitUvFloat").triangles.slice(18, 24).join(",")}]`);
+check("omitUvNormU16", vecNear(OMIT_LOADED.get("omitUvNormU16").triangles.slice(18, 24), [0, 0, 0, 0, 0, 0]), `uv=[${OMIT_LOADED.get("omitUvNormU16").triangles.slice(18, 24).join(",")}]`);
+check("omitNormal", vecNear(OMIT_LOADED.get("omitNormal").triangles.slice(9, 18), [0, 0, 1, 0, 0, 1, 0, 0, 1]), `n=[${OMIT_LOADED.get("omitNormal").triangles.slice(9, 18).join(",")}]`);
+check("omitIndices", vecNear(OMIT_LOADED.get("omitIndices").triangles.slice(0, 9), [0, 0, 0, 0, 0, 0, 0, 0, 0]), `pos=[${OMIT_LOADED.get("omitIndices").triangles.slice(0, 9).join(",")}]`);
+check("omitPosSparse", vecNear(OMIT_LOADED.get("omitPosSparse").triangles.slice(0, 9), [0, 0, 0, 2, 0, 0, 0, 3, 0]), `pos=[${OMIT_LOADED.get("omitPosSparse").triangles.slice(0, 9).join(",")}]`);
+const NOBUF_GLTF = {
+  scenes: [{ nodes: [0] }], nodes: [{ mesh: 0, name: "noBuf" }],
+  meshes: [{ name: "noBuf", primitives: [{ attributes: { POSITION: 0 } }] }],
+  accessors: [{ componentType: 5126, count: 3, type: "VEC3" }],
+};
+globalThis.fetch = async () => ({ json: async () => NOBUF_GLTF });
+const NOBUF_LOADED = new Map();
+console.log = () => {};
+for await (const proto of F.Prototype.fromGltf("nobuf.gltf")) NOBUF_LOADED.set(proto.label, proto);
+console.log = LOG;
+check("omitAllNoBuffers", vecNear(NOBUF_LOADED.get("noBuf").triangles.slice(0, 9), [0, 0, 0, 0, 0, 0, 0, 0, 0]), `pos=[${NOBUF_LOADED.get("noBuf").triangles.slice(0, 9).join(",")}]`);
 process.exit(bad ? 1 : 0);

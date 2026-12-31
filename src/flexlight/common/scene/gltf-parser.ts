@@ -42,14 +42,19 @@ interface Gltf {
         normalized?: boolean;
         count: number;
         type: "SCALAR" | "VEC2" | "VEC3" | "VEC4";
+        sparse?: {
+            count: number;
+            indices: { bufferView: number; byteOffset?: number; componentType: number };
+            values: { bufferView: number; byteOffset?: number };
+        };
     }[];
-    bufferViews: {
+    bufferViews?: {
         buffer: number;
         byteOffset?: number;
         byteLength: number;
         byteStride?: number;
     }[];
-    buffers: { uri: string; byteLength: number }[];
+    buffers?: { uri: string; byteLength: number }[];
 }
 
 interface GltfPrimitive {
@@ -79,34 +84,51 @@ const getAccessorData = (gltf: Gltf, accessorIndex: number, buffers: ArrayBuffer
     if (!accessor) {
         throw new Error(`Accessor with index ${accessorIndex} not found.`);
     }
-    if (accessor.bufferView === undefined) throw new Error("Accessor does not have a bufferView.");
-    
-    const bufferView = gltf.bufferViews[accessor.bufferView];
-    if (!bufferView) {
-        throw new Error(`BufferView with index ${accessor.bufferView} not found.`);
-    }
-
-    let buffer = buffers[bufferView.buffer];
-    if (!buffer) {
-        throw new Error(`Buffer with index ${bufferView.buffer} not found.`);
-    }
-
-    let byteOffset = (bufferView.byteOffset || 0) + (accessor.byteOffset || 0);
     const ComponentArray = COMPONENT_ARRAYS[accessor.componentType as keyof typeof COMPONENT_ARRAYS];
     if (!ComponentArray) throw new Error(`Unsupported componentType: ${accessor.componentType}`);
-    const componentSize = ComponentArray.BYTES_PER_ELEMENT;
     const componentCount = COMPONENT_COUNTS[accessor.type];
     if (!componentCount) throw new Error(`Unsupported type: ${accessor.type}`);
     const count = accessor.count;
     const length = count * componentCount;
-    // Interleaved attributes: copy each element out of its stride, so the views below read them packed
-    if (bufferView.byteStride && bufferView.byteStride !== componentSize * componentCount) {
-        const packed = new Uint8Array(length * componentSize);
-        for (let i = 0; i < count; i++) packed.set(new Uint8Array(buffer, byteOffset + i * bufferView.byteStride, componentSize * componentCount), i * componentSize * componentCount);
-        buffer = packed.buffer, byteOffset = 0;
-    }
 
-    const raw = new ComponentArray(buffer, byteOffset, length);
+    let raw: Float32Array | Uint32Array | Uint16Array | Int16Array | Uint8Array | Int8Array;
+    if (accessor.bufferView === undefined) {
+        // glTF 2.0 §3.6.2.1: accessors without a bufferView are zero-initialized
+        raw = new ComponentArray(length);
+    } else {
+        const bufferView = gltf.bufferViews?.[accessor.bufferView];
+        if (!bufferView) {
+            throw new Error(`BufferView with index ${accessor.bufferView} not found.`);
+        }
+        let buffer = buffers[bufferView.buffer];
+        if (!buffer) {
+            throw new Error(`Buffer with index ${bufferView.buffer} not found.`);
+        }
+        let byteOffset = (bufferView.byteOffset || 0) + (accessor.byteOffset || 0);
+        const componentSize = ComponentArray.BYTES_PER_ELEMENT;
+        // Interleaved attributes: copy each element out of its stride, so the views below read them packed
+        if (bufferView.byteStride && bufferView.byteStride !== componentSize * componentCount) {
+            const packed = new Uint8Array(length * componentSize);
+            for (let i = 0; i < count; i++) packed.set(new Uint8Array(buffer, byteOffset + i * bufferView.byteStride, componentSize * componentCount), i * componentSize * componentCount);
+            buffer = packed.buffer, byteOffset = 0;
+        }
+        raw = new ComponentArray(buffer, byteOffset, length);
+    }
+    if (accessor.sparse) {
+        // glTF 2.0 §3.6.2.3: apply sparse index/value overrides onto a private copy
+        const { count: sCount, indices: sIdx, values: sVal } = accessor.sparse;
+        const idxBv = gltf.bufferViews?.[sIdx.bufferView], valBv = gltf.bufferViews?.[sVal.bufferView];
+        const idxBuf = idxBv ? buffers[idxBv.buffer] : undefined, valBuf = valBv ? buffers[valBv.buffer] : undefined;
+        const IdxArray = sIdx.componentType === 5121 ? Uint8Array : sIdx.componentType === 5123 ? Uint16Array : sIdx.componentType === 5125 ? Uint32Array : undefined;
+        if (!idxBv || !valBv || !idxBuf || !valBuf || !IdxArray) throw new Error(`Invalid sparse accessor at index ${accessorIndex}.`);
+        if (accessor.bufferView !== undefined) raw = raw.slice();
+        const idxData = new IdxArray(idxBuf, (idxBv.byteOffset || 0) + (sIdx.byteOffset || 0), sCount);
+        const valData = new ComponentArray(valBuf, (valBv.byteOffset || 0) + (sVal.byteOffset || 0), sCount * componentCount);
+        for (let i = 0; i < sCount; i++) {
+            const dst = idxData[i]! * componentCount, src = i * componentCount;
+            for (let c = 0; c < componentCount; c++) raw[dst + c] = valData[src + c]!;
+        }
+    }
     if (!accessor.normalized) return raw;
     // glTF 2.0 §3.6.2.2: normalize integer components to [0, 1] or [-1, 1]
     const scale =
@@ -174,7 +196,7 @@ export class GltfParser extends Parser {
 
 
         console.log("Loading buffers...");
-        const buffers: ArrayBuffer[] = await Promise.all(gltf.buffers.map(async (bufferInfo, i) => {
+        const buffers: ArrayBuffer[] = await Promise.all((gltf.buffers ?? []).map(async (bufferInfo, i) => {
             const bufferUrl = new URL(bufferInfo.uri, gltfUrl.href);
             console.log(`Fetching buffer ${i}:`, bufferUrl.href);
             const bufferResponse = await fetch(bufferUrl);
