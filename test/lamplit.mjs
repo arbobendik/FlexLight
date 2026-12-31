@@ -19,8 +19,8 @@
 // clear, so each adds its radiance I / (PI r^2), 0.5 + 0.25 + 0.125. Or the first one before a face that emits 0.25 (argument
 // glow), or alone and 2000 away (argument once), where the place a ray meets it at is rounded by more than BIAS: counted once,
 // not again where the ray goes on.
-export const LAMPLIT = { edge: 0.1956, near: 0.5, cut: 0.2379, under: 0, underback: 0, ball: 0.2091, nearfar: 0.5, cutfar: 0.2379, low: 0.5, lowaway: 0.5, lowmid: 0.5, lowleafmid: 0.25, shut: 0, shutfar: 0, lamps: 0.875, glow: 0.75, once: 0.5 };
-export const placed = (name) => name.endsWith("far") ? 300 : name.endsWith("mid") ? 30 : 0, away = (name) => name === "lowaway" ? 30 : 3;
+export const LAMPLIT = { edge: 0.1956, near: 0.5, cut: 0.2379, under: 0, underback: 0, ball: 0.2091, nearfar: 0.5, cutfar: 0.2379, low: 0.5, lowaway: 0.5, lowmid: 0.5, lowleafmid: 0.25, shut: 0, shutfar: 0, lamps: 0.875, glow: 0.75, once: 0.5, cap: 4 / (Math.PI * 2.25), incap: 0.475 / Math.PI, capdelta: 0 };
+export const placed = (name) => name.endsWith("far") ? 300 : name.endsWith("mid") ? 30 : 0, away = (name) => name === "lowaway" ? 30 : name === "cap" || name === "incap" || name === "capdelta" ? 0.5 : 3;
 const square = ([x, y], [u, v], z, up) => [[[x, y, z], [u, y, z], [u, v, z]], [[x, y, z], [u, v, z], [x, v, z]]].flatMap(([a, b, c]) =>
   [...a, ...(up > 0 ? b : c), ...(up > 0 ? c : b), 0, 0, up, 0, 0, up, 0, 0, up, 0, 0, 0, 0, 0, 0]);
 const [COS, SIN] = [Math.cos(37 * Math.PI / 180), Math.sin(37 * Math.PI / 180)], turned = ([x, y, z]) => [COS * x + SIN * z, y, COS * z - SIN * x];
@@ -64,6 +64,12 @@ export const instanceLamplit = async (F, scene, name) => {
     if (name === "glow") await instance(square([-1, -1.5], [2, 1], 8, -1), new F.Material(black, new F.Vector(0.25, 0.25, 0.25), 1, 0, 0, 1), "glow");
     for (const [z, radius, radiance] of [[5, 0.2, 0.5], [8, 0.5, 0.25], [8.2, 0.5, 0.125]].slice(0, name === "lamps" ? 3 : 1)) { const k = name === "once" ? 400 : 1; lamp([0, 0, k * z], radiance * Math.PI * (k * radius) ** 2, k * radius); }
     return;
+  }
+  if (name === "cap" || name === "incap" || name === "capdelta") {
+    const inside = name === "incap";
+    await instance(square([-1, -1], [1, 1], 0, 1), new F.Material(white, black, 1, 0, 0, 1), "floor");
+    await instance(square([-20, -20], [20, 20], inside ? 0.95 : 1.2, -1), new F.Material(black, black, 1, 0, 0, 1), "wall");
+    return lamp([0, 0, inside ? 0.9 : 1.5], inside ? 1 : 4, name === "capdelta" ? 0 : inside ? 1 : 0.8);
   }
   for (const [label, triangles, albedo] of [["plate", square([-3, -3], [0.2, 3], 4, -1), black], ["floor", square([-1, -1], [1, 1], 0, 1), white]].slice(Number(near)))
     await instance(triangles, new F.Material(albedo, black, 1, 0, 0, 1), label);
