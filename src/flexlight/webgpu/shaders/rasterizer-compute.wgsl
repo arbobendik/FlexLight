@@ -27,6 +27,22 @@ const BIAS: f32 = 0.0000152587890625;
 const INV_PI: f32 = 0.3183098861837907;
 const INV_255: f32 = 0.00392156862745098;
 
+// Distance along a sphere-light shadow ray to the sphere surface (entry outside, exit inside), clamped on grazing miss
+fn sphereShadowLen(center: vec3<f32>, radius: f32, origin: vec3<f32>, dir: vec3<f32>, fallback: f32) -> f32 {
+    let to_c: vec3<f32> = center - origin;
+    let tca: f32 = dot(to_c, dir);
+    let perp: vec3<f32> = to_c - tca * dir;
+    let d2: f32 = dot(perp, perp);
+    let r2: f32 = radius * radius;
+    if (d2 > r2) {
+        return select(fallback, min(tca, fallback), tca > BIAS);
+    }
+    let thc: f32 = sqrt(r2 - d2);
+    let t0: f32 = tca - thc;
+    let t1: f32 = tca + thc;
+    return select(select(fallback, t1, t1 > BIAS), t0, t0 > BIAS);
+}
+
 
 struct Transform {
     rotation: mat3x3<f32>,
@@ -244,7 +260,10 @@ fn sample(material: Material, camera_ray: Ray, init_random_state: u32, smooth_n:
             let offset_target: vec3<f32> = camera_ray.origin + geometry_offset * lift_n;
             let shadow: vec3<f32> = camera_ray.origin + light_dir - offset_target;
             let light_ray: Ray = Ray(offset_target, normalize(shadow));
-            if (!shadowTraverseInstanceBVH(light_ray, shadowLength(shadow), true)) {
+            let shadow_len: f32 = select(shadowLength(shadow),
+                sphereShadowLen(light.position, light.variance, offset_target, light_ray.unit_direction, shadowLength(shadow)),
+                light.is_area_light == 0.0f && light.variance > 0.0f);
+            if (!shadowTraverseInstanceBVH(light_ray, shadow_len, true)) {
 #if CLEAR_TEXELS
                 color_for_light *= let_through;
 #endif

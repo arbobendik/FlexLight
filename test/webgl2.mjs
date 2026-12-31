@@ -92,7 +92,7 @@ const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coa
 // The glass's value where it absorbs nothing, the way through it, its depth, 0 of a plane, what lies in or behind it, and the bounces
 const TINT = CASE === "glassfrosted" || CASE === "glasspanel" ? [0.97, 0.84, 0.67] : [0.9, 0.5, 0.2];
 const GLASS = { glassemitter: [0.864, 0.8, 2, -0.8, 7], glassthrough: [0.864 * 0.96, 0.8, 0.8, -1, 2], glasslast: [0.864 * 0.96, 0.8, 0.8, -1, 1], glasslastsky: [0.96 ** 2, 0.8, 0.8, 0, 1, 0.04], glasslastlamp: [0.96 ** 2, 0.8, 0.8, 0, 1], glasspastlamp: [1.9 * 0.96 ** 2, 0.8, 0.8, -6, 1], clearpast: [0.9, 0, 0, -1, 0], glasslamp: [3.84 / (Math.PI * 1.16 ** 1.5),
-  0.5 + 1.16 ** 0.5, 2, -0.5, 1], glassfrosted: [0.4947, 4, 5, 0, 0], glasspanel: [0.4947, 0, 0, 0, 7] }[CASE];
+  0.5 + 1.16 ** 0.5 - 0.02 / 3, 2, -0.5, 1], glassfrosted: [0.4947, 4 - 0.1 / 3, 5, 0, 0], glasspanel: [0.4947, 0, 0, 0, 7] }[CASE];
 const HIDDEN = CASE === "hidden", SQUARE = CASE === "scaled" || CASE === "rasterscaled" || ANISO !== undefined
   || COATED !== undefined, RASTER = CASE === "rasterscaled";
 const GLOSSY = CASE === "glossy", DISPERSIVE = CASE === "dispersive", FROSTED = CASE === "frosted", LEANING = CASE === "leaning", PLATE = CASE === "rasterleaning", MIRRORED = CASE === "mirrored" || CASE === "rastermirrored";

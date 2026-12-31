@@ -402,6 +402,7 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
     float w_sum = 0.0;
     vec3 reservoir_color = vec3(0.0);
     vec3 reservoir_dir = vec3(0.0);
+    float reservoir_shadow_len = 0.0;
     // The kept light's lifted start, which its shadow ray leaves by
     vec3 reservoir_start = camera_ray.origin;
     uvec2 reservoir_target = uvec2(UINT_MAX);
@@ -498,6 +499,8 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
 
         float len = length(dir);
         vec3 l = dir / len;
+        float shadow_len = light.is_area_light == 0.0 && light.variance > 0.0
+            ? sphereShadowLen(light.position, light.variance, start, l, len) : len;
         // Apply inverse square law
         vec3 brightness = light.color * intensity / max(len * len, BIAS);
         float light_density = AREA_LIGHTS && light.is_area_light == 1.0 ? len * len / max(intensity, BIAS) : 0.0;
@@ -522,6 +525,7 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
         if (random_value.value * w_sum <= w_i) {
             reservoir_color = color_for_light / w_i;
             reservoir_dir = dir;
+            reservoir_shadow_len = shadow_len;
             reservoir_start = start;
             reservoir_target = target;
             reservoir_pdf = light_density;
@@ -553,6 +557,7 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
             if (random_value.value * w_sum <= w_i) {
                 reservoir_color = color / w_i;
                 reservoir_dir = l * POW32;
+                reservoir_shadow_len = POW32;
                 reservoir_start = liftedStart(camera_ray.origin, smooth_n, geometry_n, geometry_offset, material, camera_ray.origin + l);
                 reservoir_target = uvec2(UINT_MAX);
                 reservoir_pdf = density;
@@ -575,12 +580,12 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
     vec3 shadow = reservoir_dir;
     Ray light_ray = Ray(reservoir_start, normalize(shadow));
 
-    if (shadowTraverseInstanceBVH(light_ray, length(shadow), true, reservoir_target)) {
+    if (shadowTraverseInstanceBVH(light_ray, reservoir_shadow_len, true, reservoir_target)) {
         return SampledColor(vec3(0.0), random_state);
     } else {
         if (TRANSMISSION) {
             vec3 extinction = dot(geometry_n, shadow) < 0.0 ? behind : front;
-            if (extinction != vec3(0.0)) reservoir_color *= exp(- extinction * length(shadow));
+            if (extinction != vec3(0.0)) reservoir_color *= exp(- extinction * reservoir_shadow_len);
         }
         vec3 result = reservoir_color * w_sum;
 #if CLEAR_TEXELS
