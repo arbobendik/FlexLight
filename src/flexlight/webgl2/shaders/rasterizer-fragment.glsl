@@ -331,6 +331,61 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
     return SampledColor(final_color, random_state);
 }
 
+#if CLEAR_TEXELS
+Hit nearestTraverseTriangleBVH(uint instance_index, Ray ray, Hit best, uint skip_tri) {
+    Hit hit = best;
+    uint uo = instance_index * INSTANCE_UINT_SIZE, tri_base = access_instance_uint(uo) / TRIANGLE_SIZE;
+    Transform inv_t = access_instance_transform(instance_index * 2u + 1u);
+    vec3 inv_d = inv_t.rotation * ray.unit_direction; float lf = length(inv_d);
+    Ray t_ray = Ray(inv_t.rotation * (ray.origin + inv_t.shift), inv_d / lf + 1e-20);
+    vec3 inv_dir = 1.0 / t_ray.unit_direction; float t_hit = min(POW32, lf * hit.dist);
+    uint bvh_base = access_instance_uint(uo + 1u), vtx_base = access_instance_uint(uo + 2u), stack[24], sp = 0u, node = 0u;
+    while (sp < 24u) {
+        uvec3 ic = access_triangle_bvh(bvh_base + node * BVH_TRIANGLE_SIZE).xyz;
+        uint vo = vtx_base + node * TRIANGLE_BOUNDING_VERTICES_SIZE;
+        vec4 bv0 = access_triangle_bounding_vertices(vo), bv1 = access_triangle_bounding_vertices(vo + 1u), bv2 = access_triangle_bounding_vertices(vo + 2u);
+        if (ic.x == 0u) {
+            vec3 m0 = rayTriangle(bv0.xyz, vec3(bv0.w, bv1.xy), vec3(bv1.zw, bv2.x), t_ray, t_hit, true);
+            if (m0.z != 0.0 && tri_base + ic.y != skip_tri) { t_hit = m0.z; hit = Hit(m0.xy, instance_index, tri_base + ic.y, 0u, t_hit / lf); }
+            if (ic.z != UINT_MAX) {
+                vec4 bv3 = access_triangle_bounding_vertices(vo + 3u), bv4 = access_triangle_bounding_vertices(vo + 4u);
+                vec3 m1 = rayTriangle(bv2.yzw, bv3.xyz, vec3(bv3.w, bv4.xy), t_ray, t_hit, true);
+                if (m1.z != 0.0 && tri_base + ic.z != skip_tri) { t_hit = m1.z; hit = Hit(m1.xy, instance_index, tri_base + ic.z, 0u, t_hit / lf); }
+            }
+        } else {
+            float d0 = rayBoxInv(bv0.xyz, vec3(bv0.w, bv1.xy), t_ray.origin, inv_dir, t_hit);
+            float d1 = ic.z != UINT_MAX ? rayBoxInv(vec3(bv1.zw, bv2.x), bv2.yzw, t_ray.origin, inv_dir, t_hit) : POW32;
+            if (max(d0, d1) != POW32) { stack[sp] = d0 < d1 ? ic.z : ic.y; sp += 1u; }
+            if (min(d0, d1) != POW32) { node = d0 < d1 ? ic.y : ic.z; continue; }
+        }
+        if (sp == 0u) break; sp -= 1u; node = stack[sp];
+    }
+    return hit;
+}
+Hit nearestTraverseInstanceBVH(Ray ray, uint skip_inst, uint skip_tri) {
+    Hit hit = Hit(vec2(0.0), UINT_MAX, UINT_MAX, 0u, POW32); uint stack[16], sp = 0u, node = 0u;
+    float room = max(max(max(abs(ray.origin.x), abs(ray.origin.y)), abs(ray.origin.z)), 2048.0) * exp2(-21.0);
+    vec3 inv_dir = 1.0 / (ray.unit_direction + 1e-20);
+    while (sp < 16u) {
+        uint bo = node * BVH_INSTANCE_SIZE, vo = node * INSTANCE_BOUNDING_VERTICES_SIZE;
+        uint ind = access_instance_bvh(bo), c0 = access_instance_bvh(bo + 1u), c1 = access_instance_bvh(bo + 2u);
+        vec4 bv0 = access_instance_bounding_vertices(vo), bv1 = access_instance_bounding_vertices(vo + 1u), bv2 = access_instance_bounding_vertices(vo + 2u);
+        float d0 = c0 != UINT_MAX_M1 ? rayBoxInv(bv0.xyz - room, vec3(bv0.w, bv1.xy) + room, ray.origin, inv_dir, hit.dist) : POW32;
+        float d1 = (c1 != UINT_MAX && c1 != UINT_MAX_M1) ? rayBoxInv(vec3(bv1.zw, bv2.x) - room, bv2.yzw + room, ray.origin, inv_dir, hit.dist) : POW32;
+        uint near_c = d0 < d1 ? c0 : c1, far_c = d0 < d1 ? c1 : c0;
+        if (ind == 0u) {
+            if (min(d0, d1) < hit.dist) hit = nearestTraverseTriangleBVH(near_c, ray, hit, near_c == skip_inst ? skip_tri : UINT_MAX);
+            if (max(d0, d1) < hit.dist) hit = nearestTraverseTriangleBVH(far_c, ray, hit, far_c == skip_inst ? skip_tri : UINT_MAX);
+        } else {
+            if (max(d0, d1) != POW32) { stack[sp] = far_c; sp += 1u; }
+            if (min(d0, d1) != POW32) { node = near_c; continue; }
+        }
+        if (sp == 0u) break; sp -= 1u; node = stack[sp];
+    }
+    return hit;
+}
+#endif
+
 void main() {
     // Get texel position of screen
     ivec2 screen_pos = ivec2(gl_FragCoord.xy);
@@ -365,7 +420,31 @@ void main() {
 
     uint random_state = stream(hash(frame), uint(screen_pos.x) + render_size.x * row);
     // Generate sample
+#if CLEAR_TEXELS
+    vec3 ray_dir = normalize(absolute_position - camera_position), cur_pos = absolute_position, final_color = vec3(0.0);
+    Hit cur_hit = init_hit; float transmittance = 1.0;
+    for (uint steps = 0u, layer = 0u; steps < 64u && layer < 8u; steps++) {
+        uint local_tri = cur_hit.triangle_index - access_instance_uint(cur_hit.instance_index * INSTANCE_UINT_SIZE) / TRIANGLE_SIZE;
+        let_through = 1.0; bool passes = passesTexel(cur_hit.instance_index, local_tri, cur_hit.uv);
+        float pass_share = passes ? let_through : 0.0, alpha = 1.0 - pass_share;
+        if (alpha > 0.0) {
+            layer++;
+            SampledColor sampled_color = lightTrace(cur_hit, cur_pos, camera_position, random_state);
+            random_state = sampled_color.random_state; final_color += transmittance * (layer == 8u ? 1.0 : alpha) * sampled_color.color;
+        }
+        transmittance *= pass_share;
+        if (transmittance <= 1e-4 || layer >= 8u) break;
+        cur_hit = nearestTraverseInstanceBVH(Ray(cur_pos, ray_dir), cur_hit.instance_index, cur_hit.triangle_index);
+        if (cur_hit.instance_index == UINT_MAX) {
+            final_color += transmittance * (environment_map_size.x > 1u && environment_map_size.y > 1u ? env_map_sample(ray_dir, 0.0) : ambient);
+            break;
+        }
+        cur_pos += ray_dir * cur_hit.dist; cur_hit.dist = distance(cur_pos, camera_position);
+    }
+    render_out = vec4(final_color, 1.0);
+#else
     SampledColor sampled_color = lightTrace(init_hit, absolute_position, camera_position, random_state);
     // Render to compute target
     render_out = vec4(sampled_color.color, 1.0);
+#endif
 }
