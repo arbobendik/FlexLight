@@ -17,7 +17,6 @@ export class TAA extends AntialiasingModule {
     }
 
     override renderFrame(commandEncoder: GPUCommandEncoder): void {
-        this.frameIndex = (this.frameIndex + 1) % FRAMES;
         // frame_index, frames, random_vec.xy
         const taaParams = new Float32Array([
             this.frameIndex,
@@ -28,6 +27,7 @@ export class TAA extends AntialiasingModule {
 
         this.device.queue.writeBuffer(this.uniformBuffer, 0, taaParams);
         super.renderFrame(commandEncoder);
+        this.frameIndex = (this.frameIndex + 1) % FRAMES;
     }
 
     jitter = (): Vector<2> => nextJitter(this.frameIndex, this.canvas);
