@@ -3,6 +3,7 @@
 import { RendererType } from "../common/renderer.js";
 import { columns, encodeCompute, RendererWGPU, SharedBindGroupLayouts, SharedGPUBufferManagers, SharedPipelines, SharedSizedResources, WebGPUReferences } from "./renderer-webgpu.js";
 import { Scene } from "../common/scene/scene.js";
+import { EnvironmentMap } from "../common/scene/environment-map.js";
 import { Camera } from "../common/scene/camera.js";
 import { Config } from "../common/config.js";
 // import { Float16Array } from "../common/buffer/float-16-array.js";
@@ -32,6 +33,7 @@ interface EngineState {
   temporal: boolean;
   roughGlass: boolean;
   clearTexels: boolean;
+  environmentMap: EnvironmentMap | undefined;
   renderResolution: number;
 }
 
@@ -45,7 +47,7 @@ export class RasterizerWGPU extends RendererWGPU {
   private canvasSizeDependentResources: SharedSizedResources | undefined;
   private engineState: EngineState = {
     temporal: false, roughGlass: false, clearTexels: false,
-    renderResolution: 0
+    environmentMap: undefined, renderResolution: 0
   };
 
   // Create new PathTracer from canvas and setup movement
@@ -90,6 +92,7 @@ export class RasterizerWGPU extends RendererWGPU {
     // Set engine state to config
     this.engineState.roughGlass = this.scene.roughGlass;
     this.engineState.clearTexels = this.scene.clearTexels;
+    this.engineState.environmentMap = this.scene.environmentMap;
 
     const bindGroupLayouts = this.createSharedBindGroupLayouts(device);
     const pipelines = this.createPipelines(device, bindGroupLayouts);
@@ -118,7 +121,7 @@ export class RasterizerWGPU extends RendererWGPU {
   ) {
     if (!this.isRunning) return;
     // Check if recompile is required
-    if (this.engineState.temporal !== this.config.temporal || this.engineState.renderResolution !== this.config.renderResolution || this.engineState.roughGlass !== this.scene.roughGlass || this.engineState.clearTexels !== this.scene.clearTexels) {
+    if (this.engineState.temporal !== this.config.temporal || this.engineState.renderResolution !== this.config.renderResolution || this.engineState.roughGlass !== this.scene.roughGlass || this.engineState.clearTexels !== this.scene.clearTexels || this.engineState.environmentMap !== this.scene.environmentMap) {
       this.engineState.temporal = this.config.temporal;
       this.engineState.renderResolution = this.config.renderResolution;
       // Unbind GPUBuffers
