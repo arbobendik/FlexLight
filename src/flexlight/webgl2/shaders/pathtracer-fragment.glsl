@@ -481,7 +481,7 @@ vec3 emissionPass(vec3 v, vec3 n, Material material) {
     vec3 pass = vec3(1.0);
 #if SHEEN
     SheenProfile sp = sheenProfile(v, n, material);
-    if (sp.on) pass *= vec3(1.0) - material.sheen * sp.albedo;
+    if (sp.on) pass *= clamp(vec3(1.0) - max(material.sheen, vec3(0.0)) * sp.albedo, vec3(0.0), vec3(1.0));
 #endif
     float coat_refl = 0.0;
     vec3 coat_n = n;
@@ -504,7 +504,7 @@ vec3 emissionPass(vec3 v, vec3 n, Material material) {
 #if SHEEN
     if (coat_refl > 0.0) {
         SheenProfile s2 = sheenProfile(normalize(reflect(- v, coat_n)), n, material);
-        if (s2.on) pass /= max(vec3(1.0) - vec3(coat_refl) * (material.sheen * s2.albedo), vec3(BIAS));
+        if (s2.on) pass /= max(vec3(1.0) - vec3(coat_refl) * clamp(max(material.sheen, vec3(0.0)) * s2.albedo, vec3(0.0), vec3(1.0)), vec3(BIAS));
     }
 #endif
     return pass;
