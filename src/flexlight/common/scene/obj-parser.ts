@@ -107,7 +107,7 @@ export class ObjParser extends Parser {
             const line: string = lines[i] ?? "";
             // Convert line to array of words
             let words: Array<string> = [];
-            line.split(/[\t \s\s+]/g).forEach(word => { if (word.length) words.push(word) });
+            line.split(/\s+/).forEach(word => { if (word.length) words.push(word) });
             // interpret current line
             switch (words[0]) {          
                 case "o":
@@ -258,7 +258,7 @@ export class ObjParser extends Parser {
         let interpreteLine = (line: string) => {
             let words: Array<string> = [];
             // get array of words
-            line.split(/[\t \s\s+]/g).forEach(word => { if (word.length) words.push(word) });
+            line.split(/\s+/).forEach(word => { if (word.length) words.push(word) });
 
             // interpret current line
             switch (words[0]) {
