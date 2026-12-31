@@ -383,6 +383,16 @@ vec3 bsdfLight(vec3 view, vec3 l, vec3 n, Material material, float eta_i, float 
     for (int k = 0; k < max_k; k++) {
         if (pdfs[k] > 0.0) total += throughputs[k] * pdfs[k] * (light_density > 0.0 ? light_density / (light_density + pdfs[k]) : 1.0);
     }
+#if ROUGH_GLASS
+    if (bouncesOn(material, eta_i, eta_o)) {
+        float chance = bouncesAsked(material, eta_i, eta_o, dot(n, view));
+        if (chance >= 1.0 || pcg(stream(state, 648u)).value < chance) {
+            bool competing = light_density > 0.0;
+            total += (competing ? light_density : 1.0) / chance * glassToward(view, l, n, material, eta_i, eta_o, refracted,
+                facets, state, competing ? light_density : 1.0, competing, competing);
+        }
+    }
+#endif
     return total;
 }
 
@@ -864,7 +874,12 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                     // Attempt ray bounce with material normal first
                     bsdf_sampled = sampleBSDF(ray.unit_direction, smooth_n, material, eta_i, eta_o, facets, random_state, vec2(0.0));
                     random_state = bsdf_sampled.random_state;
-                    nee_pdf = nee ? bsdf_sampled.pdf : 0.0;
+                    if (!nee || bsdf_sampled.pdf == 0.0) {
+                        nee_pdf = 0.0;
+                        direct_light_emission = true;
+                    } else {
+                        nee_pdf = abs(bsdf_sampled.pdf);
+                    }
                     if (!grooved) break;
                     float ahead = turn < RELIEF_MOST ? reliefAhead(smooth_n, bsdf_sampled.unit_direction) : 0.0;
                     if (ahead <= 0.0) {
