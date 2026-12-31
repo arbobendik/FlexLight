@@ -135,6 +135,7 @@ export abstract class RendererWGPU extends Renderer {
     protected isRunning: boolean = false;
     protected antialiasingModule: AntialiasingModule | undefined;
     private antialiasing: WebGPUAntialiasingType;
+    protected environmentMapGPUManager: EnvironmentMapWebGPU | undefined;
     protected resizeHook: (() => void) | undefined;
     // Requested at once for the path tracer's first start, released as the renderer halts
     protected references: Promise<WebGPUReferences | undefined> | undefined;
@@ -149,6 +150,8 @@ export abstract class RendererWGPU extends Renderer {
         // Unbind GPUBuffers
         this.releaseGPUBuffers();
         // Also release environment map
+        this.environmentMapGPUManager?.destroy();
+        this.environmentMapGPUManager = undefined;
         this.scene.environmentMapManager.releaseGPUBuffer();
 
         let wasRunning = this.isRunning;
@@ -283,6 +286,8 @@ export abstract class RendererWGPU extends Renderer {
 
     // Link GPUBufferManagers to BufferManagers
     protected createSharedGPUManagers(device: GPUDevice, mipmapped: boolean): SharedGPUBufferManagers {
+        this.environmentMapGPUManager?.destroy();
+        this.environmentMapGPUManager = new EnvironmentMapWebGPU(device, this.scene, "environment map", mipmapped);
         return {
             // Prototype GPU Managers
             triangleGPUManager: new BufferToRGBA<Float16Array<ArrayBuffer>>(Prototype.triangleManager, device, "float", "triangle buffer"),
@@ -292,7 +297,7 @@ export abstract class RendererWGPU extends Renderer {
             textureInstanceGPUManager: new BufferToGPUBuffer<Uint32Array<ArrayBuffer>>(Texture.textureInstanceBufferManager, device, "texture instance buffer"),
             textureDataGPUManager: new BufferToRGBA<Uint8Array<ArrayBuffer>>(Texture.textureDataBufferManager, device, "uint", "texture data buffer"),
             // Environment Map GPU Manager
-            environmentMapGPUManager: new EnvironmentMapWebGPU(device, this.scene, "environment map", mipmapped),
+            environmentMapGPUManager: this.environmentMapGPUManager,
             // Scene GPU Managers
             instanceUintGPUManager: new BufferToGPUBuffer<Uint32Array<ArrayBuffer>>(this.scene.instanceUintManager, device, "instance uint buffer"),
             instanceTransformGPUManager: new BufferToGPUBuffer<Float32Array<ArrayBuffer>>(this.scene.instanceTransformManager, device, "instance transform buffer"),

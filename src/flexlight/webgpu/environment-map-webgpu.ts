@@ -1,12 +1,10 @@
 "use strict";
 
-import { Vector } from "../common/lib/math";
 import { Scene } from "../common/scene/scene";
 import { EnvironmentMap } from "../flexlight";
 import { environmentTexels, luminanceCDF } from "../common/scene/environment-map";
 
 export class EnvironmentMapWebGPU {
-    private gpuTextureSize: Vector<2>;
     private _gpuTexture: GPUTexture;
     get gpuResource() { return this._gpuTexture.createView({ dimension: "2d" }); }
 
@@ -32,38 +30,35 @@ export class EnvironmentMapWebGPU {
         this.label = label;
         // Get size of first cube side image
         const source = this.scene.environmentMap;
-        // this.gpuTextureSize = this.scene.environmentMap.imageSize;
-        this.gpuTextureSize = new Vector(source ? source.imageSize.x : 1, source ? source.imageSize.y : 1);
-        const [w, h] = [this.gpuTextureSize.x, this.gpuTextureSize.y];
-        const maxMips = Math.max(1, Math.floor(Math.log2(Math.min(w, h))) + 1);
-        // Initialize GPUTexture
-        this._gpuTexture = device.createTexture({
-          format: 'rgba16float',
-          size: [...this.gpuTextureSize],
-          usage: GPUTextureUsage.TEXTURE_BINDING |
-                 GPUTextureUsage.COPY_DST |
-                 GPUTextureUsage.RENDER_ATTACHMENT,
-          mipLevelCount: Math.min(8, maxMips)
-        });
         // Create sampler with mipmap filtering
-        this._gpuSampler = device.createSampler({ 
-            magFilter: "linear", 
-            minFilter: "linear", 
-            mipmapFilter: "linear" 
+        this._gpuSampler = device.createSampler({
+            magFilter: "linear",
+            minFilter: "linear",
+            mipmapFilter: "linear"
         });
 
         if (source) {
             console.log("EnvironmentMapWebGPU.constructor(): source is not null", source);
             // Copy image data to GPUTexture
-            this.loadHDRImage(source, mipmapped);  
+            this._gpuTexture = this.loadHDRImage(source, mipmapped);
             // this.copySourcesToCubeMap(device, this.scene.environmentMap.cubeSideImages);
+        } else {
+            // Initialize placeholder 1x1 GPUTexture when no environment map is set
+            this._gpuTexture = device.createTexture({
+                format: 'rgba16float',
+                size: [1, 1],
+                usage: GPUTextureUsage.TEXTURE_BINDING |
+                       GPUTextureUsage.COPY_DST |
+                       GPUTextureUsage.RENDER_ATTACHMENT,
+                mipLevelCount: 1
+            });
         }
         const { data, width, height } = luminanceCDF(source);
         this.cdf = device.createTexture({ size: [width, height], format: "rg32float", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
         device.queue.writeTexture({ texture: this.cdf }, data, { bytesPerRow: width * 8 }, [width, height]);
     }
 
-    loadHDRImage(source: EnvironmentMap, mipmapped: boolean) {
+    loadHDRImage(source: EnvironmentMap, mipmapped: boolean): GPUTexture {
         const f16Array = environmentTexels(source);
 
         // Helper functions for bilinear filtering
@@ -144,6 +139,8 @@ export class EnvironmentMapWebGPU {
         const mips = mipmapped ? generateMips(f16Array, source.imageSize.x, source.imageSize.y) : [];
         this._mipLevelCount = mips.length;
 
+        // Destroy any previously owned texture before creating a replacement
+        this._gpuTexture?.destroy();
         // Create texture with all mip levels
         this._gpuTexture = this.device.createTexture({
             size: [source.imageSize.x, source.imageSize.y],
@@ -171,11 +168,13 @@ export class EnvironmentMapWebGPU {
                 { width: mip.width, height: mip.height }
             );
         });
+        return this._gpuTexture;
     }
 
    destroy = () => {
-       // Destroy GPUTexture
+       // Destroy owned GPUTextures
        this._gpuTexture.destroy();
+       this.cdf.destroy();
    }
 }
 
