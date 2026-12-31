@@ -227,7 +227,7 @@ export class UI {
             const direction = new Vector<3>(
                 - Math.sin(this.camera.direction.x) * Math.cos(this.camera.direction.y),
                 - Math.sin(this.camera.direction.y),
-                Math.cos(this.camera.direction.x) * Math.cos(this.camera.direction.y)
+                - Math.cos(this.camera.direction.x) * Math.cos(this.camera.direction.y)
             );
 
             let hit = this.traverseInstanceBVH({ origin: this.camera.position, unit_direction: normalize(direction) });
