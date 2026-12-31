@@ -278,7 +278,8 @@ const foldFunction = (name: string, text: string, given: Known, calls: Known, wr
 // The host's text for a scene's constants: of the lines between #if NAME and #endif those before #else where the constant holds, else
 // those after it, so that a scene without it keeps its text
 export const given = (text: string, constants: Record<string, number | boolean>): string =>
-    text.replace(/^#if (\w+)\n([^]*?)(?:#else\n([^]*?))?#endif\n/gm, (_, name, held, not = "") => constants[name] ? held : not);
+    text.replace(/^#if ([\w |]+)\n([^]*?)(?:#else\n([^]*?))?#endif\n/gm, (_, expr, held, not = "") =>
+        expr.split("||").some((name: string) => constants[name.trim()]) ? held : not);
 
 // The program of the entry points for a scene's constants, FlexKernels' text between the host's: FlexKernels' branches they rule out
 // go, and then the functions no entry point reaches, which a driver would compile for seconds although it never runs them
