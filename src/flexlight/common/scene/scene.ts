@@ -230,9 +230,8 @@ export class Scene {
             if (instance.emissive) emissiveTextureKey.push(instance.prototype.triangles.offset / 4, instance.emissive.textureInstanceBufferId, globalTriangleIndexOffset);
             globalTriangleIndexOffset += triangleCount;
 
-            // If instance is emissive, save it to emissive instance list, ignore emissive textures for now.
-            // TODO: Support emissive textures
-            if (instance.material.emissive.x > 0 || instance.material.emissive.y > 0 || instance.material.emissive.z > 0) {
+            // If instance is emissive (material color or emissive texture), save it to emissive instance list
+            if (instance.emissive || instance.material.emissive.x > 0 || instance.material.emissive.y > 0 || instance.material.emissive.z > 0) {
                 emissiveInstanceList.push(instance);
                 emissiveInstanceIDList.push(instanceID);
             }

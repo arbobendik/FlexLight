@@ -98,8 +98,15 @@ SampledColor sampleLights(Material material, Ray camera_ray, uint init_random_st
             vec3 l = normalize(dir);
             // Solid-angle Jacobian uses the geometric face normal; one-sided radiance stays gated by the smooth normal
             float projected_area = dot(light_smooth_n, - l) > 0.0 ? 0.5 * abs(dot(edge_cross, - l)) : 0.0;
+            uint emissive_texture_id = access_instance_uint(instance_id * INSTANCE_UINT_SIZE + 5u);
+            vec3 light_color = light.color;
+            if (emissive_texture_id != UINT_MAX) {
+                vec4 t5 = access_triangle(triangle_offset + 5u);
+                vec2 light_uv = fract(mat3x2(t4.zw, t5.xy, t5.zw) * geometry_uvw);
+                light_color = textureSample(emissive_texture_id, light_uv).xyz * INV_255;
+            }
             // Calculate brightness
-            vec3 brightness = light.color * projected_area * triangle_count / max(len * len, BIAS);
+            vec3 brightness = light_color * projected_area * triangle_count / max(len * len, BIAS);
             // The light across the face by the geometry normal reaches the lobes that refract or pass through
             bool refracted = dot(geometry_n, - camera_ray.unit_direction) * dot(geometry_n, l) <= 0.0;
             BSDF(camera_ray.unit_direction, l, smooth_n, shaded, eta_i, eta_o, refracted, facets, init_random_state, throughputs, pdfs);
