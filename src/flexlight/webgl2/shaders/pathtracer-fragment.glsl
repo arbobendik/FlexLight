@@ -913,7 +913,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                         bsdf_sampled.refracted = geometry_bsdf_sampled.refracted;
                         bsdf_sampled.lobe = geometry_bsdf_sampled.lobe;
                         // Multiply to compute combined throughput, doing proper self shadowing.
-                        bsdf_sampled.throughput = geometry_bsdf_sampled.throughput;
+                        bsdf_sampled.throughput *= geometry_bsdf_sampled.throughput;
                     } else {
                         bsdf_sampled.unit_direction -= 2.0 * dot(bsdf_sampled.unit_direction, geometry_n) * geometry_n;
                     }
