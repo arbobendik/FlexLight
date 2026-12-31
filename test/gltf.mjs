@@ -61,4 +61,56 @@ check("anisoLow", low.metallic === 1 && near(low.anisotropy, 1.1) && near(lowAlo
 const full = loaded.get("anisoFull").material;
 check("anisoFull", full.metallic === 1 && near(full.roughness, 1) && near(full.anisotropy, 0),
   `metallic=${full.metallic} roughness=${full.roughness} aniso=${full.anisotropy}`);
+// glTF 2.0 §3.6.2.2: accessor.normalized=true converts BYTE/UNSIGNED_BYTE/SHORT/UNSIGNED_SHORT to [-1,1] / [0,1].
+const u16Uv = new Uint16Array([0, 0, 65535, 32768, 65535, 65535]);
+const u8Uv = new Uint8Array([0, 0, 255, 128, 255, 255]);
+const i16Pos = new Int16Array([-32768, 0, 0, 32767, 0, 0, 0, 32767, 0]);
+const i8Pos = new Int8Array([-128, 0, 0, 127, 0, 0, 0, 127, 0]);
+const pad4 = (n) => (n + 3) & ~3;
+const o0 = 0, o1 = pad4(POSITIONS.byteLength), o2 = o1 + pad4(u16Uv.byteLength), o3 = o2 + pad4(u8Uv.byteLength), o4 = o3 + pad4(i16Pos.byteLength);
+const normBuf = new ArrayBuffer(o4 + pad4(i8Pos.byteLength));
+new Uint8Array(normBuf, o0, POSITIONS.byteLength).set(new Uint8Array(POSITIONS));
+new Uint8Array(normBuf, o1, u16Uv.byteLength).set(new Uint8Array(u16Uv.buffer));
+new Uint8Array(normBuf, o2, u8Uv.byteLength).set(new Uint8Array(u8Uv.buffer));
+new Uint8Array(normBuf, o3, i16Pos.byteLength).set(new Uint8Array(i16Pos.buffer));
+new Uint8Array(normBuf, o4, i8Pos.byteLength).set(new Uint8Array(i8Pos.buffer));
+const NORM_GLTF = {
+  scenes: [{ nodes: [0, 1, 2, 3] }],
+  nodes: ["u16Uv", "u8Uv", "i16Pos", "i8Pos"].map((name, i) => ({ mesh: i, name })),
+  meshes: [
+    { name: "u16Uv", primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 1 } }] },
+    { name: "u8Uv", primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 2 } }] },
+    { name: "i16Pos", primitives: [{ attributes: { POSITION: 3 } }] },
+    { name: "i8Pos", primitives: [{ attributes: { POSITION: 4 } }] },
+  ],
+  accessors: [
+    { bufferView: 0, componentType: 5126, count: 3, type: "VEC3" },
+    { bufferView: 1, componentType: 5123, normalized: true, count: 3, type: "VEC2" },
+    { bufferView: 2, componentType: 5121, normalized: true, count: 3, type: "VEC2" },
+    { bufferView: 3, componentType: 5122, normalized: true, count: 3, type: "VEC3" },
+    { bufferView: 4, componentType: 5120, normalized: true, count: 3, type: "VEC3" },
+  ],
+  bufferViews: [
+    { buffer: 0, byteOffset: o0, byteLength: POSITIONS.byteLength },
+    { buffer: 0, byteOffset: o1, byteLength: u16Uv.byteLength },
+    { buffer: 0, byteOffset: o2, byteLength: u8Uv.byteLength },
+    { buffer: 0, byteOffset: o3, byteLength: i16Pos.byteLength },
+    { buffer: 0, byteOffset: o4, byteLength: i8Pos.byteLength },
+  ],
+  buffers: [{ uri: "norm.bin", byteLength: normBuf.byteLength }],
+};
+globalThis.fetch = async (url) => String(url).endsWith(".gltf") ? { json: async () => NORM_GLTF } : { arrayBuffer: async () => normBuf };
+const normLoaded = new Map();
+console.log = () => {};
+for await (const proto of F.Prototype.fromGltf("norm.gltf")) normLoaded.set(proto.label, proto);
+console.log = LOG;
+const vecNear = (a, b, tol = 2e-3) => b.every((v, i) => near(a[i], v, tol));
+const tU16 = normLoaded.get("u16Uv").triangles.slice(18, 24);
+check("normU16Uv", vecNear(tU16, [0, 0, 1, 0.5, 1, 1]), `uv=[${tU16.join(",")}]`);
+const tU8 = normLoaded.get("u8Uv").triangles.slice(18, 24);
+check("normU8Uv", vecNear(tU8, [0, 0, 1, 128 / 255, 1, 1]), `uv=[${tU8.join(",")}]`);
+const tI16 = normLoaded.get("i16Pos").triangles.slice(0, 9);
+check("normI16Pos", vecNear(tI16, [-1, 0, 0, 1, 0, 0, 0, 1, 0]), `pos=[${tI16.join(",")}]`);
+const tI8 = normLoaded.get("i8Pos").triangles.slice(0, 9);
+check("normI8Pos", vecNear(tI8, [-1, 0, 0, 1, 0, 0, 0, 1, 0]), `pos=[${tI8.join(",")}]`);
 process.exit(bad ? 1 : 0);
