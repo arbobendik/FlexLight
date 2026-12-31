@@ -78,17 +78,15 @@ fn compute(
         return;
     }
 
-    let inv_transform: Transform = instance_transform[old_instance_index * 2u + 1u];
     let absolute_position_cur: vec3<f32> = textureLoad(texture_absolute_position, coord, 0).xyz;
-    let rel_position_cur: vec3<f32> = inv_transform.rotation * (absolute_position_cur.xyz + inv_transform.shift);
 
     let buffer_index: u32 = coord.x + uniforms_uint.render_size.x * coord.y;
 
     let instance_index: u32 = offset_buffer[buffer_index * 2u] - 1u;//offset_buffer[buffer_index];
     // let cur_depth: f32 = bitcast<f32>(UINT_MAX - depth_buffer[buffer_index]);
     let old_depth: f32 = clip_space_old.z;
-    // If absolute position is all zeros then there is nothing to do
-    let dist: f32 = distance(rel_position_cur, rel_position_old.xyz);
+    // Compare world-space hit positions against the world-space reprojection tolerance
+    let dist: f32 = distance(absolute_position_cur, absolute_position_old);
 
     if (
         // Still on the same instance
