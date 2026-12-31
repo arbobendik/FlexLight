@@ -141,7 +141,7 @@ import { aimed, instancePlate, instanceSolids, passed } from "./solid.mjs";
 
 // The slab's and the pane's means, against half their light, hold at 16 x 16 pixels after 16 frames, far above their
 // noise; glass keeps 64 x 64, its few black pixels the loss it guards against
-const LOW = process.argv[2] === "slab" || process.argv[2] === "glasspane";
+const LOW = process.argv[2] === "slab" || process.argv[2] === "glasspane" || process.argv[2] === "hdri2x1" || process.argv[2] === "hdri4x1";
 const SIZE = LOW ? 16 : 64, FRAMES = process.argv[2] === "cylinder" ? 4096 : process.argv[2] === "groove" ? 1024 : process.argv[3] === "direct" ? 1024 : process.argv[3] === "still" ? 288 : process.argv[3] === "reprojections" ? 256 : LOW ? 16 : 64, SIDES = 6, DIELECTRIC = 1, [MATERIAL, MODE] = process.argv.slice(2);
 const S = 2 / Math.hypot(2, 0.25), BACKLIT = 4 / Math.PI * S * Math.atan(S) * (MATERIAL === "leafhalf" || MATERIAL === "leafpane" ? 127 / 255 : MATERIAL === "lamphalf" ? 128 / 255 : MATERIAL === "lamptexel" ? 64 / 255 : 1), PANE = 5 * Math.SQRT1_2 / (Math.PI * 4.5), SHEEN = 0.2671, VELVET = 0.2800;
 const TINT = [0.0593, 0.0498, 0.0450];
@@ -176,6 +176,7 @@ let device, estimate, picture;
 // where it has none say: no frame of that counts, and no row ends with a compile under way, in which Dawn crashes
 let pending = 0;
 // The renderer's own estimate of each frame, layer 0 of its temporal input, kept readable
+let mipNans = 0;
 const hookDevice = (d) => {
   // Firefox's compiler, naga, refuses a whole shader for a storage texture as a function's argument, and for a function
   // returning a value that ends in a loop, without a return after it
@@ -223,7 +224,10 @@ const hookDevice = (d) => {
   const bytes = (data) => data instanceof Float16Array ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : data;
   queue.writeBuffer = (buffer, offset, data, start = 0, length) => data instanceof Float16Array
     ? writeBuffer(buffer, offset, bytes(data), start * 2, length === undefined ? undefined : length * 2) : writeBuffer(buffer, offset, data, start, length);
-  queue.writeTexture = (texture, data, layout, size) => writeTexture(texture, bytes(data), layout, ArrayBuffer.isView(size) ? Array.from(size) : size);
+  queue.writeTexture = (texture, data, layout, size) => {
+    if (texture.mipLevel > 0 && data instanceof ArrayBuffer) for (const v of new Float16Array(data)) if (Number.isNaN(v)) mipNans++;
+    return writeTexture(texture, bytes(data), layout, ArrayBuffer.isView(size) ? Array.from(size) : size);
+  };
   d.addEventListener("uncapturederror", (e) => { console.error(e.error.message); process.exit(1); });
 };
 Object.defineProperty(globalThis, "navigator", { value: { gpu: {
@@ -444,6 +448,12 @@ else if (MATERIAL === "hidden") {
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-10, -10], [10, -10], [10, 10]], [[-10, -10], [10, 10], [-10, 10]]].flatMap((t) =>
     [...t.flatMap(([x, y]) => [x, y, 0]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]), material: new F.Material(new F.Vector(1, 1, 1), black, 1, 0, 0, 1), label: "wall" }));
 }
+else if (MATERIAL === "hdri2x1" || MATERIAL === "hdri4x1") {
+  const h = MATERIAL === "hdri2x1" ? 8 : 4, white = new F.Vector(1, 1, 1), black = new F.Vector(0, 0, 0);
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-2, -2], [2, -2], [2, 2]], [[-2, -2], [2, 2], [-2, 2]]].flatMap((t) =>
+    [...t.flatMap(([x, y]) => [x, y, 0]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]), material: new F.Material(white, black, 1, 0, 0, 1), label: "sheet" }));
+  engine.scene.environmentMap = { imageArray: new Float16Array(16 * h * 3).fill(1 / 255), imageSize: new F.Vector(16, h), gamma: 1, exposure: 1 };
+}
 else if (MATERIAL === "shell") {
   // A sphere of 32 by 16 quads, smooth, wound outward, of radius r about c, the poles' triangles of no area left out
   const at = (i, j) => [Math.sin(Math.PI * i / 16) * Math.cos(Math.PI * j / 16), Math.cos(Math.PI * i / 16), Math.sin(Math.PI * i / 16) * Math.sin(Math.PI * j / 16)];
@@ -498,7 +508,7 @@ if (MATERIAL === "lit" || MATERIAL === "translucent" || MATERIAL === "glossy" ||
     material: MATERIAL === "lamp" ? new F.Material(new F.Vector(0.25, 0.25, 0.25), new F.Vector(0.75, 0.75, 0.75), 0, 1, 0)
       : new F.Material(new F.Vector(0, 0, 0), new F.Vector(1, 1, 1), 1, 0, 0, 1), label: "box" }));
 }
-engine.scene.ambientLight = GLASS || MATERIAL in BRIGHT || MATERIAL === "bumped" || MATERIAL === "groove" || MATERIAL in LAMPLIT || MATERIAL === "origin" || MATERIAL === "moved" || MATERIAL === "plate" || MATERIAL in FACES || MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "border" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
+engine.scene.ambientLight = GLASS || MATERIAL in BRIGHT || MATERIAL === "bumped" || MATERIAL === "groove" || MATERIAL in LAMPLIT || MATERIAL === "origin" || MATERIAL === "moved" || MATERIAL === "plate" || MATERIAL in FACES || MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "hdri2x1" || MATERIAL === "hdri4x1" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "border" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
 engine.camera.position = new F.Vector(0, 0.5, 3);
 engine.camera.direction = new F.Vector(0, 0.15);
 if (MODE === "raster") engine.renderer = "rasterizer";
@@ -508,7 +518,7 @@ if (MATERIAL === "raster") engine.renderer = "rasterizer",
 if (MATERIAL in LAMPLIT || MATERIAL === "bumped" || MATERIAL === "groove" || MATERIAL === "sun" || MATERIAL === "origin" || MATERIAL === "moved" || MATERIAL === "plate" || MATERIAL in FACES || MATERIAL in BRIGHT || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" || MATERIAL === "upright" || MATERIAL === "border")
   engine.camera.position = new F.Vector(placed(MATERIAL), 0, away(MATERIAL)), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 1;
 else if (MATERIAL === "hidden") engine.camera.position = new F.Vector(5, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 60;
-else if (square || MATERIAL === "bumpwhite" || thin || GLASS || MATERIAL === "lamp" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "dispersivepane" || MATERIAL === "cylinder" || MATERIAL === "shell") engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0),
+else if (square || MATERIAL === "bumpwhite" || thin || GLASS || MATERIAL === "lamp" || MATERIAL === "hdri2x1" || MATERIAL === "hdri4x1" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "dispersivepane" || MATERIAL === "cylinder" || MATERIAL === "shell") engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0),
   engine.camera.fov = twin || MATERIAL === "cylinder" || MATERIAL === "shell" ? 40 : 1;
 // Off the diagonal of the box's walls and the sheet, an edge its rays would slip through
 if (MATERIAL === "lamp" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "dispersivepane") engine.camera.position = new F.Vector(0.3, 0.1, 3);
@@ -635,6 +645,11 @@ engine.renderer.renderFrame = async (...args) => {
   }
   const PLATE = 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2);
   if (MATERIAL === "mirrored" || MATERIAL === "leaning" && MODE === "raster") console.log(`${MATERIAL === "mirrored" ? "box" : "plate"} ${mean.toFixed(4)} of ${PLATE.toFixed(4)}`), process.exit(Math.abs(mean / PLATE - 1) < 0.005 ? 0 : 1);
+  if (MATERIAL === "hdri2x1" || MATERIAL === "hdri4x1") {
+    const pixelNans = pixels.filter((v) => !Number.isFinite(v)).length;
+    console.log(`${MATERIAL} mipNans=${mipNans} pixelNans=${pixelNans} mean=${mean.toFixed(4)}`);
+    process.exit(mipNans === 0 && pixelNans === 0 && mean > 0.5 ? 0 : 1);
+  }
   if (MATERIAL === "hidden" || MATERIAL === "leaning") process.exit(mean < 1e-4 && (MODE === "restir" || pixels.filter((v) => v > 0).length <= 0.01 * pixels.length) ? 0 : 1);
   // The twins' image leaves pixel 0 in the background, which no random number reaches
   if (MATERIAL === "raster") process.exit((twin ? Math.abs(difference) < 4 * differenceError : first.size > 1) ? 0 : 1);
