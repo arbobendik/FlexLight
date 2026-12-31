@@ -88,10 +88,9 @@ export class ObjParser extends Parser {
                 console.log("Object name:", objectName);
                 console.log("Triangle count:", triangleCount);
 
-                const material = curMaterialName ? materials.get(curMaterialName)! : new Material();
+                const material = (curMaterialName && materials.get(curMaterialName)) || new Material();
                 console.log("Material:", curMaterialName, material);
-                // Reset material name
-                curMaterialName = undefined;
+                // Keep active material across o/g boundaries per Wavefront OBJ spec
                 curObjectName = undefined;
                 // Return object
                 result = { triangles, material, label: objectName };
@@ -223,18 +222,19 @@ export class ObjParser extends Parser {
                     console.warn("Failed to triangulate polygon.");
                     break;
                 case 'usemtl':
-                    // Use material name for next vertices
-                    if (materials.get(words[1]!)) {
-                        curMaterialName = words[1];
-                    } else {
-                        console.warn('Couldn\'t resolve material', words[1]);
-                    }
-                    // If we are not parsing seperate objects, yield the object
+                    // Flush preceding faces with the previous active material before switching
                     if (asSeperateObjects) {
                         let result = objectReference(i, curObjectName ?? "");
                         curObjectName = words[1] ?? "";
                         console.log("next object:", curObjectName);
                         if (result) yield result;
+                    }
+                    // Use material name for next vertices
+                    if (materials.get(words[1]!)) {
+                        curMaterialName = words[1];
+                    } else {
+                        curMaterialName = undefined;
+                        console.warn('Couldn\'t resolve material', words[1]);
                     }
                     break;
             }
@@ -270,7 +270,7 @@ export class ObjParser extends Parser {
                     // Replace color if emissiveness is not 0
                     break;
                 case 'Ns':
-                    materials.get(currentMaterialName)!.roughness = 1 - Number(words[1]) / 1000;
+                    materials.get(currentMaterialName)!.roughness = Math.min(Math.max(1 - Number(words[1]) / 1000, 0), 1);
                     break;
                 case 'd':
                     materials.get(currentMaterialName)!.transmission = 1 - Number(words[1]);
