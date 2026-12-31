@@ -141,7 +141,7 @@ import { aimed, instancePlate, instanceSolids, passed } from "./solid.mjs";
 
 // The slab's and the pane's means, against half their light, hold at 16 x 16 pixels after 16 frames, far above their
 // noise; glass keeps 64 x 64, its few black pixels the loss it guards against
-const LOW = process.argv[2] === "slab" || process.argv[2] === "glasspane" || process.argv[2] === "thinshell" || process.argv[2] === "dispemit" || process.argv[2] === "hdri2x1" || process.argv[2] === "hdri4x1" || process.argv[2] === "coatemit" || process.argv[2] === "coatemitnee" || process.argv[2] === "coatemitred" || process.argv[2] === "sheenemit" || process.argv[2] === "lampdirect" || process.argv[2] === "lampfront" || process.argv[2] === "lampbehind";
+const LOW = process.argv[2] === "slab" || process.argv[2] === "glasspane" || process.argv[2] === "thinshell" || process.argv[2] === "dispemit" || process.argv[2] === "hdri2x1" || process.argv[2] === "hdri4x1" || process.argv[2] === "coatemit" || process.argv[2] === "coatemitnee" || process.argv[2] === "coatemitred" || process.argv[2] === "sheenemit" || process.argv[2] === "lampdirect" || process.argv[2] === "lampfront" || process.argv[2] === "lampbehind" || process.argv[2] === "envzsky" || process.argv[2] === "envzref" || process.argv[2] === "envztrans";
 const SIZE = LOW ? 16 : 64, FRAMES = process.argv[2] === "cylinder" ? 4096 : process.argv[2] === "groove" ? 1024 : process.argv[3] === "direct" ? 1024 : process.argv[3] === "still" ? 288 : process.argv[3] === "reprojections" ? 256 : LOW ? 16 : 64, SIDES = 6, DIELECTRIC = 1, [MATERIAL, MODE] = process.argv.slice(2);
 const S = 2 / Math.hypot(2, 0.25), BACKLIT = 4 / Math.PI * S * Math.atan(S) * (MATERIAL === "leafhalf" || MATERIAL === "leafpane" ? 127 / 255 : MATERIAL === "lamphalf" ? 128 / 255 : MATERIAL === "lamptexel" || MATERIAL === "lamptexonly" ? 64 / 255 : 1), PANE = 5 * Math.SQRT1_2 / (Math.PI * 4.5), SHEEN = 0.2671, VELVET = 0.2800;
 const TINT = [0.0593, 0.0498, 0.0450];
@@ -517,6 +517,18 @@ else if (MATERIAL === "lampdirect" || MATERIAL === "lampfront" || MATERIAL === "
     engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 0, 1), white, 10, 0));
   }
 }
+else if (MATERIAL === "envzsky" || MATERIAL === "envzref" || MATERIAL === "envztrans") {
+  const img = new Float16Array(8 * 4 * 3);
+  for (let y = 0; y < 4; y++) for (let x = 0; x < 8; x++) {
+    const o = (y * 8 + x) * 3;
+    if (x < 4) img[o] = 0.8 / 255; else img[o + 2] = 0.8 / 255;
+  }
+  engine.scene.environmentMap = { imageArray: img, imageSize: new F.Vector(8, 4), gamma: 1, exposure: 1 };
+  const black = new F.Vector(0, 0, 0), white = new F.Vector(1, 1, 1);
+  const quad = [[[-2, -2], [2, -2], [2, 2]], [[-2, -2], [2, 2], [-2, 2]]].flatMap((t) => [...t.flatMap(([x, y]) => [x, y, 0]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
+  if (MATERIAL === "envzref") engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: quad, material: new F.Material(white, black, 0, 1, 0, 1.5), label: "mirror" }));
+  if (MATERIAL === "envztrans") engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: quad, material: new F.Material(white, black, 0, 0, 1, 1), label: "pane" }));
+}
 else if (MATERIAL === "shell") {
   // A sphere of 32 by 16 quads, smooth, wound outward, of radius r about c, the poles' triangles of no area left out
   const at = (i, j) => [Math.sin(Math.PI * i / 16) * Math.cos(Math.PI * j / 16), Math.cos(Math.PI * i / 16), Math.sin(Math.PI * i / 16) * Math.sin(Math.PI * j / 16)];
@@ -571,7 +583,7 @@ if (MATERIAL === "lit" || MATERIAL === "translucent" || MATERIAL === "glossy" ||
     material: MATERIAL === "lamp" ? new F.Material(new F.Vector(0.25, 0.25, 0.25), new F.Vector(0.75, 0.75, 0.75), 0, 1, 0)
       : new F.Material(new F.Vector(0, 0, 0), new F.Vector(1, 1, 1), 1, 0, 0, 1), label: "box" }));
 }
-engine.scene.ambientLight = GLASS || MATERIAL in BRIGHT || MATERIAL === "bumped" || MATERIAL === "groove" || MATERIAL in LAMPLIT || MATERIAL === "origin" || MATERIAL === "moved" || MATERIAL === "plate" || MATERIAL in FACES || MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "smoothemit" || MATERIAL === "mirroremit" || MATERIAL === "dispemit" || MATERIAL === "hdri2x1" || MATERIAL === "hdri4x1" || MATERIAL === "coatemit" || MATERIAL === "coatemitnee" || MATERIAL === "coatemitred" || MATERIAL === "sheenemit" || MATERIAL === "lampdirect" || MATERIAL === "lampfront" || MATERIAL === "lampbehind" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "border" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
+engine.scene.ambientLight = GLASS || MATERIAL in BRIGHT || MATERIAL === "bumped" || MATERIAL === "groove" || MATERIAL in LAMPLIT || MATERIAL === "origin" || MATERIAL === "moved" || MATERIAL === "plate" || MATERIAL in FACES || MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "smoothemit" || MATERIAL === "mirroremit" || MATERIAL === "dispemit" || MATERIAL === "hdri2x1" || MATERIAL === "hdri4x1" || MATERIAL === "coatemit" || MATERIAL === "coatemitnee" || MATERIAL === "coatemitred" || MATERIAL === "sheenemit" || MATERIAL === "lampdirect" || MATERIAL === "lampfront" || MATERIAL === "lampbehind" || MATERIAL === "envzsky" || MATERIAL === "envzref" || MATERIAL === "envztrans" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "border" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
 engine.camera.position = new F.Vector(0, 0.5, 3);
 engine.camera.direction = new F.Vector(0, 0.15);
 if (MODE === "raster") engine.renderer = "rasterizer";
@@ -582,7 +594,7 @@ if (MATERIAL in LAMPLIT || MATERIAL === "bumped" || MATERIAL === "groove" || MAT
   engine.camera.position = new F.Vector(placed(MATERIAL), 0, away(MATERIAL)), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 1;
 else if (MATERIAL === "hidden") engine.camera.position = new F.Vector(5, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 60;
 else if (MATERIAL === "smoothemit" || MATERIAL === "mirroremit") engine.camera.position = new F.Vector(0, 0, 1.5), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 1;
-else if (square || MATERIAL === "bumpwhite" || thin || GLASS || MATERIAL === "lamp" || MATERIAL === "thinshell" || MATERIAL === "dispemit" || MATERIAL === "hdri2x1" || MATERIAL === "hdri4x1" || MATERIAL === "coatemit" || MATERIAL === "coatemitnee" || MATERIAL === "coatemitred" || MATERIAL === "sheenemit" || MATERIAL === "lampdirect" || MATERIAL === "lampfront" || MATERIAL === "lampbehind" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "dispersivepane" || MATERIAL === "cylinder" || MATERIAL === "shell") engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0),
+else if (square || MATERIAL === "bumpwhite" || thin || GLASS || MATERIAL === "lamp" || MATERIAL === "thinshell" || MATERIAL === "dispemit" || MATERIAL === "hdri2x1" || MATERIAL === "hdri4x1" || MATERIAL === "coatemit" || MATERIAL === "coatemitnee" || MATERIAL === "coatemitred" || MATERIAL === "sheenemit" || MATERIAL === "lampdirect" || MATERIAL === "lampfront" || MATERIAL === "lampbehind" || MATERIAL === "envzsky" || MATERIAL === "envzref" || MATERIAL === "envztrans" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "dispersivepane" || MATERIAL === "cylinder" || MATERIAL === "shell") engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0),
   engine.camera.fov = twin || MATERIAL === "cylinder" || MATERIAL === "shell" || MATERIAL === "coatemitred" ? 40 : 1;
 // Off the diagonal of the box's walls and the sheet, an edge its rays would slip through
 if (MATERIAL === "lamp" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "dispersivepane" || MATERIAL === "thinshell") engine.camera.position = new F.Vector(0.3, 0.1, 3);
@@ -724,6 +736,12 @@ engine.renderer.renderFrame = async (...args) => {
       : MATERIAL === "coatemitnee" ? rgb.every((v) => v < 1e-3)
       : MATERIAL === "coatemitred" ? rgb[0] > 0.7 && rgb[0] < 1.0 && rgb[1] < 1e-4 && rgb[2] < 1e-4
       : rgb.every((v) => Math.abs(v - 0.7329) < 0.015)) ? 0 : 1);
+  }
+  if (MATERIAL === "envzsky" || MATERIAL === "envzref" || MATERIAL === "envztrans") {
+    const rgb = channels.map((c) => Array.from(c, (v) => v / FRAMES).reduce((a, b) => a + b, 0) / (SIZE * SIZE));
+    const wantRed = MATERIAL === "envzref";
+    console.log(`${MATERIAL} rgb ${rgb.map((v) => v.toFixed(4)).join(", ")} want ${wantRed ? "red" : "blue"}`);
+    process.exit((wantRed ? rgb[0] > 0.7 && rgb[2] < 0.05 : rgb[2] > 0.7 && rgb[0] < 0.05) ? 0 : 1);
   }
   if (MATERIAL === "lampdirect" || MATERIAL === "lampfront" || MATERIAL === "lampbehind") {
     const target = MATERIAL === "lampbehind" ? 0 : 0.5;
