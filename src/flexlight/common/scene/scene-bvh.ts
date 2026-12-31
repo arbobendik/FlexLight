@@ -108,6 +108,8 @@ export class SceneBVH extends BVH<IndexedInstance | IndexedPointLight> {
         let instanceID: number = 0;
         // Iterate over instances, assigning ids and calculate boundings
         for (let instance of instances) {
+            const id = instanceID++;
+            if (instance.prototype.triangles.length === 0) continue;
             const untransformedBounding: Bounding = instance.prototype.bounding;
             // Get all corners of bounding volume
             const corners: Array<Vector<3>> = [
@@ -136,7 +138,7 @@ export class SceneBVH extends BVH<IndexedInstance | IndexedPointLight> {
                 transformedBounding.max.z = Math.max(transformedBounding.max.z, transformedCorner.z) + BIAS_32;
             }
             // Push indexed instance
-            objects.push(new IndexedInstance(instance, transformedBounding, instanceID ++));
+            objects.push(new IndexedInstance(instance, transformedBounding, id));
         }
 
         let pointLightID: number = 0;
