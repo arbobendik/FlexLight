@@ -39,6 +39,7 @@ interface Gltf {
         bufferView?: number;
         byteOffset?: number;
         componentType: number;
+        normalized?: boolean;
         count: number;
         type: "SCALAR" | "VEC2" | "VEC3" | "VEC4";
     }[];
@@ -105,7 +106,18 @@ const getAccessorData = (gltf: Gltf, accessorIndex: number, buffers: ArrayBuffer
         buffer = packed.buffer, byteOffset = 0;
     }
 
-    return new ComponentArray(buffer, byteOffset, length);
+    const raw = new ComponentArray(buffer, byteOffset, length);
+    if (!accessor.normalized) return raw;
+    // glTF 2.0 §3.6.2.2: normalize integer components to [0, 1] or [-1, 1]
+    const scale =
+        accessor.componentType === 5120 ? 1 / 127 :
+        accessor.componentType === 5121 ? 1 / 255 :
+        accessor.componentType === 5122 ? 1 / 32767 :
+        accessor.componentType === 5123 ? 1 / 65535 : 0;
+    if (!scale) return raw;
+    const normalized = new Float32Array(length);
+    for (let i = 0; i < length; i++) normalized[i] = Math.max(raw[i]! * scale, -1);
+    return normalized;
 }
 
 
