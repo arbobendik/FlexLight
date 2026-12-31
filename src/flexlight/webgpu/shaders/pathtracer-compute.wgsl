@@ -650,14 +650,15 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
 }
 
 fn env_map_sample(dir: vec3<f32>) -> vec3<f32> {
-    let len:f32 = sqrt (dir.x * dir.x + dir.z * dir.z);
-    var s:f32 = acos( dir.x / len);
-    if (dir.z < 0) {
-        s = 2.0 * PI - s;
+    let len: f32 = sqrt(dir.x * dir.x + dir.z * dir.z);
+    var s: f32 = 0.0f;
+    if (len > 1e-6f) {
+        s = atan2(dir.z, dir.x) / (2.0f * PI);
+        if (s < 0.0f) {
+            s += 1.0f;
+        }
     }
-
-    s = s / (2.0 * PI);
-    var tex_coord: vec2<f32> = vec2(s , ((asin(dir.y) * -2.0 / PI ) + 1.0) * 0.5);
+    var tex_coord: vec2<f32> = vec2<f32>(s, ((asin(clamp(dir.y, -1.0f, 1.0f)) * -2.0f / PI) + 1.0f) * 0.5f);
     // return vec3<f32>(0.5f, 0.5f, 0.5f);
     let texel: vec4<f32> = textureSampleLevel(environment_map, environment_map_sampler, tex_coord, 0.0f);
     // The last channel holds the map's scale
