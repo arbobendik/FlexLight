@@ -129,19 +129,20 @@ export class GltfParser extends Parser {
             if (mat.emissiveFactor) {
                 material.emissive = new Vector(...mat.emissiveFactor);
             }
-            if(mat.pbrMetallicRoughness?.roughnessFactor !== undefined) {
-                material.roughness = mat.pbrMetallicRoughness.roughnessFactor;
-            }
+            // glTF 2.0 §5.22: omitted metallicFactor and roughnessFactor default to 1.0
+            material.metallic = mat.pbrMetallicRoughness?.metallicFactor ?? 1;
+            material.roughness = mat.pbrMetallicRoughness?.roughnessFactor ?? 1;
             // The dielectric's reflectance at normal incidence scaled and tinted, as Blender maps the extension onto
             // its Specular IOR Level, twice which the factor is, and Specular Tint
             const specular = mat.extensions?.KHR_materials_specular;
             if (specular?.specularFactor !== undefined) material.specularLevel = specular.specularFactor;
             if (specular?.specularColorFactor) material.specularTint = new Vector(...specular.specularColorFactor);
             // The extension's roughness along the UV map's tangent, mix(alpha, 1, strength^2), and alpha across it, as
-            // Blender's aspect about the roughness of their geometric mean, turned counterclockwise by its rotation
+            // Blender's aspect about the roughness of their geometric mean, turned counterclockwise by its rotation;
+            // floor alpha across the tangent at 1e-6 * along so roughness=0 with strength>0 keeps its anisotropy
             const anisotropy = mat.extensions?.KHR_materials_anisotropy, strength = anisotropy?.anisotropyStrength ?? 0;
             if (strength > 0) {
-                const alpha = material.roughness ** 2, along = alpha + (1 - alpha) * strength ** 2;
+                const r2 = material.roughness ** 2, along = r2 + (1 - r2) * strength ** 2, alpha = Math.max(r2, 1e-6 * along);
                 material.roughness = (alpha * along) ** 0.25;
                 material.anisotropy = (1 - alpha / along) / 0.9;
                 material.anisotropicRotation = (anisotropy?.anisotropyRotation ?? 0) / (2 * Math.PI);
@@ -259,7 +260,8 @@ export class GltfParser extends Parser {
                     material = materials[primitive.material]!;
                     console.log(`Assigned material ${primitive.material} to primitive.`);
                 } else {
-                    material = new Material();
+                    // glTF 2.0 §3.7.2 / §5.22: default material has metallicFactor 1.0 and roughnessFactor 1.0
+                    material = new Material(undefined, undefined, 1, 1);
                     console.log("Assigned default material to primitive.");
                 }
                 const label = mesh.name ?? node.name ?? `mesh_${node.mesh}_primitive`;
