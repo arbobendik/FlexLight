@@ -150,6 +150,7 @@ export class PathTracerWGPU extends RendererWGPU {
   protected override releaseGPUBuffers(): void {
     super.releaseGPUBuffers();
     this.scene.lightTreeManager.releaseGPUBuffer();
+    this.triangleEmissionPass = undefined;
   }
 
   private resize (device: GPUDevice): void {
@@ -381,8 +382,11 @@ export class PathTracerWGPU extends RendererWGPU {
     const totalTriangleCount: number = this.scene.updateBuffers();
     // The light BVH waits for the mean emission of emissive textures, frames hold back until it is computed anew
     if (this.scene.triangleEmissionStale) {
-      this.triangleEmissionPass ??= pipelines.triangleEmission.compute(this.scene, gpuManagers.textureDataGPUManager.gpuResource, gpuManagers.textureInstanceGPUManager.gpuResource,
-        gpuManagers.triangleGPUManager.gpuResource, gpuManagers.instanceUintGPUManager.gpuResource, totalTriangleCount).then(() => { this.triangleEmissionPass = undefined; });
+      if (!this.triangleEmissionPass) {
+        const pass = pipelines.triangleEmission.compute(this.scene, gpuManagers.textureDataGPUManager.gpuResource, gpuManagers.textureInstanceGPUManager.gpuResource,
+          gpuManagers.triangleGPUManager.gpuResource, gpuManagers.instanceUintGPUManager.gpuResource, totalTriangleCount).then(() => { if (this.triangleEmissionPass === pass) this.triangleEmissionPass = undefined; });
+        this.triangleEmissionPass = pass;
+      }
       return;
     }
     if (!this.isSized) this.resize(device);
