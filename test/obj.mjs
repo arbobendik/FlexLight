@@ -55,4 +55,42 @@ for (let i = 0; i < Math.min(loaded.length, EXPECTED.length); i++) {
   console.log(`${name}: ${ok ? "ok" : "WRONG"} (x=${p.triangles[0]} color=[${m.color.join(",")}] roughness=${m.roughness})`);
   if (!ok) bad++;
 }
+// Concave CCW polygons whose vertex 1 is reflex: Newell normal must stay +Z and ear-clipping must triangulate interior.
+const CONCAVE_OBJ = [
+  "o Dart",
+  "v 0 0 0", "v 0.5 0.5 0", "v 2 0 0", "v 1 2 0",
+  "f 1 2 3 4",
+  "o LShape",
+  "v 1 0 0", "v 1 1 0", "v 2 1 0", "v 2 2 0", "v 0 2 0", "v 0 0 0",
+  "f 5 6 7 8 9 10",
+  "o TiltedDart",
+  "v 0 0 0", "v 0 0.5 0.5", "v 0 0 2", "v 0 2 1",
+  "f 11 12 13 14",
+].join("\n");
+globalThis.fetch = async (url) => ({ text: async () => String(url).endsWith(".mtl") ? MTL : CONCAVE_OBJ });
+const concave = [];
+console.log = console.warn = () => {};
+for await (const proto of F.Prototype.fromObj("concave.obj", "scene.mtl")) concave.push(proto);
+console.log = LOG;
+console.warn = WARN;
+const checkPoly = (proto, name, wantTris, wantArea, wantN) => {
+  const t = proto.triangles, nTris = t.length / 24;
+  let area = 0, signed = 0, normalsOk = true, windingOk = true;
+  for (let i = 0; i < nTris; i++) {
+    const o = i * 24;
+    const e1 = [t[o + 3] - t[o], t[o + 4] - t[o + 1], t[o + 5] - t[o + 2]];
+    const e2 = [t[o + 6] - t[o], t[o + 7] - t[o + 1], t[o + 8] - t[o + 2]];
+    const c = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+    const a = 0.5 * Math.hypot(...c), d = 0.5 * (c[0] * wantN[0] + c[1] * wantN[1] + c[2] * wantN[2]);
+    area += a; signed += d;
+    if (d <= 0) windingOk = false;
+    for (let k = 0; k < 3; k++) for (let j = 0; j < 3; j++) if (!near(t[o + 9 + k * 3 + j], wantN[j], 1e-4)) normalsOk = false;
+  }
+  const ok = nTris === wantTris && near(area, wantArea, 1e-4) && near(signed, wantArea, 1e-4) && normalsOk && windingOk;
+  console.log(`${name}: ${ok ? "ok" : "WRONG"} (tris=${nTris}/${wantTris} area=${area.toFixed(4)}/${wantArea} signed=${signed.toFixed(4)} normalsOk=${normalsOk} windingOk=${windingOk})`);
+  if (!ok) bad++;
+};
+checkPoly(concave[0], "Dart", 2, 1.5, [0, 0, 1]);
+checkPoly(concave[1], "LShape", 4, 3.0, [0, 0, 1]);
+checkPoly(concave[2], "TiltedDart", 2, 1.5, [-1, 0, 0]);
 process.exit(bad ? 1 : 0);
