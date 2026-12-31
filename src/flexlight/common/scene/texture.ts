@@ -75,10 +75,12 @@ export class Texture {
     destroy() {
         // Remove texture instance from texture type instances
         Texture.instances.delete(this);
-        // Substract length of this texture from all saved offsets of textures after this one
+        // Subtract freed pixel count from saved pixel offsets and shift later instance IDs
         for (let instance of Texture.instances) {
+            if (instance.textureDataBuffer && this.textureDataBuffer && instance.textureInstanceBuffer && instance.textureDataBuffer.offset > this.textureDataBuffer.offset) {
+                instance.textureInstanceBuffer[0]! -= this.textureDataBuffer.length / 4;
+            }
             if (instance.textureInstanceBuffer && this._textureInstanceBuffer && instance.textureInstanceBuffer.offset > this._textureInstanceBuffer.offset) {
-                instance.textureInstanceBuffer[0]! -= this._textureInstanceBuffer.length;   
                 // Decrement texture instance buffer id
                 instance._textureInstanceBufferId--;
             }
