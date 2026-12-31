@@ -148,7 +148,8 @@ class Handler<T extends TypedArray> {
         this.targetKeySet = new Set(keyList);
     }
 
-    get(target: TypedArrayReimplementation<T>, prop: string): any {
+    get(target: TypedArrayReimplementation<T>, prop: string | symbol): any {
+        if (typeof prop === "symbol") return target[prop as keyof TypedArrayReimplementation<T>];
         const asNumber = Number(prop);
         // If property is an integer, return the value at the index
         if (Number.isInteger(asNumber)) return target.readValueAt(asNumber);
@@ -156,7 +157,8 @@ class Handler<T extends TypedArray> {
         return target[prop as keyof TypedArrayReimplementation<T>];
     }
 
-    set(target: TypedArrayReimplementation<T>, prop: string, value: any): boolean {
+    set(target: TypedArrayReimplementation<T>, prop: string | symbol, value: any): boolean {
+        if (typeof prop === "symbol") return false;
         const asNumber = Number(prop);
         // If property is an integer, set the value at the index
         if (Number.isInteger(asNumber)) {
