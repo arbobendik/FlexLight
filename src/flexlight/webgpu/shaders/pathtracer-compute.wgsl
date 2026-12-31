@@ -361,7 +361,7 @@ fn emissionPass(v: vec3<f32>, n: vec3<f32>, material: Material) -> vec3<f32> {
 #if SHEEN
     let sp: SheenProfile = sheenProfile(v, n, material);
     if (sp.on) {
-        through *= vec3<f32>(1.0f) - material.sheen * sp.albedo;
+        through *= saturate(vec3<f32>(1.0f) - max(material.sheen, vec3<f32>(0.0f)) * sp.albedo);
     }
 #endif
     var coat_refl: f32 = 0.0f;
@@ -389,7 +389,7 @@ fn emissionPass(v: vec3<f32>, n: vec3<f32>, material: Material) -> vec3<f32> {
     if (coat_refl > 0.0f) {
         let s2: SheenProfile = sheenProfile(normalize(reflect(- v, coat_n)), n, material);
         if (s2.on) {
-            through /= max(vec3<f32>(1.0f) - vec3<f32>(coat_refl) * (material.sheen * s2.albedo), vec3<f32>(BIAS));
+            through /= max(vec3<f32>(1.0f) - vec3<f32>(coat_refl) * saturate(max(material.sheen, vec3<f32>(0.0f)) * s2.albedo), vec3<f32>(BIAS));
         }
     }
 #endif
