@@ -15,6 +15,54 @@ const triangle = (x) => [x, x, x, 1.1 * x, x, x, x, 1.1 * x, x, 0, 0, 1, 0, 0, 1
 const at = INSTANCES ? Array.from({ length: 30 }, (_, i) => 13 ** i) : Array.from({ length: 60 }, (_, i) => 2 ** i);
 at.push(...Array(1000).fill(1));
 const prototype = (triangles) => F.Prototype.fromTriangleArray({ triangles, material: new F.Material(), label: "" });
+if (process.argv[2] === "empty") {
+  const count = 256, mid = 128, solid = await prototype(triangle(1)), empty = await prototype([]);
+  const build = (withEmpty) => {
+    const scene = new F.Scene();
+    for (let i = 0; i < count; i++) {
+      if (withEmpty && i === mid) scene.instance(empty);
+      const { transform } = scene.instance(solid);
+      transform.position = new F.Vector((i % 16) * 3, Math.floor(i / 16) * 3, (i % 7) * 2);
+    }
+    scene.updateBuffers();
+    return scene;
+  };
+  const measure = (scene) => {
+    const bvh = scene.instanceBVHManager.bufferView, verts = scene.instanceBoundingVertexManager.bufferView;
+    let nonFinite = 0, area = 0;
+    for (let i = 0; i < verts.length; i++) if (!Number.isFinite(verts[i])) nonFinite++;
+    const ids = [];
+    const walk = (node) => {
+      const [inner, c0, c1] = bvh.slice(node * 3, node * 3 + 3);
+      for (let k = 0; k < 2; k++) {
+        const child = k === 0 ? c0 : c1;
+        if (inner || child < LIGHT) {
+          const o = node * 12 + k * 6;
+          const dx = verts[o + 3] - verts[o], dy = verts[o + 4] - verts[o + 1], dz = verts[o + 5] - verts[o + 2];
+          area += 2 * (dx * dy + dy * dz + dz * dx);
+        }
+        if (child < LIGHT) inner ? walk(child) : ids.push(child);
+      }
+    };
+    walk(0);
+    return { nonFinite, area, ids: ids.sort((a, b) => a - b) };
+  };
+  const base = measure(build(false)), withEmptyScene = build(true), withEmpty = measure(withEmptyScene);
+  const onlyEmptyScene = new F.Scene();
+  onlyEmptyScene.instance(empty);
+  onlyEmptyScene.updateBuffers();
+  const onlyEmpty = measure(onlyEmptyScene);
+  const wantIds = Array.from({ length: count }, (_, i) => i < mid ? i : i + 1);
+  const idsOk = withEmpty.ids.length === wantIds.length && withEmpty.ids.every((id, i) => id === wantIds[i]);
+  const uints = withEmptyScene.instanceUintManager.bufferView;
+  const uintsOk = wantIds.every((id) => uints[id * 9] === solid.triangles.offset / 4)
+    && withEmptyScene.instanceBVH.getInstanceById(mid) === null;
+  const emptyBoundsOk = empty.bounding.min.x === Infinity && empty.bounding.max.x === -Infinity;
+  const ok = base.nonFinite === 0 && withEmpty.nonFinite === 0 && onlyEmpty.nonFinite === 0 && onlyEmpty.ids.length === 0
+    && base.area > 0 && withEmpty.area === base.area && idsOk && uintsOk && emptyBoundsOk;
+  console.log(`empty: nonFinite=${withEmpty.nonFinite}/${onlyEmpty.nonFinite}, area=${withEmpty.area.toFixed(2)} (base ${base.area.toFixed(2)}), idsOk=${idsOk}, uintsOk=${uintsOk}, emptyBoundsOk=${emptyBoundsOk}`);
+  process.exit(ok ? 0 : 1);
+}
 let bvh;
 if (INSTANCES) {
   const scene = new F.Scene(), one = await prototype(triangle(1));
