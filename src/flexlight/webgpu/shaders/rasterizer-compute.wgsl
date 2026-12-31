@@ -285,13 +285,15 @@ fn sample(material: Material, camera_ray: Ray, init_random_state: u32, smooth_n:
 
 
 fn env_map_sample(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
-    let len:f32 = sqrt (dir.x * dir.x + dir.z * dir.z);
-    var s:f32 = acos( dir.x / len);
-    if (dir.z < 0) {
-        s = 2.0 * PI - s;
+    let len: f32 = sqrt(dir.x * dir.x + dir.z * dir.z);
+    var s: f32 = 0.0f;
+    if (len > 1e-6f) {
+        s = atan2(dir.z, dir.x) / (2.0f * PI);
+        if (s < 0.0f) {
+            s += 1.0f;
+        }
     }
-    s = s / (2.0 * PI);
-    var tex_coord: vec2<f32> = vec2(s , ((asin(dir.y) * -2.0 / PI ) + 1.0) * 0.5);
+    var tex_coord: vec2<f32> = vec2<f32>(s, ((asin(clamp(dir.y, -1.0f, 1.0f)) * -2.0f / PI) + 1.0f) * 0.5f);
     // return vec3<f32>(0.5f, 0.5f, 0.5f);
     var mip_level: f32 = max(0.0f, ceil(f32(uniforms_uint.env_map_mip_level_count - 1u) * (1.0f - (1.0f - roughness) * (1.0f - roughness))));
     let texel: vec4<f32> = textureSampleLevel(environment_map, environment_map_sampler, tex_coord, mip_level);
@@ -450,9 +452,13 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, clip_space: v
                 let eta: f32 = mix(1.0f / material.ior, material.ior, max(sign_dir, 0.0f));
                 // Refract ray depending on IOR of material
                 let refract_ray_dir: vec3<f32> = refract(ray.unit_direction, smooth_n, eta);
-                let refract_importancy_factor: vec3<f32> = material.albedo;
-                let env_color_refract: vec3<f32> = env_map_sample(refract_ray_dir, material.roughness) * refract_importancy_factor;
-                final_color += env_color_refract * refract_ratio;
+                if (dot(refract_ray_dir, refract_ray_dir) > 0.0f) {
+                    let refract_importancy_factor: vec3<f32> = material.albedo;
+                    let env_color_refract: vec3<f32> = env_map_sample(refract_ray_dir, material.roughness) * refract_importancy_factor;
+                    final_color += env_color_refract * refract_ratio;
+                } else {
+                    final_color += env_color_reflect_diffuse * refract_ratio * reflect_importancy_factor;
+                }
             }
     } else {
         // If no environment map is present, use ambient color
