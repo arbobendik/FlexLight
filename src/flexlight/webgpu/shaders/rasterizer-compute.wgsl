@@ -207,8 +207,15 @@ fn sample(material: Material, camera_ray: Ray, init_random_state: u32, smooth_n:
             let l: vec3<f32> = normalize(dir);
             // Solid-angle Jacobian uses the geometric face normal; one-sided radiance stays gated by the smooth normal
             let projected_area: f32 = select(0.0f, 0.5f * abs(dot(edge_cross, - l)), dot(light_smooth_n, - l) > 0.0f);
+            let emissive_texture_id: u32 = instance_uint[instance_id * INSTANCE_UINT_SIZE + 5u];
+            var light_color: vec3<f32> = light.color;
+            if (emissive_texture_id != UINT_MAX) {
+                let t5 = access_triangle(triangle_offset + 5u);
+                let light_uv: vec2<f32> = fract(mat3x2<f32>(t4.zw, t5.xy, t5.zw) * geometry_uvw);
+                light_color = textureSample(emissive_texture_id, light_uv).xyz * INV_255;
+            }
             // Calculate brightness
-            let brightness: vec3<f32> = light.color * projected_area * triangle_count / max(len * len, BIAS);
+            let brightness: vec3<f32> = light_color * projected_area * triangle_count / max(len * len, BIAS);
             // Calculate BSDF for light
             // The light across the face by the geometry normal reaches the lobes that refract or pass through
             let refracted: bool = dot(geometry_n, - camera_ray.unit_direction) * dot(geometry_n, l) <= 0.0f;
