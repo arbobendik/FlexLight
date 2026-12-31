@@ -441,7 +441,7 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, clip_space: v
             let reflect_diffuse_ray_dir: vec3<f32> = reflect(ray.unit_direction, smooth_n);
             let reflect_importancy_factor: vec3<f32> = mix(vec3<f32>(1.0f), material.albedo, material.metallic);
             let diffuse_importancy_factor: vec3<f32> = material.albedo;
-            let env_color_reflect_diffuse: vec3<f32> = env_map_sample(reflect_diffuse_ray_dir * vec3<f32>(1.0f, 1.0f, -1.0f), material.roughness);
+            let env_color_reflect_diffuse: vec3<f32> = env_map_sample(reflect_diffuse_ray_dir, material.roughness);
 
             final_color += env_color_reflect_diffuse * reflect_ratio * reflect_importancy_factor;
             final_color += env_color_reflect_diffuse * diffuse_ratio * diffuse_importancy_factor;
@@ -451,7 +451,7 @@ fn lightTrace(init_hit: Hit, origin: vec3<f32>, camera: vec3<f32>, clip_space: v
                 // Refract ray depending on IOR of material
                 let refract_ray_dir: vec3<f32> = refract(ray.unit_direction, smooth_n, eta);
                 let refract_importancy_factor: vec3<f32> = material.albedo;
-                let env_color_refract: vec3<f32> = env_map_sample(refract_ray_dir * vec3<f32>(1.0f, 1.0f, -1.0f), material.roughness) * refract_importancy_factor;
+                let env_color_refract: vec3<f32> = env_map_sample(refract_ray_dir, material.roughness) * refract_importancy_factor;
                 final_color += env_color_refract * refract_ratio;
             }
     } else {
@@ -483,7 +483,7 @@ fn compute(
 
     let screen_space: vec2<f32> = vec2<f32>(f32(global_invocation_id.x) / f32(uniforms_uint.render_size.x), - f32(global_invocation_id.y) / f32(uniforms_uint.render_size.y)) * 2.0f + vec2<f32>(-1.0f, 1.0f);
     // let clip_space: vec3<f32> = vec3<f32>(screen_space.x, - screen_space.y, 1.0f);
-    let view_direction: vec3<f32> = normalize(uniforms_float.inv_view_matrix * vec3<f32>(screen_space, 1.0f) * vec3<f32>(1.0f, 1.0f, -1.0f));
+    let view_direction: vec3<f32> = normalize(uniforms_float.inv_view_matrix * vec3<f32>(screen_space, 1.0f));
 
     if (instance_index == UINT_MAX && triangle_index == UINT_MAX) {
 
