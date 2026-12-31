@@ -728,7 +728,7 @@ fn addColor(p: vec2<i32>, color: vec4<f32>) {
     // Write to additional textures for temporal pass
     if (uniforms_uint.is_temporal == 1u) {
         let miss: bool = dom.hit.instance_index == UINT_MAX;
-        textureStore(compute_out, p, 1, select(vec4<f32>(dom.x1, f32(dom.hit.instance_index)), vec4<f32>(0.0f), miss));
+        textureStore(compute_out, p, 1, select(vec4<f32>(dom.x1, f32(dom.hit.instance_index)), vec4<f32>(0.0f, 0.0f, 0.0f, -1.0f), miss));
     }
 }
 
