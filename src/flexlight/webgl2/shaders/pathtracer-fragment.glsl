@@ -495,7 +495,10 @@ vec3 emissionPass(vec3 v, vec3 n, Material material) {
             float c2 = 0.59986 - 0.17709 * a;
             float loss = (0.10527 + a * (0.23215 + 0.05449 * a) + (0.02944 + a * (0.46638 * a - 0.0554)) * q) / (1.0 + (a * (0.19257 + 0.15214 * a) - 0.34041) * q + c2 * c2 * q * q);
             float refl = fresnel(mu_e, 1.0 - r, 1.0 + r) * clamp(1.0 - loss, 0.0, 1.0);
-            pass *= mix(vec3(1.0), (1.0 - refl) * material.coat_tint, material.coat);
+            float cos_t = sqrt(max(1.0 - (1.0 - m * m) / (cf.ior * cf.ior), 0.0));
+            bvec3 pos_tint = greaterThan(material.coat_tint, vec3(0.0));
+            vec3 coat_tint = mix(vec3(0.0), pow(mix(vec3(1.0), material.coat_tint, pos_tint), vec3(0.5 / max(cos_t, BIAS))), pos_tint);
+            pass *= mix(vec3(1.0), (1.0 - refl) * coat_tint, material.coat);
             coat_refl = material.coat * refl;
             coat_n = cf.normal;
         }
