@@ -100,17 +100,16 @@ fn compute(
     var abs_position_cur: vec3<f32> = geometry_context.xyz;  
 
     // Exit if position is all zeros (no hit)
-    let is_pos = abs_position_cur.x != 0.0f || abs_position_cur.y != 0.0f || abs_position_cur.z != 0.0f;
+    let is_pos: bool = geometry_context.w >= 0.0f;
     /*
     if (!is_pos) {
         return;
     }
     */
 
-    let instance_index: u32 = u32(geometry_context.w);
+    var instance_index: u32 = 0u;
     // Calculate relative position
-    let inverse_transform: Transform = instance_transform[instance_index * 2u + 1u];
-    var rel_position_cur: vec3<f32> = inverse_transform.rotation * (abs_position_cur.xyz + inverse_transform.shift);
+    var rel_position_cur: vec3<f32> = vec3<f32>(0.0f);
 
 
 
@@ -135,6 +134,9 @@ fn compute(
     var unstable: u32 = 0u;
 
     if (is_pos) {
+        instance_index = u32(geometry_context.w);
+        let inverse_transform: Transform = instance_transform[instance_index * 2u + 1u];
+        rel_position_cur = inverse_transform.rotation * (abs_position_cur.xyz + inverse_transform.shift);
         for (var i: i32 = 0; i < 5; i++) {
             let neigh_coord: vec2<i32> = vec2<i32>(global_invocation_id.xy) + neighs[i];
             
@@ -161,7 +163,7 @@ fn compute(
             // If absolute position is all zeros then there is nothing to do
             let dist_i: f32 = distance(rel_position_cur, rel_position_old_i);
             let cur_depth_i: f32 = distance(rel_position_cur, inverse_transform.rotation * (uniforms_float.camera_position.xyz + inverse_transform.shift));
-            let is_pos_i: bool = rel_position_old_i.x != 0.0f || rel_position_old_i.y != 0.0f || rel_position_old_i.z != 0.0f;
+            let is_pos_i: bool = shift_out_float_0.w >= 0.0f && old_fine_count_i > 0u;
 
             if (
                 // Still on the same instance
@@ -250,7 +252,7 @@ fn compute(
     
     // Write to accumulate buffer: beside the position its instance, beside each low average, whose alpha is 1, its count of
     // frames, and alone the frame it is for with whether it is unstable, which is all that is read of a neighbour
-    textureStore(accumulated_float, screen_pos, 0, vec4<f32>(rel_position_cur, f32(instance_index)));
+    textureStore(accumulated_float, screen_pos, 0, select(vec4<f32>(0.0f, 0.0f, 0.0f, -1.0f), vec4<f32>(rel_position_cur, f32(instance_index)), is_pos));
 
 
     textureStore(accumulated_uint, screen_pos, 0, vec4<u32>(

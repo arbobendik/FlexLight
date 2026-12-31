@@ -23,6 +23,9 @@ fn compute(
 ) {
     // Get texel position of screen
     let screen_pos: vec2<u32> = global_invocation_id.xy;
+    if (screen_pos.x >= uniforms_uint.render_size.x || screen_pos.y >= uniforms_uint.render_size.y) {
+        return;
+    }
 
     let accumulated_float_0: vec4<f32> = textureLoad(accumulated_float, screen_pos, 0, 0);
 
@@ -43,18 +46,37 @@ fn compute(
 
 
     let old_temporal_target: u32 = accumulated_state_0.x >> 1u;
+    if (
+        accumulated_float_0.w < 0.0f
+        || (accumulated_uint_0.w >> 16u) == 0u
+        || old_temporal_target != uniforms_uint.temporal_target
+    ) {
+        return;
+    }
     let old_instance_index: u32 = u32(accumulated_float_0.w);
     // Map postion according to current camera positon and view matrix to clip space
     let transform: Transform = instance_transform[old_instance_index * 2u];
     let absolute_position_old: vec3<f32> = transform.rotation * rel_position_old.xyz + transform.shift;
     let clip_space_old: vec3<f32> = uniforms_float.view_matrix * (absolute_position_old - uniforms_float.camera_position);
+    if (!(clip_space_old.z > 0.0f)) {
+        return;
+    }
     // Project onto screen and shift origin to the corner
     let screen_space_old: vec2<f32> = (clip_space_old.xy / clip_space_old.z) * 0.5 + 0.5;
+    if (
+        screen_space_old.x < 0.0f || screen_space_old.x >= 1.0f
+        || screen_space_old.y <= 0.0f || screen_space_old.y > 1.0f
+    ) {
+        return;
+    }
     // Translate to texel value
     let coord: vec2<u32> = vec2<u32>(
         u32((f32(uniforms_uint.render_size.x) * screen_space_old.x)),
         u32((f32(uniforms_uint.render_size.y) * (1.0f - screen_space_old.y)))
     );
+    if (coord.x >= uniforms_uint.render_size.x || coord.y >= uniforms_uint.render_size.y) {
+        return;
+    }
 
     let inv_transform: Transform = instance_transform[old_instance_index * 2u + 1u];
     let absolute_position_cur: vec3<f32> = textureLoad(texture_absolute_position, coord, 0).xyz;
