@@ -94,7 +94,9 @@ export class EnvironmentMapWebGPU {
                 const nextData = new Float16Array(nextWidth * nextHeight * 4);
 
                 const getSrcPixel = (x: number, y: number): Float16Array => {
-                    const offset = (y * currentWidth + x) * 4;
+                    const cx = Math.min(Math.max(x, 0), currentWidth - 1);
+                    const cy = Math.min(Math.max(y, 0), currentHeight - 1);
+                    const offset = (cy * currentWidth + cx) * 4;
                     return currentData.slice(offset, offset + 4);
                 };
 
