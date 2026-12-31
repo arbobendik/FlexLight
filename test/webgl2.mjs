@@ -83,9 +83,9 @@ import { away, LAMPLIT, placed } from "./lamplit.mjs";
 
 const [CASE = "backlit", RESTORED] = process.argv.slice(2);
 // The panes' floor, a mean against half the bare floor's, holds at 16 x 16 pixels after 128 frames, far above its noise
-const LAMP_CASE = CASE.replace(/^raster/, ""), LIT = LAMPLIT[LAMP_CASE] ?? FACES[LAMP_CASE], CLOSED = CASE === "solid" || CASE === "plate" || CASE === "rasterplate", LOW = LIT !== undefined || CASE === "glasspane" || CASE === "texturedpane";
+const LAMP_CASE = CASE.replace(/^raster/, ""), LIT = LAMPLIT[LAMP_CASE] ?? FACES[LAMP_CASE], CLOSED = CASE === "solid" || CASE === "plate" || CASE === "rasterplate", IOR1 = CASE === "ior1open" || CASE === "ior1pane" || CASE === "ior1opaque" || CASE === "ior1sky" || CASE === "ior1far" || CASE === "ior1seam", LOW = LIT !== undefined || CASE === "glasspane" || CASE === "texturedpane" || IOR1;
 const BORDER = CASE === "border", MOVED = CASE === "moved" || CASE === "origin", BUMPED = CASE === "bumped" || CASE === "rasterbumped", LASTWHITE = CASE === "lastwhite", BUMPWHITE = CASE === "bumpwhite" || LASTWHITE;
-const SIZE = LIT !== undefined && CASE !== LAMP_CASE ? 256 : LOW ? 16 : 64, FRAMES = CLOSED ? 64 : LIT !== undefined ? CASE !== LAMP_CASE ? 16 : 1364 : LOW || BORDER || MOVED || BUMPED || CASE in BRIGHT ? 128 : CASE === "leafbox" ? 340 : 1364, S = 2 / Math.hypot(2, 0.25);
+const SIZE = LIT !== undefined && CASE !== LAMP_CASE ? 256 : LOW ? 16 : 64, FRAMES = CLOSED ? 64 : LIT !== undefined ? CASE !== LAMP_CASE ? 16 : 1364 : CASE === "ior1sky" ? 512 : LOW || BORDER || MOVED || BUMPED || CASE in BRIGHT ? 128 : CASE === "leafbox" ? 340 : 1364, S = 2 / Math.hypot(2, 0.25);
 const ANISO = { aniso: 1, anisoturned: 1, anisolimit: 1, sheen: 0.2671, velvet: 0.2800 }[CASE];
 // furnace.mjs's coats over the square's base, each channel's value
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.6652, 0.2577, 0.1242], coatleaf: [1, 1, 1] }[CASE];
@@ -97,7 +97,7 @@ const HIDDEN = CASE === "hidden", SQUARE = CASE === "scaled" || CASE === "raster
   || COATED !== undefined, RASTER = CASE === "rasterscaled";
 const GLOSSY = CASE === "glossy", DISPERSIVE = CASE === "dispersive", FROSTED = CASE === "frosted", LEANING = CASE === "leaning", PLATE = CASE === "rasterleaning", MIRRORED = CASE === "mirrored" || CASE === "rastermirrored";
 const LEAFBOX = CASE === "leafbox", SKYLIT = CASE === "glasslastsky", PAST = CASE === "glasspastlamp", BRUSHED = CASE.startsWith("aniso"), FLOATS = BRUSHED || CASE in BRIGHT || BUMPWHITE || DISPERSIVE || SKYLIT || PAST, PANE = CASE === "glasspane" || CASE === "texturedpane";
-const BACKLIT = CASE === "backlit" || ["leafveiled", "leafhalf", "lamphalf", "lamptexel"].includes(CASE), FURNACE = !BACKLIT && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !MIRRORED && !BORDER && !MOVED && !GLASS && !LEAFBOX && !BUMPED && !BUMPWHITE, [LEFT, RIGHT] = MOVED ? [1, 1] : LEAFBOX ? [0.9, 0.9] : BORDER ? [1, 0.5] : PLATE || MIRRORED ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 1), 0.9 * (ANISO ?? 1)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? k : CASE === "changed" ? k * FRAMES / (FRAMES + 6) : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S) * (CASE === "leafhalf" ? 127 / 255 : CASE === "lamphalf" ? 128 / 255 : CASE === "lamptexel" ? 128 / 255 : 1));
+const BACKLIT = CASE === "backlit" || ["veiled", "veiledlast", "leafveiled", "leafhalf", "lamphalf", "lamptexel"].includes(CASE), FURNACE = !BACKLIT && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !MIRRORED && !BORDER && !MOVED && !GLASS && !LEAFBOX && !BUMPED && !BUMPWHITE && !IOR1, [LEFT, RIGHT] = MOVED ? [1, 1] : LEAFBOX ? [0.9, 0.9] : BORDER ? [1, 0.5] : CASE === "ior1sky" ? [0.33536, 0.33536] : IOR1 ? [10 / (4 * Math.PI) * (CASE === "ior1far" ? 0.25 : CASE === "ior1seam" ? 0.5 : 1), 10 / (4 * Math.PI) * (CASE === "ior1far" ? 0.25 : CASE === "ior1seam" ? 0.5 : 1)] : PLATE || MIRRORED ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 1), 0.9 * (ANISO ?? 1)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? k : CASE === "changed" ? k * FRAMES / (FRAMES + 6) : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S) * (CASE === "leafhalf" ? 127 / 255 : CASE === "lamphalf" ? 128 / 255 : CASE === "lamptexel" ? 128 / 255 : 1));
 const PAGE = `<!doctype html><style>canvas { width: ${SIZE}px; height: ${SIZE}px }</style><canvas></canvas><script type="module">
 // The drawing buffer is kept for the readback after the last frame, of the canvas WebGL2 replaces the page's with,
 // every animation frame's callbacks dropped once the renderer has rendered a fixed count, its own count, not the
@@ -346,6 +346,29 @@ if (${HIDDEN}) {
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: square(0, [1, 1, 1]), material: new F.Material(new F.Vector(1, 1, 1),
     new F.Vector(0, 0, 0), 0.15, 1, 0), label: "glossy" }));
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: lamp, material: material(0, 0, 0.5), label: "lamp" }));
+} else if (${IOR1}) {
+  const far = ${CASE === "ior1far" ? 2000 : 0}, quad = (z, s = 2) => [[[-s, -s], [s, -s], [s, s]], [[-s, -s], [s, s], [-s, s]]].flatMap((t) =>
+    [...t.flatMap(([x, y]) => [x, y, z]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
+  const floor = engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: quad(0), material: material(1, 0), label: "floor" }));
+  if (far) floor.transform.move(0, 0, far);
+  if (${CASE === "ior1sky"}) {
+    const face = (k, s) => { const h = [100, 100, 0.5], at = (a, b) => { const q = [0, 0, 0.7]; q[k] += s * h[k]; q[(k + 1) % 3] += a * s * h[(k + 1) % 3]; q[(k + 2) % 3] += b * h[(k + 2) % 3]; return q; };
+      const n = [0, 1, 2].map((j) => j === k ? s : 0); return [[at(-1, -1), at(1, -1), at(1, 1)], [at(-1, -1), at(1, 1), at(-1, 1)]].flatMap((t) => [...t.flat(), ...n, ...n, ...n, 0, 0, 0, 0, 0, 0]); };
+    engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [0, 1, 2].flatMap((k) => [...face(k, -1), ...face(k, 1)]),
+      material: new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0, 0, 1, 1, new F.Vector(0.5, 0.5, 0.5)), label: "slab" }));
+    engine.scene.environmentMap = { imageArray: new Float16Array(4 * 2 * 3).fill(1 / 255), imageSize: new F.Vector(4, 2), gamma: 1, exposure: 1 };
+  } else {
+    if (${CASE !== "ior1open"}) {
+      const tq = [[[-0.1, -2], [0.1, -2], [0.1, 2]], [[-0.1, -2], [0.1, 2], [-0.1, 2]]].flatMap((t) =>
+        [...t.flatMap(([x, y]) => [x, y, 0.3 + 1.5 * x]), -1.5, 0, 1, -1.5, 0, 1, -1.5, 0, 1, 0, 0, 0, 0, 0, 0]);
+      const pane = engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: far ? tq : quad(1, ${CASE === "ior1seam" ? 100 : 2}),
+        material: ${CASE === "ior1far" || CASE === "ior1seam" ? "new F.Material(new F.Vector(0.25, 0.25, 0.25), new F.Vector(0, 0, 0), 0, 0, 1, 1)" : CASE === "ior1pane" ? "new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0, 0, 1, 1)" : "material(1, 0)"}, label: "pane" }));
+      if (far) pane.transform.move(0, 0, far);
+    }
+    if (far) engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: quad(0.5),
+      material: new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0, 0, 1, 1), label: "pane2" })).transform.move(0, 0, far);
+    engine.scene.addPointLight(new F.PointLight(new F.Vector(0, 0, far + 2), new F.Vector(1, 1, 1), 10, 0.001));
+  }
 } else if (${DISPERSIVE}) {
   const glass = Object.assign(new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0, 0, 1, 1.5),
     { abbeNumber: 20 });
@@ -359,12 +382,15 @@ if (${HIDDEN}) {
   const lit = engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: lamp, material: material(0, 0, 0.5), label: "lamp" }));
   if (${CASE === "lamphalf"}) lit.albedo = new F.AlbedoTexture(await clearImage(128 / 255));
   if (${CASE === "lamptexel"}) lit.emissive = new F.EmissiveTexture(await image(64, 64, 64));
+  if (${CASE === "veiled" || CASE === "veiledlast"}) engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-4, -4], [4, -4], [4, 4]], [[-4, -4], [4, 4], [-4, 4]]].flatMap((t) =>
+    [...t.flatMap(([x, y]) => [x, y, -0.125]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]), material: new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0, 0, 1, 1), label: "veil" }));
+  if (${CASE === "veiledlast"}) engine.config.maxBounces = 0;
   if (${CASE === "leafveiled" || CASE === "leafhalf"}) engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-4, -4], [4, -4], [4, 4]], [[-4, -4], [4, 4], [-4, 4]]].flatMap((t) =>
     [...t.flatMap(([x, y]) => [x, y, -0.125]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]), material: material(1, 0), label: "veil" })).albedo = new F.AlbedoTexture(await clearImage(${CASE === "leafhalf" ? 128 / 255 : 0}));
 }
 engine.scene.ambientLight = new F.Vector(${LEAFBOX || CASE === "scaled" || CASE === "cylinder" || ANISO !== undefined
   || COATED !== undefined ? "0.9, 0.9, 0.9" : "0, 0, 0"});
-engine.camera.position = new F.Vector(${HIDDEN ? "5, 0, 3" : LEANING || MIRRORED ? "0.3, 0.1, 3" : placed(LAMP_CASE) + ", 0, " + away(LAMP_CASE)});
+engine.camera.position = new F.Vector(${HIDDEN ? "5, 0, 3" : CASE === "ior1sky" ? "0, 0, 0.1" : CASE === "ior1far" ? "0, 0, 2000.7" : IOR1 ? "0, 0, 0.5" : LEANING || MIRRORED ? "0.3, 0.1, 3" : placed(LAMP_CASE) + ", 0, " + away(LAMP_CASE)});
 engine.camera.direction = new F.Vector(0, 0);
 engine.camera.fov = ${HIDDEN ? 60 : RASTER || CASE === "cylinder" ? 40 : 1};
 engine.renderer.render();
@@ -420,7 +446,7 @@ const server = createServer((req, res) => {
       if (GLASS) console.log(`channels ${channels.map(([m]) => m.toFixed(4)).join(", ")} of `
         + TINT.map((a) => ((GLASS[5] ?? 0) + GLASS[0] * a ** GLASS[1]).toFixed(4)).join(", "));
       const WHITE = GLOSSY || SQUARE && !COATED && CASE !== "sheen" && CASE !== "velvet", within = (v, error, truth) => WHITE ? v / truth > 0.99 && v / truth - 1 < 0.5 / 255 / truth : FURNACE ? Math.abs(v - truth) < 4 * error : Math.abs(v / truth - 1) < (SQUARE || LEAFBOX || PLATE || MIRRORED ? Math.max(0.005, 0.5 / 255 / truth) : 0.02);
-      finish(/SwiftShader/.test(renderer) && (CASE in BRIGHT ? Math.abs(light / BRIGHT[CASE] - 1) < 0.03 : BUMPWHITE ? Math.abs(light - 1) <= 4 * bumpError + 1e-4 : CLOSED ? mean === 0 : LIT !== undefined ? Math.abs(mean - LIT) <= 0.03 * LIT : HIDDEN || LEANING ? mean < 1e-4 && lit.filter((v) => v > 0).length <= 0.01 * lit.length : CASE === "cylinder" ? deviation(value, SIZE) < 0.02 : RASTER ? Math.abs(difference) < 4 * differenceError
+      finish(/SwiftShader/.test(renderer) && (CASE in BRIGHT ? Math.abs(light / BRIGHT[CASE] - 1) < 0.03 : BUMPWHITE ? Math.abs(light - 1) <= 4 * bumpError + 1e-4 : CLOSED || CASE === "ior1opaque" ? mean === 0 : LIT !== undefined ? Math.abs(mean - LIT) <= 0.03 * LIT : HIDDEN || LEANING ? mean < 1e-4 && lit.filter((v) => v > 0).length <= 0.01 * lit.length : CASE === "cylinder" ? deviation(value, SIZE) < 0.02 : RASTER ? Math.abs(difference) < 4 * differenceError
         : BUMPED ? bumped(lit, SIZE)
         : CASE === "groove" ? grooved(lit, SIZE, 6)
         : CASE === "sun" ? (console.log(`sun ${mean.toFixed(4)} of ${(SUNLIT / 800).toFixed(4)}`), Math.abs(mean * 800 / SUNLIT - 1) < 0.02 && Math.max(leftError, rightError) < 0.001)
