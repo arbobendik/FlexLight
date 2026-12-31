@@ -17,6 +17,8 @@ interface GltfNode {
 }
 
 interface Gltf {
+    extensionsUsed?: string[];
+    extensionsRequired?: string[];
     scene?: number;
     scenes?: { nodes?: number[] }[];
     nodes?: GltfNode[];
@@ -78,6 +80,12 @@ const COMPONENT_ARRAYS = {
 };
 
 const COMPONENT_COUNTS = { "SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4 };
+
+const SUPPORTED_EXTENSIONS = new Set([
+    "KHR_materials_specular",
+    "KHR_materials_anisotropy",
+    "KHR_materials_dispersion"
+]);
 
 const getAccessorData = (gltf: Gltf, accessorIndex: number, buffers: ArrayBuffer[]): Float32Array | Uint32Array | Uint16Array | Int16Array | Uint8Array | Int8Array => {
     const accessor = gltf.accessors[accessorIndex];
@@ -193,6 +201,11 @@ export class GltfParser extends Parser {
         const gltfResponse = await fetch(gltfUrl);
         const gltf = await gltfResponse.json() as Gltf;
         console.log("Parsed GLTF JSON:", gltf);
+        // glTF 2.0 §3.10.2: reject assets requiring extensions this loader does not support
+        const unsupported = [...new Set((gltf.extensionsRequired ?? []).filter((ext) => !SUPPORTED_EXTENSIONS.has(ext)))];
+        if (unsupported.length > 0) {
+            throw new Error(`Unsupported required glTF extension(s): ${unsupported.join(", ")}`);
+        }
 
 
         console.log("Loading buffers...");

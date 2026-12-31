@@ -167,4 +167,37 @@ console.log = () => {};
 for await (const proto of F.Prototype.fromGltf("nobuf.gltf")) NOBUF_LOADED.set(proto.label, proto);
 console.log = LOG;
 check("omitAllNoBuffers", vecNear(NOBUF_LOADED.get("noBuf").triangles.slice(0, 9), [0, 0, 0, 0, 0, 0, 0, 0, 0]), `pos=[${NOBUF_LOADED.get("noBuf").triangles.slice(0, 9).join(",")}]`);
+// glTF 2.0 §3.10.2: reject assets with unsupported extensionsRequired; allow supported ones and extensionsUsed.
+const drainGltf = (doc) => {
+  let fetchedBin = false;
+  globalThis.fetch = async (url) => String(url).endsWith(".gltf")
+    ? { json: async () => doc } : (fetchedBin = true, { arrayBuffer: async () => POSITIONS });
+  console.log = () => {};
+  return (async () => {
+    const items = [];
+    for await (const proto of F.Prototype.fromGltf("ext.gltf")) items.push(proto);
+    return { items, err: null, fetchedBin };
+  })().then((r) => (console.log = LOG, r), (err) => (console.log = LOG, { items: [], err, fetchedBin }));
+};
+const EXT_BASE = {
+  scenes: [{ nodes: [0] }], nodes: [{ mesh: 0, name: "tri" }],
+  meshes: [{ name: "tri", primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
+  materials: [{ pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 0.5 }, extensions: { KHR_materials_specular: { specularFactor: 0.5 } } }],
+  accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: "VEC3" }],
+  bufferViews: [{ buffer: 0, byteLength: POSITIONS.byteLength }],
+  buffers: [{ uri: "mesh.bin", byteLength: POSITIONS.byteLength }],
+};
+const R_DRACO = await drainGltf({ ...EXT_BASE, extensionsRequired: ["KHR_draco_mesh_compression"] });
+check("extReqUnsupported", R_DRACO.err instanceof Error && R_DRACO.err.message.includes("KHR_draco_mesh_compression") && !R_DRACO.fetchedBin,
+  `err=${R_DRACO.err?.message ?? "none"} fetchedBin=${R_DRACO.fetchedBin}`);
+const R_MIXED = await drainGltf({ ...EXT_BASE, extensionsRequired: ["KHR_materials_specular", "KHR_draco_mesh_compression", "KHR_mesh_quantization"] });
+check("extReqMixed", R_MIXED.err instanceof Error && R_MIXED.err.message.includes("KHR_draco_mesh_compression") && R_MIXED.err.message.includes("KHR_mesh_quantization") && !R_MIXED.err.message.includes("KHR_materials_specular"),
+  `err=${R_MIXED.err?.message ?? "none"}`);
+const R_SUPP = await drainGltf({ ...EXT_BASE, extensionsRequired: ["KHR_materials_specular", "KHR_materials_anisotropy", "KHR_materials_dispersion"] });
+check("extReqSupported", !R_SUPP.err && R_SUPP.items.length === 1 && near(R_SUPP.items[0].material.specularLevel, 0.5),
+  `err=${R_SUPP.err?.message ?? "none"} count=${R_SUPP.items.length}`);
+const R_EMPTY = await drainGltf({ ...EXT_BASE, extensionsRequired: [] });
+check("extReqEmpty", !R_EMPTY.err && R_EMPTY.items.length === 1, `err=${R_EMPTY.err?.message ?? "none"} count=${R_EMPTY.items.length}`);
+const R_USED = await drainGltf({ ...EXT_BASE, extensionsUsed: ["KHR_draco_mesh_compression"] });
+check("extUsedUnsupportedAllowed", !R_USED.err && R_USED.items.length === 1, `err=${R_USED.err?.message ?? "none"} count=${R_USED.items.length}`);
 process.exit(bad ? 1 : 0);
