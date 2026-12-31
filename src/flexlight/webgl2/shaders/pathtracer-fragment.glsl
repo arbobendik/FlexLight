@@ -313,6 +313,40 @@ vec3 glassExtinction(Material material) {
     return - log(max(material.absorption, vec3(BIAS)));
 }
 
+// Attenuation of surface emission through overlying sheen and coat layers toward view direction v
+vec3 emissionPass(vec3 v, vec3 n, Material material) {
+    vec3 pass = vec3(1.0);
+#if SHEEN
+    SheenProfile sp = sheenProfile(v, n, material);
+    if (sp.on) pass *= vec3(1.0) - material.sheen * sp.albedo;
+#endif
+    float coat_refl = 0.0;
+    vec3 coat_n = n;
+#if COAT
+    if (material.coat > 0.0) {
+        CoatFrame cf = coatFrame(material, n);
+        if (cf.ior > 0.0) {
+            float mu = max(dot(cf.normal, v), 0.0);
+            float r = (cf.ior - 1.0) / (cf.ior + 1.0), a = max(cf.alpha, 1e-4), m = min(mu, 1.0), q = m / a;
+            float mu_e = sqrt(clamp(m * m + a * a * (1.0 + (0.3297 + 3.79067 * a) * m) / (0.18957 + a * (2.1265 + 1.52453 * a)) - a * m * m * (1.66846 - 0.97955 * m) / (1.0 - 0.5452 * a), 0.0, 1.0));
+            float c2 = 0.59986 - 0.17709 * a;
+            float loss = (0.10527 + a * (0.23215 + 0.05449 * a) + (0.02944 + a * (0.46638 * a - 0.0554)) * q) / (1.0 + (a * (0.19257 + 0.15214 * a) - 0.34041) * q + c2 * c2 * q * q);
+            float refl = fresnel(mu_e, 1.0 - r, 1.0 + r) * clamp(1.0 - loss, 0.0, 1.0);
+            pass *= mix(vec3(1.0), (1.0 - refl) * material.coat_tint, material.coat);
+            coat_refl = material.coat * refl;
+            coat_n = cf.normal;
+        }
+    }
+#endif
+#if SHEEN
+    if (coat_refl > 0.0) {
+        SheenProfile s2 = sheenProfile(normalize(reflect(- v, coat_n)), n, material);
+        if (s2.on) pass /= max(vec3(1.0) - vec3(coat_refl) * (material.sheen * s2.albedo), vec3(BIAS));
+    }
+#endif
+    return pass;
+}
+
 vec3 env_map_sample(vec3 dir) {
     float len = sqrt(dir.x * dir.x + dir.z * dir.z);
     float s = acos(dir.x / len);
@@ -482,6 +516,9 @@ SampledColor reservoirSample(Material material, vec3 front, vec3 behind, float e
             let_through = 1.0;
             if (passesTexel(target.x, target.y, u)) light.color *= 1.0 - let_through;
 #endif
+            if ((COAT || SHEEN) && light.color != vec3(0.0)) {
+                light.color *= emissionPass(- normalize(dir), light_smooth_n, access_instance_material(target.x));
+            }
         } else if (light.is_area_light == 0.0) {
             // CASE 1: Point light
             // Uniform over the cone the light's sphere fills, as FlexKernels' walk samples it, as far as the sphere's centre
@@ -754,8 +791,10 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                 geometry_offset = max(geometry_offset, roundingLift(ray.origin, hit.dist)) * sign(dot(smooth_n, geometry_n));
                 // Determine local color considering PBR attributes and lighting
                 // Hybrid method
+                vec3 emitted = AREA_LIGHTS && (COAT || SHEEN) && material.emissive != vec3(0.0)
+                    ? material.emissive * emissionPass(- ray.unit_direction, smooth_n, material) : material.emissive;
                 if (current_direct_light_emission) {
-                    if (AREA_LIGHTS) final_color += scenePathColor(material.emissive * importancy_factor, spectral_weight, wavelength)
+                    if (AREA_LIGHTS) final_color += scenePathColor(emitted * importancy_factor, spectral_weight, wavelength)
                         * max(sign(dot(- ray.unit_direction, smooth_n)), 0.0);
                     direct_light_emission = false;
                 } else if (AREA_LIGHTS && nee_pdf > 0.0) {
@@ -769,7 +808,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                     float light_density = lightDensity(hit.instance_index, length(cross(edge1, edge2)) * 0.5, hit.dist,
 #endif
                         max(cos_l, 0.0));
-                    final_color += scenePathColor(material.emissive * importancy_factor, spectral_weight, wavelength)
+                    final_color += scenePathColor(emitted * importancy_factor, spectral_weight, wavelength)
                         * max(sign(cos_l), 0.0) * nee_pdf / (nee_pdf + light_density);
                 }
                 // Past the last vertex the ray came for this alone

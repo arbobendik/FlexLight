@@ -342,7 +342,58 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
         node_index = instance_stack[stack_index];
     }
     // Return hit object
+    last_ray_origin = ray.origin;
+    last_ray_dir = ray.unit_direction;
+    last_hit_id = vec2<u32>(hit.instance_index, hit.triangle_index);
     return hit;
+}
+
+// Last traced ray / shadow ray / domain camera, so surfaceAt evaluates directional coat/sheen emissionPass
+var<private> last_ray_origin: vec3<f32>;
+var<private> last_ray_dir: vec3<f32>;
+var<private> last_shadow_dir: vec3<f32>;
+var<private> last_hit_id: vec2<u32> = vec2<u32>(UINT_MAX);
+var<private> domain_cam_prev: bool = false;
+
+// Attenuation of surface emission through overlying sheen and coat layers toward view direction v
+fn emissionPass(v: vec3<f32>, n: vec3<f32>, material: Material) -> vec3<f32> {
+    var through: vec3<f32> = vec3<f32>(1.0f);
+#if SHEEN
+    let sp: SheenProfile = sheenProfile(v, n, material);
+    if (sp.on) {
+        through *= vec3<f32>(1.0f) - material.sheen * sp.albedo;
+    }
+#endif
+    var coat_refl: f32 = 0.0f;
+    var coat_n: vec3<f32> = n;
+#if COAT
+    if (material.coat > 0.0f) {
+        let cf: CoatFrame = coatFrame(material, n);
+        if (cf.ior > 0.0f) {
+            let mu: f32 = max(dot(cf.normal, v), 0.0f);
+            let r: f32 = (cf.ior - 1.0f) / (cf.ior + 1.0f);
+            let a: f32 = max(cf.alpha, 1e-4f);
+            let m: f32 = min(mu, 1.0f);
+            let q: f32 = m / a;
+            let mu_e: f32 = sqrt(clamp(m * m + a * a * (1.0f + (0.3297f + 3.79067f * a) * m) / (0.18957f + a * (2.1265f + 1.52453f * a)) - a * m * m * (1.66846f - 0.97955f * m) / (1.0f - 0.5452f * a), 0.0f, 1.0f));
+            let c2: f32 = 0.59986f - 0.17709f * a;
+            let loss: f32 = (0.10527f + a * (0.23215f + 0.05449f * a) + (0.02944f + a * (0.46638f * a - 0.0554f)) * q) / (1.0f + (a * (0.19257f + 0.15214f * a) - 0.34041f) * q + c2 * c2 * q * q);
+            let refl: f32 = fresnel(mu_e, 1.0f - r, 1.0f + r) * clamp(1.0f - loss, 0.0f, 1.0f);
+            through *= mix(vec3<f32>(1.0f), (1.0f - refl) * material.coat_tint, material.coat);
+            coat_refl = material.coat * refl;
+            coat_n = cf.normal;
+        }
+    }
+#endif
+#if SHEEN
+    if (coat_refl > 0.0f) {
+        let s2: SheenProfile = sheenProfile(normalize(reflect(- v, coat_n)), n, material);
+        if (s2.on) {
+            through /= max(vec3<f32>(1.0f) - vec3<f32>(coat_refl) * (material.sheen * s2.albedo), vec3<f32>(BIAS));
+        }
+    }
+#endif
+    return through;
 }
 
 // Light let through along a shadow ray of length l: occluders of IOR 1 pass it straight through, layer by layer from the
@@ -350,6 +401,8 @@ fn traverseInstanceBVH(ray: Ray, consider_point_lights: bool, max_len: f32, skip
 // layer lies beyond BIAS from the last, so the layers end with the length left. Closed glass absorbs the way through it,
 // first the one the ray starts in, by its extinction
 fn shadowTransmittance(ray: Ray, l: f32, extinction: vec3<f32>) -> vec3<f32> {
+    last_shadow_dir = ray.unit_direction;
+    last_hit_id = vec2<u32>(UINT_MAX);
     if (!shadowTraverseInstanceBVH(ray, l, true)) {
 #if CLEAR_TEXELS
         return let_through * select(vec3<f32>(1.0f), exp(- extinction * l), ABSORPTION);
@@ -368,6 +421,7 @@ fn shadowTransmittance(ray: Ray, l: f32, extinction: vec3<f32>) -> vec3<f32> {
         let hit: Hit = traverseInstanceBVH(Ray(start, ray.unit_direction), false, left,
             Hit(vec2<f32>(0.0f, 0.0f), UINT_MAX, UINT_MAX, 0u, 0.0f));
         if (hit.instance_index == UINT_MAX) {
+            last_hit_id = vec2<u32>(UINT_MAX);
             return transmitted * select(vec3<f32>(1.0f), exp(- medium * left), ABSORPTION);
         }
         let surface: Surface = surfaceAt(hit, start, 0u);
@@ -465,6 +519,8 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
         lamp.random_state = init_random_state;
         return lamp;
     }
+    let from_trace: bool = hit.instance_index == last_hit_id.x && hit.triangle_index == last_hit_id.y;
+    last_hit_id = vec2<u32>(UINT_MAX);
     var random_state: u32 = init_random_state;
     var skip_hit: bool = false;
     let triangle_offset: u32 = hit.triangle_index * TRIANGLE_SIZE;
@@ -557,6 +613,19 @@ fn surfaceAt(hit: Hit, origin: vec3<f32>, init_random_state: u32) -> Surface {
             if (emissive_texture_id != UINT_MAX) {
                 material.emissive = textureSample(emissive_texture_id, barycentric).xyz * INV_255;
             }
+        }
+        if (AREA_LIGHTS && (COAT || SHEEN) && any(material.emissive > vec3<f32>(0.0f))) {
+            var view_dir: vec3<f32>;
+            if (hit.distance == 0.0f) {
+                view_dir = - last_shadow_dir;
+            } else if (from_trace) {
+                let to_origin: vec3<f32> = last_ray_origin - origin;
+                view_dir = select(- last_ray_dir, normalize(to_origin), dot(to_origin, to_origin) > BIAS * BIAS);
+            } else {
+                let cam: vec3<f32> = select(uniforms_float.camera_position, uniforms_float.prev_camera_position, RESTIR_USED && domain_cam_prev);
+                view_dir = normalize(cam - origin);
+            }
+            material.emissive *= emissionPass(view_dir, smooth_n, material);
         }
 
         if (ROUGHNESS_TEX) {
@@ -779,6 +848,7 @@ fn hitDomain(p: vec2<i32>, instance_index: u32, triangle_index: u32, dom: ptr<fu
     (*dom).x0 = uniforms_float.camera_position;
     (*dom).x1 = x1;
     (*dom).hit = Hit(vec2<f32>(uv.y, 1.0f - uv.x - uv.y), instance_index, triangle_index, 0u, distance_x1);
+    last_hit_id = vec2<u32>(UINT_MAX);
     return true;
 }
 
@@ -793,6 +863,8 @@ fn previousDomain(q: vec2<i32>) -> Domain {
     dom.x0 = uniforms_float.prev_camera_position;
     dom.x1 = x1;
     dom.hit = hit;
+    last_hit_id = vec2<u32>(UINT_MAX);
+    domain_cam_prev = true;
     return dom;
 }
 
