@@ -51,9 +51,8 @@ export class Scene {
     private _environmentMapManager: EnvironmentMapManager = new EnvironmentMapManager();
     get environmentMapManager () { return this._environmentMapManager; }
 
-    // Point Light Count
-    private _pointLightCount: number = 0;
-    get pointLightCount () { return this._pointLightCount; }
+    // Point Light Count (excludes the leading sentinel entry in pointLights)
+    get pointLightCount () { return this.pointLights.size - 1; }
     // Triangle Count
     // Whether an instance's material is translucent, which the path tracer compiles translucency in for alone
     get translucent () {
@@ -320,12 +319,10 @@ export class Scene {
     // Add point light to scene
     addPointLight(pointLight: PointLight) {
         this.pointLights.add(pointLight);
-        this._pointLightCount ++;
     }
 
     // Remove point light from scene
     removePointLight(pointLight: PointLight) {
         this.pointLights.delete(pointLight);
-        this._pointLightCount --;
     }
 }
