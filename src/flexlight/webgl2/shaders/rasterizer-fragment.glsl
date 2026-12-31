@@ -172,12 +172,14 @@ SampledColor sampleLights(Material material, Ray camera_ray, uint init_random_st
 
 vec3 env_map_sample(vec3 dir, float roughness) {
     float len = sqrt(dir.x * dir.x + dir.z * dir.z);
-    float s = acos(dir.x / len);
-    if (dir.z < 0.0) {
-        s = 2.0 * PI - s;
+    float s = 0.0;
+    if (len > 1e-6) {
+        s = atan(dir.z, dir.x) / (2.0 * PI);
+        if (s < 0.0) {
+            s += 1.0;
+        }
     }
-    s = s / (2.0 * PI);
-    vec2 tex_coord = vec2(s, ((asin(dir.y) * -2.0 / PI) + 1.0) * 0.5);
+    vec2 tex_coord = vec2(s, ((asin(clamp(dir.y, -1.0, 1.0)) * -2.0 / PI) + 1.0) * 0.5);
     float mip_level = max(0.0, ceil(float(env_map_mip_level_count - 1u) * (1.0 - (1.0 - roughness) * (1.0 - roughness))));
     vec4 texel = textureLod(environment_map, tex_coord, mip_level);
     // The last channel holds the map's scale
@@ -326,9 +328,13 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
             float eta = mix(1.0 / material.ior, material.ior, max(sign_dir, 0.0));
             // Refract ray depending on IOR of material
             vec3 refract_ray_dir = refract(ray.unit_direction, smooth_n, eta);
-            vec3 refract_importancy_factor = material.albedo;
-            vec3 env_color_refract = env_map_sample(refract_ray_dir, material.roughness) * refract_importancy_factor;
-            final_color += env_color_refract * refract_ratio;
+            if (dot(refract_ray_dir, refract_ray_dir) > 0.0) {
+                vec3 refract_importancy_factor = material.albedo;
+                vec3 env_color_refract = env_map_sample(refract_ray_dir, material.roughness) * refract_importancy_factor;
+                final_color += env_color_refract * refract_ratio;
+            } else {
+                final_color += env_color_reflect_diffuse * refract_ratio * reflect_importancy_factor;
+            }
         }
     } else {
         // If no environment map is present, use ambient color

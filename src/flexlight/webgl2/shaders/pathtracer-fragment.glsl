@@ -512,13 +512,14 @@ vec3 emissionPass(vec3 v, vec3 n, Material material) {
 
 vec3 env_map_sample(vec3 dir) {
     float len = sqrt(dir.x * dir.x + dir.z * dir.z);
-    float s = acos(dir.x / len);
-    if (dir.z < 0.0) {
-        s = 2.0 * PI - s;
+    float s = 0.0;
+    if (len > 1e-6) {
+        s = atan(dir.z, dir.x) / (2.0 * PI);
+        if (s < 0.0) {
+            s += 1.0;
+        }
     }
-
-    s = s / (2.0 * PI);
-    vec2 tex_coord = vec2(s, ((asin(dir.y) * -2.0 / PI) + 1.0) * 0.5);
+    vec2 tex_coord = vec2(s, ((asin(clamp(dir.y, -1.0, 1.0)) * -2.0 / PI) + 1.0) * 0.5);
     vec4 texel = textureLod(environment_map, tex_coord, 0.0);
     // The last channel holds the map's scale
     return texel.xyz * texel.w * 255.0;
