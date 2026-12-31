@@ -66,6 +66,16 @@ export const encodeCompute = (commandEncoder: GPUCommandEncoder, pipeline: GPUCo
 // A matrix as the uniforms hold it, by columns of four numbers
 export const columns = (matrix: Matrix<3, 3>): Array<number> => [0, 1, 2].flatMap(i => [matrix[0]![i]!, matrix[1]![i]!, matrix[2]![i]!, 0]);
 
+// Recursively destroy GPUBuffer/GPUTexture handles, including those nested inside plain-object wrappers
+const destroyResources = (value: unknown): void => {
+    if (!value || typeof value !== "object") return;
+    if ("destroy" in value && typeof (value as { destroy?: unknown }).destroy === "function") {
+        (value as { destroy: () => void }).destroy();
+        return;
+    }
+    for (const child of Object.values(value)) destroyResources(child);
+};
+
 export interface SharedBindGroupLayouts {
     depthGroupLayout: GPUBindGroupLayout;
     rasterRenderGroupLayout: GPUBindGroupLayout;
@@ -158,6 +168,7 @@ export abstract class RendererWGPU extends Renderer {
         this.isRunning = false;
         this.cancelFrame();
         this.references = undefined;
+        this.antialiasingModule?.destroy();
         this.antialiasingModule = undefined;
         this.antialiasing = undefined;
         if (this.resizeHook) {
@@ -246,6 +257,7 @@ export abstract class RendererWGPU extends Renderer {
         // Swap antialiasing program if needed
         // console.log (this.antialiasing, this.config.antialiasing);
         if (this.antialiasing === this.config.antialiasing) return;
+        this.antialiasingModule?.destroy();
         // Use internal antialiasing variable for actual state of antialiasing.
         this.antialiasing = this.config.antialiasing;
         switch (this.config.antialiasing) {
@@ -260,6 +272,10 @@ export abstract class RendererWGPU extends Renderer {
         }
     }
 
+    protected destroySizedResources(resources: SharedSizedResources | undefined): void {
+        destroyResources(resources);
+    }
+
     // Gives the canvas the size of the page and the settings
     protected createSharedSizedResources(device: GPUDevice, previous: SharedSizedResources | undefined): SharedSizedResources {
         let width = Math.round(this.canvas.clientWidth * this.config.renderResolution);
@@ -268,8 +284,8 @@ export abstract class RendererWGPU extends Renderer {
         this.canvas.width = width;
         this.canvas.height = height;
 
-        // Free old textures and buffers if they exist
-        if (previous) for (let [_key, resource] of Object.entries(previous)) try { resource.destroy(); } catch {}
+        // Free old textures and buffers if they exist (including nested handles such as restirResources)
+        this.destroySizedResources(previous);
 
         // Create new textures and buffers
         const depthBuffer = device.createBuffer({ size: height * width * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });

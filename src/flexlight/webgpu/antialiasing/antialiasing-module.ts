@@ -70,6 +70,12 @@ export abstract class AntialiasingModule {
         });
     }
 
+    destroy(): void {
+        this.texture?.destroy();
+        this.texture = undefined;
+        this.uniformBuffer.destroy();
+    }
+
     createBindGroup(textureOut: GPUTexture): void {
         if (!this.texture) throw new Error("Texture not created. Attempting to create bind group.");
 

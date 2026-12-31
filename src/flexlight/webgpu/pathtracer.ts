@@ -149,6 +149,11 @@ export class PathTracerWGPU extends RendererWGPU {
 
   protected override releaseGPUBuffers(): void {
     super.releaseGPUBuffers();
+    this.destroySizedResources(this.canvasSizeDependentResources);
+    this.canvasSizeDependentResources = undefined;
+    this.restir?.destroy();
+    this.restir = undefined;
+    this.isSized = false;
     this.scene.lightTreeManager.releaseGPUBuffer();
     this.triangleEmissionPass = undefined;
   }
