@@ -106,6 +106,10 @@ export class ReSTIR {
     };
   }
 
+  destroy(): void {
+    this.pairing.destroy();
+  }
+
   // Record initial sampling, temporal reuse, the paired spatial reuse passes with shading and the duplication map. Of a scene
   // changed since the previous frame its reservoirs are emptied: temporal reuse can't weigh a sample by a scene that is gone
   encode(commandEncoder: GPUCommandEncoder, target: GPUTextureView, offsetBuffer: GPUBuffer, absolutePosition: GPUTexture, uv: GPUTexture, { reservoirs, shiftQueue }: ReSTIRResources, sharedGroups: Array<GPUBindGroup>, width: number, height: number, sceneChanged: boolean) {
