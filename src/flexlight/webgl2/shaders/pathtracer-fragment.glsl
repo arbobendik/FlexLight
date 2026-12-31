@@ -783,8 +783,8 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
     bool direct_light_emission = true;
     // The sampled lobe's density of the ray leaving a vertex that sampled lights, 0 where it sampled none
     float nee_pdf = 0.0;
-#if CLEAR_TEXELS
-    // The way from there through clear texels to the last of them. A pass through a lamp leaves no density to weigh
+#if STRAIGHT_THROUGH || CLEAR_TEXELS
+    // The way from there through clear texels or straight IOR-1 panes to the last of them. A pass through a lamp leaves no density to weigh
     float way = 0.0;
 #endif
     // The path's wavelength, 0 while it is RGB, and its colour weight w_c(λ) / p(λ) once spectral, as FlexKernels'
@@ -796,8 +796,14 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
         float geometry_offset = 0.0;
         vec3 smooth_n = vec3(0.0);
         bool skip_hit = false;
+#if STRAIGHT_THROUGH || CLEAR_TEXELS
+        bool straight = false;
+#endif
         bool point_light_lighting = hit.is_point_light == 1u && direct_light_emission;
         bool current_direct_light_emission = direct_light_emission;
+#if STRAIGHT_THROUGH
+        float prev_nee_pdf = nee_pdf;
+#endif
         // Absorbed on its whole way by the closed glass the ray went through, whatever it met
         if (TRANSMISSION && medium != vec3(0.0)) importancy_factor *= exp(- medium * hit.dist);
 
@@ -921,7 +927,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                     // this point by the balance heuristic, both from the lifted start the ray left by
                     // => w_bsdf = p_bsdf / (p_bsdf + p_light)
                     float cos_l = dot(- ray.unit_direction, smooth_n);
-#if CLEAR_TEXELS
+#if STRAIGHT_THROUGH || CLEAR_TEXELS
                     float light_density = lightDensity(hit.instance_index, length(cross(edge1, edge2)) * 0.5, way + hit.dist,
 #else
                     float light_density = lightDensity(hit.instance_index, length(cross(edge1, edge2)) * 0.5, hit.dist,
@@ -930,8 +936,32 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                     final_color += scenePathColor(material.emissive * importancy_factor, spectral_weight, wavelength)
                         * max(sign(cos_l), 0.0) * nee_pdf / (nee_pdf + light_density);
                 }
-                // Past the last vertex the ray came for this alone
-                if (i > last) break;
+                // Past the last vertex the ray came for this alone, except passing straight through an IOR-1 pane
+                if (i > last) {
+#if STRAIGHT_THROUGH
+                    if (i < LAST_VERTEX && material.ior == 1.0 && material.transmission > 0.0) {
+                        vec3 through = occluderTransmittance(ray.unit_direction, smooth_n, material, 1.0);
+                        if (through != vec3(0.0)) {
+                            importancy_factor *= through;
+                            bool encloses = TRANSMISSION && closed && material.transmission > 0.0;
+                            vec3 behind = encloses ? glassExtinction(material) : medium;
+                            vec3 front = encloses && dot(ray.unit_direction, geometry_n) > 0.0 ? vec3(0.0) : medium;
+                            medium = dot(ray.unit_direction, geometry_n) < 0.0 ? behind : front;
+                            direct_light_emission = current_direct_light_emission;
+                            nee_pdf = prev_nee_pdf;
+                            last = min(last + 1u, LAST_VERTEX);
+                            way += hit.dist;
+                            ray.origin += roundingLift(ray.origin, hit.dist) * (dot(ray.unit_direction, geometry_n) < 0.0 ? - geometry_n : geometry_n);
+                            i = i + 1u;
+                            hit = traverseInstanceBVH(ray, direct_light_emission, UINT_MAX);
+                            if (hit.instance_index == UINT_MAX) { add_ambient = true; break; }
+                            ray.origin += hit.dist * ray.unit_direction;
+                            continue;
+                        }
+                    }
+#endif
+                    break;
+                }
                 // First dispersive hit: λ drawn, which the rest of the path keeps, as FlexKernels' walk does
                 // f_c = integral w_c(λ) f(λ) dλ ≈ w_c(λ) / p(λ) * f(λ)
                 if (DISPERSION && wavelength == 0.0 && dispersive(material)) {
@@ -1061,12 +1091,25 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                         bsdf_sampled.unit_direction -= 2.0 * dot(bsdf_sampled.unit_direction, geometry_n) * geometry_n;
                     }
                 }
+#if STRAIGHT_THROUGH
+                straight = !grooved && bsdf_sampled.lobe == 1u && material.ior == 1.0;
+                if (straight) {
+                    direct_light_emission = current_direct_light_emission;
+                    nee_pdf = prev_nee_pdf;
+                }
+#endif
                 medium = dot(bsdf_sampled.unit_direction, geometry_n) < 0.0 ? behind : front;
                 ray.unit_direction = bsdf_sampled.unit_direction;
                 importancy_factor *= max(bsdf_sampled.throughput, vec3(0.0));
 
                 vec3 out_dir_aligned_normal = dot(bsdf_sampled.unit_direction, geometry_n) < 0.0 ? - groove_n : groove_n;
+#if STRAIGHT_THROUGH
+                ray.origin += straight
+                    ? roundingLift(ray.origin, hit.dist) * (dot(bsdf_sampled.unit_direction, geometry_n) < 0.0 ? - geometry_n : geometry_n)
+                    : geometry_offset * out_dir_aligned_normal;
+#else
                 ray.origin += geometry_offset * out_dir_aligned_normal;
+#endif
             }
         }
 
@@ -1074,9 +1117,13 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
             vec3 point_light = calculatePointLightContrib(hit.instance_index);
             final_color += scenePathColor(importancy_factor * point_light, spectral_weight, wavelength);
         }
+#if STRAIGHT_THROUGH
+        if (skip_hit || point_light_lighting || straight) last = max(last, min(last + 1u, LAST_VERTEX));
+#else
         if (skip_hit || point_light_lighting) last = max(last, min(last + 1u, LAST_VERTEX));
-#if CLEAR_TEXELS
-        way = skip_hit ? way + hit.dist : 0.0;
+#endif
+#if STRAIGHT_THROUGH || CLEAR_TEXELS
+        way = skip_hit || straight ? way + hit.dist : 0.0;
 #endif
         float survival_probability = 1.0;
         if (!skip_hit) {
