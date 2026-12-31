@@ -407,3 +407,16 @@ bool shadowTraverseInstanceBVH(Ray ray, float l, bool two_sided, uvec2 skip) {
     return false;
 }
 
+// Distance along a sphere-light shadow ray to the sphere surface (entry outside, exit inside), clamped on grazing miss
+float sphereShadowLen(vec3 center, float radius, vec3 origin, vec3 dir, float fallback) {
+    vec3 to_c = center - origin;
+    float tca = dot(to_c, dir);
+    vec3 perp = to_c - tca * dir;
+    float d2 = dot(perp, perp);
+    float r2 = radius * radius;
+    if (d2 > r2) return tca > BIAS ? min(tca, fallback) : fallback;
+    float thc = sqrt(r2 - d2);
+    float t0 = tca - thc;
+    float t1 = tca + thc;
+    return t0 > BIAS ? t0 : (t1 > BIAS ? t1 : fallback);
+}
