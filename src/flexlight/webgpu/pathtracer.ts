@@ -197,12 +197,16 @@ export class PathTracerWGPU extends RendererWGPU {
   async render() {
     // Check if renderer is already running
     if (this.isRunning) throw new Error("Renderer already up and running!");
+    const startId = ++this.runId;
 
     // Request webgpu references
-    const { device, context }: WebGPUReferences = await this.references ?? await this.requestWebGPUReferences();
+    const initial = await this.references;
+    if (this.runId !== startId) return;
+    const { device, context }: WebGPUReferences = initial ?? await this.requestWebGPUReferences();
+    if (this.runId !== startId) return;
     // Get prefered canvas format
     const preferedCanvasFormat = "rgba8unorm"; // await navigator.gpu.getPreferredCanvasFormat();
-    
+
     context.configure({ device: device, format: preferedCanvasFormat, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
     this.engineState.sky = this.scene.sky;
     // Prepare engine
@@ -289,6 +293,7 @@ export class PathTracerWGPU extends RendererWGPU {
     this.halt();
     // Allow frame rendering
     this.isRunning = true;
+    const runId = this.runId;
     // Set engine state to config
     this.engineState.temporal = this.config.temporal;
     this.engineState.restir = this.config.restir;
@@ -329,13 +334,13 @@ export class PathTracerWGPU extends RendererWGPU {
     // Canvas parameters and textures are set by the next frame, as a new size clears the canvas, which shows the last picture until then
     this.isSized = false;
     // this.#renderFrame();
-    const resizeHook = this.resizeHook = () => { this.isSized = false; };
+    this.resizeHook = () => { this.isSized = false; };
     window.addEventListener("resize", this.resizeHook);
     const [compiledPipelines] = await Promise.all([pipelines, this.restir?.compiled]);
     // Halted or prepared anew while the pipelines compiled
-    if (!this.isRunning || this.resizeHook !== resizeHook) return;
+    if (!this.isRunning || this.runId !== runId) return;
     // Begin frame cycle
-    requestAnimationFrame(() => this.frameCycle(device, context, bindGroupLayouts, compiledPipelines, renderPassDescriptor, uniformFloatBuffer, uniformUintBuffer, gpuManagers));
+    this.scheduleFrame(runId, () => this.frameCycle(device, context, bindGroupLayouts, compiledPipelines, renderPassDescriptor, uniformFloatBuffer, uniformUintBuffer, gpuManagers, runId));
   }
 
   // Internal render engine Functions
@@ -343,9 +348,9 @@ export class PathTracerWGPU extends RendererWGPU {
     device: GPUDevice, context: GPUCanvasContext,
     bindGroupLayouts: PathTracerBindGroupLayouts, pipelines: PathTracerPipelines,
     renderPassDescriptor: GPURenderPassDescriptor, uniformFloatBuffer: GPUBuffer, uniformUintBuffer: GPUBuffer,
-    gpuManagers: PathTracerGPUBufferManagers
+    gpuManagers: PathTracerGPUBufferManagers, runId: number
   ) {
-    if (!this.isRunning) return;
+    if (!this.isRunning || runId !== this.runId) return;
     // Once the scene gains or loses its sky, it is drawn on by the path tracer it has until the other one has compiled, a new
     // environment map then uploaded by preparing the engine again. ReSTIR's passes hold the sky in either case
     const { sky, lamps } = this.scene, skyChanged = this.engineState.sky !== sky;
@@ -367,15 +372,11 @@ export class PathTracerWGPU extends RendererWGPU {
       console.log("RECOMPILE");
       console.log(this.engineState.temporal, this.config.temporal);
       // Update Textures
-      requestAnimationFrame(() => this.prepareEngine(device, context));
+      this.scheduleFrame(runId, () => this.prepareEngine(device, context));
       return;
     }
     // Request browser to render frame with hardware acceleration
-    requestAnimationFrame(() => {
-      setTimeout(() => {
-        this.frameCycle(device, context, bindGroupLayouts, pipelines, renderPassDescriptor, uniformFloatBuffer, uniformUintBuffer, gpuManagers);
-      }, 1000 / this.fpsLimit);
-    });
+    this.scheduleFrame(runId, () => this.frameCycle(device, context, bindGroupLayouts, pipelines, renderPassDescriptor, uniformFloatBuffer, uniformUintBuffer, gpuManagers, runId), true);
     
     this.swapAntialiasing(device);
     // Update scene buffers on CPU and sync to GPU
