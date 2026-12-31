@@ -19,7 +19,7 @@ export class EnvironmentMap implements EnvironmentMap {
         // console.log(DataView.prototype.buffer);
         
         const hdriData = decodeRGBE(dataView);
-        this.exposure = exposure * hdriData.exposure;
+        this.exposure = exposure / hdriData.exposure;
         this.gamma = gamma * hdriData.gamma;
         this.imageArray = hdriData.data;
 
