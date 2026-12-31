@@ -64,9 +64,11 @@ function parseHeader(stream: DataStream): Header {
 				if (parts[1] !== "32-bit_rle_rgbe" && parts[1] !== "32-bit_rle_xyze")
 					throw new Error("Incorrect encoding format!");
 				break;
-			case "EXPOSURE":
-				header.exposure = parseFloat(parts[1]!);
+			case "EXPOSURE": {
+				const exposure = parseFloat(parts[1]!);
+				if (Number.isFinite(exposure) && exposure > 0) header.exposure *= exposure;
 				break;
+			}
 			case "COLORCORR":
 				header.colorCorr = parts[1]!.replace(/^\s+|\s+$/g, "").split(" ").map(m => parseFloat(m));
 				break;
