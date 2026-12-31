@@ -83,9 +83,9 @@ import { away, LAMPLIT, placed } from "./lamplit.mjs";
 
 const [CASE = "backlit", RESTORED] = process.argv.slice(2);
 // The panes' floor, a mean against half the bare floor's, holds at 16 x 16 pixels after 128 frames, far above its noise
-const LAMP_CASE = CASE.replace(/^raster/, ""), LIT = LAMPLIT[LAMP_CASE] ?? FACES[LAMP_CASE], CLOSED = CASE === "solid" || CASE === "plate" || CASE === "rasterplate", LOW = LIT !== undefined || CASE === "glasspane" || CASE === "texturedpane";
+const LAMP_CASE = CASE.replace(/^raster/, ""), LIT = LAMPLIT[LAMP_CASE] ?? FACES[LAMP_CASE], CLOSED = CASE === "solid" || CASE === "plate" || CASE === "rasterplate", SMOOTHEMIT = LAMP_CASE === "smoothemit" || CASE === "mirroremit", LOW = LIT !== undefined || CASE === "glasspane" || CASE === "texturedpane" || SMOOTHEMIT;
 const BORDER = CASE === "border", MOVED = CASE === "moved" || CASE === "origin", BUMPED = CASE === "bumped" || CASE === "rasterbumped", LASTWHITE = CASE === "lastwhite", BUMPWHITE = CASE === "bumpwhite" || LASTWHITE;
-const SIZE = LIT !== undefined && CASE !== LAMP_CASE ? 256 : LOW ? 16 : 64, FRAMES = CLOSED ? 64 : LIT !== undefined ? CASE !== LAMP_CASE ? 16 : 1364 : LOW || BORDER || MOVED || BUMPED || CASE in BRIGHT ? 128 : CASE === "leafbox" ? 340 : 1364, S = 2 / Math.hypot(2, 0.25);
+const SIZE = (LIT !== undefined || SMOOTHEMIT) && CASE !== LAMP_CASE ? 256 : LOW ? 16 : 64, FRAMES = CLOSED ? 64 : LIT !== undefined || SMOOTHEMIT ? CASE !== LAMP_CASE ? 16 : SMOOTHEMIT ? 128 : 1364 : LOW || BORDER || MOVED || BUMPED || CASE in BRIGHT ? 128 : CASE === "leafbox" ? 340 : 1364, S = 2 / Math.hypot(2, 0.25);
 const ANISO = { aniso: 1, anisoturned: 1, anisolimit: 1, sheen: 0.2671, velvet: 0.2800 }[CASE];
 // furnace.mjs's coats over the square's base, each channel's value
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.6652, 0.2577, 0.1242], coatleaf: [1, 1, 1] }[CASE];
@@ -96,8 +96,8 @@ const GLASS = { glassemitter: [0.864, 0.8, 2, -0.8, 7], glassthrough: [0.864 * 0
 const HIDDEN = CASE === "hidden", SQUARE = CASE === "scaled" || CASE === "rasterscaled" || ANISO !== undefined
   || COATED !== undefined, RASTER = CASE === "rasterscaled";
 const GLOSSY = CASE === "glossy", DISPERSIVE = CASE === "dispersive", FROSTED = CASE === "frosted", LEANING = CASE === "leaning", PLATE = CASE === "rasterleaning", MIRRORED = CASE === "mirrored" || CASE === "rastermirrored";
-const LEAFBOX = CASE === "leafbox", SKYLIT = CASE === "glasslastsky", PAST = CASE === "glasspastlamp", BRUSHED = CASE.startsWith("aniso"), FLOATS = BRUSHED || CASE in BRIGHT || BUMPWHITE || DISPERSIVE || SKYLIT || PAST, PANE = CASE === "glasspane" || CASE === "texturedpane";
-const BACKLIT = CASE === "backlit" || ["leafveiled", "leafhalf", "lamphalf", "lamptexel"].includes(CASE), FURNACE = !BACKLIT && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !MIRRORED && !BORDER && !MOVED && !GLASS && !LEAFBOX && !BUMPED && !BUMPWHITE, [LEFT, RIGHT] = MOVED ? [1, 1] : LEAFBOX ? [0.9, 0.9] : BORDER ? [1, 0.5] : PLATE || MIRRORED ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 1), 0.9 * (ANISO ?? 1)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? k : CASE === "changed" ? k * FRAMES / (FRAMES + 6) : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S) * (CASE === "leafhalf" ? 127 / 255 : CASE === "lamphalf" ? 128 / 255 : CASE === "lamptexel" ? 128 / 255 : 1));
+const LEAFBOX = CASE === "leafbox", SKYLIT = CASE === "glasslastsky", PAST = CASE === "glasspastlamp", BRUSHED = CASE.startsWith("aniso"), FLOATS = BRUSHED || SMOOTHEMIT || CASE in BRIGHT || BUMPWHITE || DISPERSIVE || SKYLIT || PAST, PANE = CASE === "glasspane" || CASE === "texturedpane";
+const BACKLIT = CASE === "backlit" || ["leafveiled", "leafhalf", "lamphalf", "lamptexel"].includes(CASE), FURNACE = !BACKLIT && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !MIRRORED && !BORDER && !MOVED && !GLASS && !LEAFBOX && !BUMPED && !BUMPWHITE && !SMOOTHEMIT, [LEFT, RIGHT] = MOVED ? [1, 1] : LEAFBOX ? [0.9, 0.9] : SMOOTHEMIT ? [0.5, 0.5] : BORDER ? [1, 0.5] : PLATE || MIRRORED ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 1), 0.9 * (ANISO ?? 1)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? k : CASE === "changed" ? k * FRAMES / (FRAMES + 6) : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S) * (CASE === "leafhalf" ? 127 / 255 : CASE === "lamphalf" ? 128 / 255 : CASE === "lamptexel" ? 128 / 255 : 1));
 const PAGE = `<!doctype html><style>canvas { width: ${SIZE}px; height: ${SIZE}px }</style><canvas></canvas><script type="module">
 // The drawing buffer is kept for the readback after the last frame, of the canvas WebGL2 replaces the page's with,
 // every animation frame's callbacks dropped once the renderer has rendered a fixed count, its own count, not the
@@ -346,6 +346,18 @@ if (${HIDDEN}) {
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: square(0, [1, 1, 1]), material: new F.Material(new F.Vector(1, 1, 1),
     new F.Vector(0, 0, 0), 0.15, 1, 0), label: "glossy" }));
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: lamp, material: material(0, 0, 0.5), label: "lamp" }));
+} else if (${SMOOTHEMIT}) {
+  const box = [];
+  for (let k = 0; k < 3; k++) for (const s of [-1, 1]) {
+    const p = (u, v) => { const q = [0, 0, 0]; q[k] = 2 * s; q[(k + 1) % 3] = 2 * u; q[(k + 2) % 3] = 2 * v; return q; };
+    const q = [p(-1, -1), p(1, -1), p(1, 1), p(-1, 1)], n = (c) => c.map((x) => -Math.sign(x) / Math.sqrt(3));
+    for (const t of s < 0 ? [[0, 1, 2], [0, 2, 3]] : [[0, 2, 1], [0, 3, 2]]) box.push(...t.flatMap((i) => q[i]), ...t.flatMap((i) => n(q[i])), 0, 0, 0, 0, 0, 0);
+  }
+  const emit = engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: box, material: material(0, 0, 0.5), label: "smoothemit" }));
+  if (${CASE === "mirroremit"}) emit.transform.scale(new F.Vector(-1, 1, 1));
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5]], [[-0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]].flatMap((t) =>
+    [...t.flatMap(([x, y]) => [x, y, 0]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]), material: material(1, 0), label: "sheet" }));
+  if (${CASE !== LAMP_CASE}) engine.renderer = "rasterizer";
 } else if (${DISPERSIVE}) {
   const glass = Object.assign(new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0, 0, 1, 1.5),
     { abbeNumber: 20 });
@@ -364,7 +376,7 @@ if (${HIDDEN}) {
 }
 engine.scene.ambientLight = new F.Vector(${LEAFBOX || CASE === "scaled" || CASE === "cylinder" || ANISO !== undefined
   || COATED !== undefined ? "0.9, 0.9, 0.9" : "0, 0, 0"});
-engine.camera.position = new F.Vector(${HIDDEN ? "5, 0, 3" : LEANING || MIRRORED ? "0.3, 0.1, 3" : placed(LAMP_CASE) + ", 0, " + away(LAMP_CASE)});
+engine.camera.position = new F.Vector(${HIDDEN ? "5, 0, 3" : SMOOTHEMIT ? "0, 0, 1.5" : LEANING || MIRRORED ? "0.3, 0.1, 3" : placed(LAMP_CASE) + ", 0, " + away(LAMP_CASE)});
 engine.camera.direction = new F.Vector(0, 0);
 engine.camera.fov = ${HIDDEN ? 60 : RASTER || CASE === "cylinder" ? 40 : 1};
 engine.renderer.render();
@@ -387,7 +399,7 @@ const server = createServer((req, res) => {
       // Each half's mean of (r + g + b) / 3, of the columns more than two away from the middle, and its standard error
       const half = (x) => { let sum = 0, squares = 0, n = 0; for (let p = 0; p < SIZE * SIZE; p++) if (x * (p % SIZE + 0.5 - SIZE / 2) > 2) {
         // Brushed metal's 0.9 lies halfway between two of the canvas's steps, so that its averaged light is read itself
-        const v = BRUSHED ? (floats[4 * p] + floats[4 * p + 1] + floats[4 * p + 2]) / 3 : (pixels[4 * p] + pixels[4 * p + 1] + pixels[4 * p + 2]) / 765; sum += v, squares += v * v, n++; }
+        const v = BRUSHED || SMOOTHEMIT ? (floats[4 * p] + floats[4 * p + 1] + floats[4 * p + 2]) / 3 : (pixels[4 * p] + pixels[4 * p + 1] + pixels[4 * p + 2]) / 765; sum += v, squares += v * v, n++; }
         return [sum / n, Math.sqrt((squares / n - (sum / n) ** 2) / n)]; };
       const [[left, leftError], [right, rightError]] = [half(-1), half(1)];
       console.log(`${renderer}: halves ${left.toFixed(4)} ± ${leftError.toFixed(4)} and ${right.toFixed(4)} ± ${rightError.toFixed(4)} of ${LEFT.toFixed(4)} and ${RIGHT.toFixed(4)}`);

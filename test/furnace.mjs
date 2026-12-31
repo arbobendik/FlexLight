@@ -444,6 +444,19 @@ else if (MATERIAL === "hidden") {
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-10, -10], [10, -10], [10, 10]], [[-10, -10], [10, 10], [-10, 10]]].flatMap((t) =>
     [...t.flatMap(([x, y]) => [x, y, 0]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]), material: new F.Material(new F.Vector(1, 1, 1), black, 1, 0, 0, 1), label: "wall" }));
 }
+else if (MATERIAL === "smoothemit" || MATERIAL === "mirroremit") {
+  const box = [];
+  for (let k = 0; k < 3; k++) for (const s of [-1, 1]) {
+    const p = (u, v) => { const q = [0, 0, 0]; q[k] = 2 * s; q[(k + 1) % 3] = 2 * u; q[(k + 2) % 3] = 2 * v; return q; };
+    const q = [p(-1, -1), p(1, -1), p(1, 1), p(-1, 1)], n = (c) => c.map((x) => -Math.sign(x) / Math.sqrt(3));
+    for (const t of s < 0 ? [[0, 1, 2], [0, 2, 3]] : [[0, 2, 1], [0, 3, 2]]) box.push(...t.flatMap((i) => q[i]), ...t.flatMap((i) => n(q[i])), 0, 0, 0, 0, 0, 0);
+  }
+  const black = new F.Vector(0, 0, 0);
+  const emit = engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: box, material: new F.Material(black, new F.Vector(0.5, 0.5, 0.5), 1, 0, 0, 1), label: "smoothemit" }));
+  if (MATERIAL === "mirroremit") emit.transform.scale(new F.Vector(-1, 1, 1));
+  engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: [[[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5]], [[-0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]].flatMap((t) =>
+    [...t.flatMap(([x, y]) => [x, y, 0]), 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]), material: new F.Material(new F.Vector(1, 1, 1), black, 1, 0, 0, 1), label: "sheet" }));
+}
 else if (MATERIAL === "shell") {
   // A sphere of 32 by 16 quads, smooth, wound outward, of radius r about c, the poles' triangles of no area left out
   const at = (i, j) => [Math.sin(Math.PI * i / 16) * Math.cos(Math.PI * j / 16), Math.cos(Math.PI * i / 16), Math.sin(Math.PI * i / 16) * Math.sin(Math.PI * j / 16)];
@@ -498,7 +511,7 @@ if (MATERIAL === "lit" || MATERIAL === "translucent" || MATERIAL === "glossy" ||
     material: MATERIAL === "lamp" ? new F.Material(new F.Vector(0.25, 0.25, 0.25), new F.Vector(0.75, 0.75, 0.75), 0, 1, 0)
       : new F.Material(new F.Vector(0, 0, 0), new F.Vector(1, 1, 1), 1, 0, 0, 1), label: "box" }));
 }
-engine.scene.ambientLight = GLASS || MATERIAL in BRIGHT || MATERIAL === "bumped" || MATERIAL === "groove" || MATERIAL in LAMPLIT || MATERIAL === "origin" || MATERIAL === "moved" || MATERIAL === "plate" || MATERIAL in FACES || MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "border" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
+engine.scene.ambientLight = GLASS || MATERIAL in BRIGHT || MATERIAL === "bumped" || MATERIAL === "groove" || MATERIAL in LAMPLIT || MATERIAL === "origin" || MATERIAL === "moved" || MATERIAL === "plate" || MATERIAL in FACES || MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "smoothemit" || MATERIAL === "mirroremit" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "border" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
 engine.camera.position = new F.Vector(0, 0.5, 3);
 engine.camera.direction = new F.Vector(0, 0.15);
 if (MODE === "raster") engine.renderer = "rasterizer";
@@ -508,6 +521,7 @@ if (MATERIAL === "raster") engine.renderer = "rasterizer",
 if (MATERIAL in LAMPLIT || MATERIAL === "bumped" || MATERIAL === "groove" || MATERIAL === "sun" || MATERIAL === "origin" || MATERIAL === "moved" || MATERIAL === "plate" || MATERIAL in FACES || MATERIAL in BRIGHT || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" || MATERIAL === "upright" || MATERIAL === "border")
   engine.camera.position = new F.Vector(placed(MATERIAL), 0, away(MATERIAL)), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 1;
 else if (MATERIAL === "hidden") engine.camera.position = new F.Vector(5, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 60;
+else if (MATERIAL === "smoothemit" || MATERIAL === "mirroremit") engine.camera.position = new F.Vector(0, 0, 1.5), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 1;
 else if (square || MATERIAL === "bumpwhite" || thin || GLASS || MATERIAL === "lamp" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "dispersivepane" || MATERIAL === "cylinder" || MATERIAL === "shell") engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0),
   engine.camera.fov = twin || MATERIAL === "cylinder" || MATERIAL === "shell" ? 40 : 1;
 // Off the diagonal of the box's walls and the sheet, an edge its rays would slip through
@@ -635,6 +649,7 @@ engine.renderer.renderFrame = async (...args) => {
   }
   const PLATE = 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2);
   if (MATERIAL === "mirrored" || MATERIAL === "leaning" && MODE === "raster") console.log(`${MATERIAL === "mirrored" ? "box" : "plate"} ${mean.toFixed(4)} of ${PLATE.toFixed(4)}`), process.exit(Math.abs(mean / PLATE - 1) < 0.005 ? 0 : 1);
+  if (MATERIAL === "smoothemit" || MATERIAL === "mirroremit") console.log(`${MATERIAL} ${mean.toFixed(4)} of 0.5000`), process.exit(Math.abs(mean / 0.5 - 1) < 0.02 ? 0 : 1);
   if (MATERIAL === "hidden" || MATERIAL === "leaning") process.exit(mean < 1e-4 && (MODE === "restir" || pixels.filter((v) => v > 0).length <= 0.01 * pixels.length) ? 0 : 1);
   // The twins' image leaves pixel 0 in the background, which no random number reaches
   if (MATERIAL === "raster") process.exit((twin ? Math.abs(difference) < 4 * differenceError : first.size > 1) ? 0 : 1);

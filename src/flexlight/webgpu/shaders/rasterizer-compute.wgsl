@@ -182,7 +182,6 @@ fn sample(material: Material, camera_ray: Ray, init_random_state: u32, smooth_n:
             let light_position_raw: vec3<f32> = t * geometry_uvw;
             // Calculate normal
             let edge_cross: vec3<f32> = cross(edge1, edge2);
-            let light_area: f32 = max(length(edge_cross) * 0.5f, BIAS);
             // Offset light position to avoid self shadowing
             let light_position: vec3<f32> = light_position_raw;
             // Calculate light direction
@@ -190,10 +189,10 @@ fn sample(material: Material, camera_ray: Ray, init_random_state: u32, smooth_n:
             let len: f32 = length(dir);
 
             let l: vec3<f32> = normalize(dir);
-            // Outgoing angle at light source
-            let light_n_dot_ml: f32 = max(dot(light_smooth_n, - l), 0.0f);
+            // Solid-angle Jacobian uses the geometric face normal; one-sided radiance stays gated by the smooth normal
+            let projected_area: f32 = select(0.0f, 0.5f * abs(dot(edge_cross, - l)), dot(light_smooth_n, - l) > 0.0f);
             // Calculate brightness
-            let brightness: vec3<f32> = light.color * light_area * triangle_count * light_n_dot_ml / (len * len);
+            let brightness: vec3<f32> = light.color * projected_area * triangle_count / max(len * len, BIAS);
             // Calculate BSDF for light
             // The light across the face by the geometry normal reaches the lobes that refract or pass through
             let refracted: bool = dot(geometry_n, - camera_ray.unit_direction) * dot(geometry_n, l) <= 0.0f;
