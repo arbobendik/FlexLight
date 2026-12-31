@@ -182,9 +182,9 @@ export class GltfParser extends Parser {
             if (mat.emissiveFactor) {
                 material.emissive = new Vector(...mat.emissiveFactor);
             }
-            if(mat.pbrMetallicRoughness?.roughnessFactor !== undefined) {
-                material.roughness = mat.pbrMetallicRoughness.roughnessFactor;
-            }
+            // glTF 2.0 §5.22: omitted metallicFactor and roughnessFactor default to 1.0
+            material.metallic = mat.pbrMetallicRoughness?.metallicFactor ?? 1;
+            material.roughness = mat.pbrMetallicRoughness?.roughnessFactor ?? 1;
             // The dielectric's reflectance at normal incidence scaled and tinted, as Blender maps the extension onto
             // its Specular IOR Level, twice which the factor is, and Specular Tint
             const specular = mat.extensions?.KHR_materials_specular;
@@ -349,7 +349,8 @@ export class GltfParser extends Parser {
                     material = materials[primitive.material]!;
                     console.log(`Assigned material ${primitive.material} to primitive.`);
                 } else {
-                    material = new Material();
+                    // glTF 2.0 §3.7.2 / §5.22: default material has metallicFactor 1.0 and roughnessFactor 1.0
+                    material = new Material(undefined, undefined, 1, 1);
                     console.log("Assigned default material to primitive.");
                 }
                 const label = mesh.name ?? node.name ?? `mesh_${node.mesh}_primitive`;
