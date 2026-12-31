@@ -64,12 +64,14 @@ export class RasterizerWGPU extends RendererWGPU {
   async render() {
     // Check if renderer is already running
     if (this.isRunning) throw new Error("Renderer already up and running!");
+    const startId = ++this.runId;
 
     // Request webgpu references
     const { device, context }: WebGPUReferences = await this.requestWebGPUReferences();
+    if (this.runId !== startId) return;
     // Get prefered canvas format
     const preferedCanvasFormat = "rgba8unorm"; // await navigator.gpu.getPreferredCanvasFormat();
-    
+
     context.configure({ device: device, format: preferedCanvasFormat, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
     this.prepareEngine(device, context);
   }
@@ -89,6 +91,7 @@ export class RasterizerWGPU extends RendererWGPU {
     this.halt();
     // Allow frame rendering
     this.isRunning = true;
+    const runId = this.runId;
     // Set engine state to config
     this.engineState.roughGlass = this.scene.roughGlass;
     this.engineState.clearTexels = this.scene.clearTexels;
@@ -109,7 +112,7 @@ export class RasterizerWGPU extends RendererWGPU {
     this.resizeHook = () => this.resize(device);
     window.addEventListener("resize", this.resizeHook);
     // Begin frame cycle
-    requestAnimationFrame(() => this.frameCycle(device, context, bindGroupLayouts, pipelines, renderPassDescriptor, uniformFloatBuffer, uniformUintBuffer, gpuManagers));
+    this.scheduleFrame(runId, () => this.frameCycle(device, context, bindGroupLayouts, pipelines, renderPassDescriptor, uniformFloatBuffer, uniformUintBuffer, gpuManagers, runId));
   }
 
   // Internal render engine Functions
@@ -117,9 +120,9 @@ export class RasterizerWGPU extends RendererWGPU {
     device: GPUDevice, context: GPUCanvasContext,
     bindGroupLayouts: SharedBindGroupLayouts, pipelines: RasterizerPipelines,
     renderPassDescriptor: GPURenderPassDescriptor, uniformFloatBuffer: GPUBuffer, uniformUintBuffer: GPUBuffer,
-    gpuManagers: SharedGPUBufferManagers
+    gpuManagers: SharedGPUBufferManagers, runId: number
   ) {
-    if (!this.isRunning) return;
+    if (!this.isRunning || runId !== this.runId) return;
     // Check if recompile is required
     if (this.engineState.temporal !== this.config.temporal || this.engineState.renderResolution !== this.config.renderResolution || this.engineState.roughGlass !== this.scene.roughGlass || this.engineState.clearTexels !== this.scene.clearTexels || this.engineState.environmentMap !== this.scene.environmentMap) {
       this.engineState.temporal = this.config.temporal;
@@ -129,15 +132,11 @@ export class RasterizerWGPU extends RendererWGPU {
 
       console.log("RECOMPILE");
       // Update Textures
-      requestAnimationFrame(() => this.prepareEngine(device, context));
+      this.scheduleFrame(runId, () => this.prepareEngine(device, context));
       return;
     }
     // Request browser to render frame with hardware acceleration
-    requestAnimationFrame(() => {
-      setTimeout(() => {
-        this.frameCycle(device, context, bindGroupLayouts, pipelines, renderPassDescriptor, uniformFloatBuffer, uniformUintBuffer, gpuManagers);
-      }, 1000 / this.fpsLimit);
-    });
+    this.scheduleFrame(runId, () => this.frameCycle(device, context, bindGroupLayouts, pipelines, renderPassDescriptor, uniformFloatBuffer, uniformUintBuffer, gpuManagers, runId), true);
     
     this.swapAntialiasing(device);
     // Render new Image, work through queue

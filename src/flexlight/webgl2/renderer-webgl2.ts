@@ -122,7 +122,11 @@ export abstract class RendererWGL2 extends Renderer {
 
     let wasRunning = this.isRunning;
     this.isRunning = false;
-    if (this.resizeHook) window.removeEventListener("resize", this.resizeHook);
+    this.cancelFrame();
+    if (this.resizeHook) {
+      window.removeEventListener("resize", this.resizeHook);
+      this.resizeHook = undefined;
+    }
     this.canvas.removeEventListener("webglcontextlost", this.lostHook);
     return wasRunning;
   }
@@ -208,6 +212,7 @@ export abstract class RendererWGL2 extends Renderer {
     this.halt();
     // Allow frame rendering
     this.isRunning = true;
+    const runId = this.runId;
     this.canvas.addEventListener("webglcontextlost", this.lostHook);
 
     const programs: RendererWGL2Programs = {
@@ -240,7 +245,7 @@ export abstract class RendererWGL2 extends Renderer {
     this.resizeHook = () => this.resize(gl, resources);
     window.addEventListener("resize", this.resizeHook);
     // Begin frame cycle
-    requestAnimationFrame(() => this.frameCycle(gl, programs, resources, gpuManagers));
+    this.scheduleFrame(runId, () => this.frameCycle(gl, programs, resources, gpuManagers, runId));
   }
 
   // The shading shader with translucency, anisotropy and light's bounces between facets compiled in for scenes with such a material alone, the sampling of the sky and the relief of bumps for scenes with one, as the WebGPU path tracer,
@@ -270,8 +275,8 @@ export abstract class RendererWGL2 extends Renderer {
   }
 
   // Internal render engine Functions
-  private frameCycle (gl: WebGL2RenderingContext, programs: RendererWGL2Programs, resources: CanvasSizeDependentResources, gpuManagers: RendererWGL2GPUBufferManagers) {
-    if (!this.isRunning) return;
+  private frameCycle (gl: WebGL2RenderingContext, programs: RendererWGL2Programs, resources: CanvasSizeDependentResources, gpuManagers: RendererWGL2GPUBufferManagers, runId: number) {
+    if (!this.isRunning || runId !== this.runId) return;
     if (this.engineState.translucent !== this.scene.translucent || this.engineState.sheen !== this.scene.sheen || this.engineState.velvet !== this.scene.velvet || this.engineState.anisotropic !== this.scene.anisotropic || this.engineState.coat !== this.scene.coat || this.engineState.roughGlass !== this.scene.roughGlass || this.engineState.sky !== this.scene.sky || this.engineState.relief !== this.scene.relief || this.engineState.dispersion !== this.scene.dispersion || this.engineState.areaLights !== this.scene.areaLights || this.engineState.transmission !== this.scene.transmission || this.engineState.metallic !== this.scene.metallic || this.engineState.emissiveTexture !== this.scene.emissiveTexture || this.engineState.roughnessTexture !== this.scene.roughnessTexture || this.engineState.metallicTexture !== this.scene.metallicTexture || this.engineState.straightThrough !== this.scene.straightThrough || this.engineState.clearTexels !== this.scene.clearTexels) {
       gl.deleteProgram(programs.shadingProgram);
       programs.shadingProgram = this.createShadingProgram(gl);
@@ -282,11 +287,7 @@ export abstract class RendererWGL2 extends Renderer {
       this.resize(gl, resources);
     }
     // Request browser to render frame with hardware acceleration
-    requestAnimationFrame(() => {
-      setTimeout(() => {
-        this.frameCycle(gl, programs, resources, gpuManagers);
-      }, 1000 / this.fpsLimit);
-    });
+    this.scheduleFrame(runId, () => this.frameCycle(gl, programs, resources, gpuManagers, runId), true);
 
     // Swap antialiasing program if needed
     if (this.engineState.antialiasing !== this.config.antialiasing) {

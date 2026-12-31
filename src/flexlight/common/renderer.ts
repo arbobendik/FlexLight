@@ -36,6 +36,10 @@ export abstract class Renderer {
     fpsLimit: number = Infinity;
     // Set by FlexLight to put a new renderer in this one's place, called when a WebGPU device was lost
     onDeviceLost: () => void = () => {};
+    // Monotonic generation token and pending loop handles, cleared on halt()
+    protected runId: number = 0;
+    private frameRequest: number | undefined;
+    private frameTimer: ReturnType<typeof setTimeout> | undefined;
 
     constructor(scene: Scene, canvas: HTMLCanvasElement, camera: Camera, config: Config) {
         this.scene = scene;
@@ -46,6 +50,30 @@ export abstract class Renderer {
 
     abstract render(): void;
     abstract halt(): boolean;
+
+    protected cancelFrame(): void {
+        this.runId++;
+        if (this.frameRequest !== undefined) {
+            if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(this.frameRequest);
+            this.frameRequest = undefined;
+        }
+        if (this.frameTimer !== undefined) {
+            clearTimeout(this.frameTimer);
+            this.frameTimer = undefined;
+        }
+    }
+
+    protected scheduleFrame(runId: number, callback: () => void, delayed: boolean = false): void {
+        this.frameRequest = requestAnimationFrame(() => {
+            this.frameRequest = undefined;
+            if (this.runId !== runId) return;
+            if (!delayed) { callback(); return; }
+            this.frameTimer = setTimeout(() => {
+                this.frameTimer = undefined;
+                if (this.runId === runId) callback();
+            }, 1000 / this.fpsLimit);
+        });
+    }
 
     protected releaseGPUBuffers(): void {
         const { instanceUintManager, instanceTransformManager, instanceMaterialManager, instanceBVHManager, instanceBoundingVertexManager, lightManager } = this.scene;

@@ -153,10 +153,14 @@ export abstract class RendererWGPU extends Renderer {
 
         let wasRunning = this.isRunning;
         this.isRunning = false;
+        this.cancelFrame();
         this.references = undefined;
         this.antialiasingModule = undefined;
         this.antialiasing = undefined;
-        if (this.resizeHook) window.removeEventListener("resize", this.resizeHook);
+        if (this.resizeHook) {
+            window.removeEventListener("resize", this.resizeHook);
+            this.resizeHook = undefined;
+        }
         return wasRunning;
     }
 
