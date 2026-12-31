@@ -864,7 +864,12 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
                     // Attempt ray bounce with material normal first
                     bsdf_sampled = sampleBSDF(ray.unit_direction, smooth_n, material, eta_i, eta_o, facets, random_state, vec2(0.0));
                     random_state = bsdf_sampled.random_state;
-                    nee_pdf = nee ? bsdf_sampled.pdf : 0.0;
+                    if (!nee || bsdf_sampled.pdf <= 0.0) {
+                        nee_pdf = 0.0;
+                        direct_light_emission = true;
+                    } else {
+                        nee_pdf = bsdf_sampled.pdf;
+                    }
                     if (!grooved) break;
                     float ahead = turn < RELIEF_MOST ? reliefAhead(smooth_n, bsdf_sampled.unit_direction) : 0.0;
                     if (ahead <= 0.0) {
