@@ -54,11 +54,12 @@ export class Transform {
   }
 
   get matrix(): Matrix<3, 3> {
-    return matrix_mul(this._rotationMatrix, new Matrix(
+    // Rows upload as GPU columns (M_gpu = matrix^T), so S * R yields M_gpu = R^T * S (local scale before rotation)
+    return matrix_mul(new Matrix<3, 3>(
       [this._scaleVector.x, 0, 0],
       [0, this._scaleVector.y, 0],
       [0, 0, this._scaleVector.z]
-    ));
+    ), this._rotationMatrix);
   }
 
   set position(position: Vector<3> ) {
