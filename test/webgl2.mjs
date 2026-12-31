@@ -83,7 +83,7 @@ import { away, LAMPLIT, placed } from "./lamplit.mjs";
 
 const [CASE = "backlit", RESTORED] = process.argv.slice(2);
 // The panes' floor, a mean against half the bare floor's, holds at 16 x 16 pixels after 128 frames, far above its noise
-const LAMP_CASE = CASE.replace(/^raster/, ""), LIT = LAMPLIT[LAMP_CASE] ?? FACES[LAMP_CASE], CLOSED = CASE === "solid" || CASE === "plate" || CASE === "rasterplate", LOW = LIT !== undefined || CASE === "glasspane" || CASE === "texturedpane";
+const LAMP_CASE = CASE.replace(/^raster/, ""), LIT = LAMPLIT[LAMP_CASE] ?? FACES[LAMP_CASE], CLOSED = CASE === "solid" || CASE === "plate" || CASE === "rasterplate", EMITPASS = CASE === "coatemit" || CASE === "coatemitnee" || CASE === "sheenemit", LOW = LIT !== undefined || CASE === "glasspane" || CASE === "texturedpane" || EMITPASS;
 const BORDER = CASE === "border", MOVED = CASE === "moved" || CASE === "origin", BUMPED = CASE === "bumped" || CASE === "rasterbumped", LASTWHITE = CASE === "lastwhite", BUMPWHITE = CASE === "bumpwhite" || LASTWHITE;
 const SIZE = LIT !== undefined && CASE !== LAMP_CASE ? 256 : LOW ? 16 : 64, FRAMES = CLOSED ? 64 : LIT !== undefined ? CASE !== LAMP_CASE ? 16 : 1364 : LOW || BORDER || MOVED || BUMPED || CASE in BRIGHT ? 128 : CASE === "leafbox" ? 340 : 1364, S = 2 / Math.hypot(2, 0.25);
 const ANISO = { aniso: 1, anisoturned: 1, anisolimit: 1, sheen: 0.2671, velvet: 0.2800 }[CASE];
@@ -96,8 +96,8 @@ const GLASS = { glassemitter: [0.864, 0.8, 2, -0.8, 7], glassthrough: [0.864 * 0
 const HIDDEN = CASE === "hidden", SQUARE = CASE === "scaled" || CASE === "rasterscaled" || ANISO !== undefined
   || COATED !== undefined, RASTER = CASE === "rasterscaled";
 const GLOSSY = CASE === "glossy", DISPERSIVE = CASE === "dispersive", FROSTED = CASE === "frosted", LEANING = CASE === "leaning", PLATE = CASE === "rasterleaning", MIRRORED = CASE === "mirrored" || CASE === "rastermirrored";
-const LEAFBOX = CASE === "leafbox", SKYLIT = CASE === "glasslastsky", PAST = CASE === "glasspastlamp", BRUSHED = CASE.startsWith("aniso"), FLOATS = BRUSHED || CASE in BRIGHT || BUMPWHITE || DISPERSIVE || SKYLIT || PAST, PANE = CASE === "glasspane" || CASE === "texturedpane";
-const BACKLIT = CASE === "backlit" || ["leafveiled", "leafhalf", "lamphalf", "lamptexel"].includes(CASE), FURNACE = !BACKLIT && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !MIRRORED && !BORDER && !MOVED && !GLASS && !LEAFBOX && !BUMPED && !BUMPWHITE, [LEFT, RIGHT] = MOVED ? [1, 1] : LEAFBOX ? [0.9, 0.9] : BORDER ? [1, 0.5] : PLATE || MIRRORED ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 1), 0.9 * (ANISO ?? 1)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? k : CASE === "changed" ? k * FRAMES / (FRAMES + 6) : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S) * (CASE === "leafhalf" ? 127 / 255 : CASE === "lamphalf" ? 128 / 255 : CASE === "lamptexel" ? 128 / 255 : 1));
+const LEAFBOX = CASE === "leafbox", SKYLIT = CASE === "glasslastsky", PAST = CASE === "glasspastlamp", BRUSHED = CASE.startsWith("aniso") || EMITPASS, FLOATS = BRUSHED || CASE in BRIGHT || BUMPWHITE || DISPERSIVE || SKYLIT || PAST, PANE = CASE === "glasspane" || CASE === "texturedpane";
+const BACKLIT = CASE === "backlit" || ["leafveiled", "leafhalf", "lamphalf", "lamptexel"].includes(CASE), FURNACE = !BACKLIT && !SQUARE && !HIDDEN && !PANE && !FROSTED && !LEANING && !PLATE && !MIRRORED && !BORDER && !MOVED && !GLASS && !LEAFBOX && !BUMPED && !BUMPWHITE && !EMITPASS, [LEFT, RIGHT] = MOVED ? [1, 1] : LEAFBOX ? [0.9, 0.9] : CASE === "coatemit" ? [0.32, 0.32] : CASE === "coatemitnee" ? [0, 0] : CASE === "sheenemit" ? [0.7329, 0.7329] : BORDER ? [1, 0.5] : PLATE || MIRRORED ? [1, 1].map((k) => k * 2.5e7 * Math.cos(Math.PI / 6) / (Math.PI * 4000 ** 2)) : FROSTED ? [0.4947, 0.4947] : SQUARE ? [0.9 * (ANISO ?? 1), 0.9 * (ANISO ?? 1)] : FURNACE ? [0.5, 0.5].map((k) => GLOSSY ? k : CASE === "changed" ? k * FRAMES / (FRAMES + 6) : k) : [2, 1].map((k) => 1 / Math.PI * k * S * Math.atan(S) * (CASE === "leafhalf" ? 127 / 255 : CASE === "lamphalf" ? 128 / 255 : CASE === "lamptexel" ? 128 / 255 : 1));
 const PAGE = `<!doctype html><style>canvas { width: ${SIZE}px; height: ${SIZE}px }</style><canvas></canvas><script type="module">
 // The drawing buffer is kept for the readback after the last frame, of the canvas WebGL2 replaces the page's with,
 // every animation frame's callbacks dropped once the renderer has rendered a fixed count, its own count, not the
@@ -346,6 +346,21 @@ if (${HIDDEN}) {
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: square(0, [1, 1, 1]), material: new F.Material(new F.Vector(1, 1, 1),
     new F.Vector(0, 0, 0), 0.15, 1, 0), label: "glossy" }));
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: lamp, material: material(0, 0, 0.5), label: "lamp" }));
+} else if (${EMITPASS}) {
+  const black = new F.Vector(0, 0, 0), white = new F.Vector(1, 1, 1);
+  const quad = (z, n) => [[[-2, -2], [2, -2], [2, 2]], [[-2, -2], [2, 2], [-2, 2]]].flatMap((t) =>
+    [...t.flatMap(([x, y]) => [x, y, z]), ...n, ...n, ...n, 0, 0, 0, 0, 0, 0]);
+  if (${CASE === "coatemit"}) {
+    const m = Object.assign(new F.Material(black, white, 1, 0, 0, 1), { coat: 1, coatRoughness: 0.03, coatIor: 1.5, coatTint: new F.Vector(1, 0, 0) });
+    engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: quad(0, [0, 0, 1]), material: m, label: "emit" }));
+  } else if (${CASE === "coatemitnee"}) {
+    engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: quad(0, [0, 0, 1]), material: new F.Material(white, black, 1, 0, 0, 1, undefined, undefined, 0), label: "floor" }));
+    const m = Object.assign(new F.Material(black, new F.Vector(4, 4, 4), 1, 0, 0, 1), { coat: 1, coatRoughness: 0.03, coatIor: 1.5, coatTint: black });
+    engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: quad(4, [0, 0, -1]), material: m, label: "lamp" }));
+  } else {
+    const m = Object.assign(new F.Material(black, white, 1, 0, 0, 1), { sheen: white, sheenRoughness: 0.5 });
+    engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: quad(0, [0, Math.sqrt(0.75), 0.5]), material: m, label: "sheen" }));
+  }
 } else if (${DISPERSIVE}) {
   const glass = Object.assign(new F.Material(new F.Vector(1, 1, 1), new F.Vector(0, 0, 0), 0, 0, 1, 1.5),
     { abbeNumber: 20 });
@@ -402,9 +417,10 @@ const server = createServer((req, res) => {
       const lit = Array.from({ length: SIZE * SIZE }, (_, p) => value(p)), mean = lit.reduce((a, b) => a + b) / lit.length;
       // Each channel's mean over the image and its standard error
       const channels = [0, 1, 2].map((k) => {
-        const v = Array.from({ length: SIZE * SIZE }, (_, p) => DISPERSIVE || SKYLIT || PAST ? floats[4 * p + k] : pixels[4 * p + k] / 255);
+        const v = Array.from({ length: SIZE * SIZE }, (_, p) => DISPERSIVE || SKYLIT || PAST || EMITPASS ? floats[4 * p + k] : pixels[4 * p + k] / 255);
         const m = v.reduce((a, b) => a + b) / v.length;
         return [m, Math.sqrt(v.reduce((a, x) => a + (x - m) ** 2, 0) / v.length / v.length)]; });
+      if (EMITPASS) console.log(`${CASE} rgb ${channels.map(([m]) => m.toFixed(4)).join(", ")}`);
       if (DISPERSIVE) console.log(`channels ${channels.map(([m, e]) => `${m.toFixed(4)} ± ${e.toFixed(4)}`).join(", ")}`
         + " of 0.5");
       if (COATED) console.log(`channels ${channels.map(([m]) => m.toFixed(4)).join(", ")} of `
@@ -427,6 +443,7 @@ const server = createServer((req, res) => {
         : PANE ? mean > 0.5 * 5 * Math.SQRT1_2 / (Math.PI * 4.5)
         : DISPERSIVE ? channels.every(([m, e]) => Math.abs(m - 0.5) < 4 * e && e * SIZE < 0.01)
         : COATED ? channels.every(([m], k) => within(m, 0, 0.9 * COATED[k]))
+        : EMITPASS ? (CASE === "coatemit" ? channels[0][0] > 0.94 && channels[0][0] < 0.98 && channels[1][0] < 1e-3 && channels[2][0] < 1e-3 : CASE === "coatemitnee" ? channels.every(([m]) => m < 1e-3) : channels.every(([m]) => Math.abs(m - 0.7329) < 0.015))
         : GLASS ? channels.every(([m], k) => Math.abs(m / ((GLASS[5] ?? 0) + GLASS[0] * TINT[k] ** GLASS[1]) - 1) < (GLASS[0] === 0.4947 ? 0.02 : 0.005))
         : within(left, leftError, LEFT) && within(right, rightError, RIGHT)) ? 0 : 1);
     });
