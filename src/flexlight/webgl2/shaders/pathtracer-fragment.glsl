@@ -963,6 +963,23 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
     return SampledColor(final_color, random_state);
 }
 
+// Closest shining finite-radius sphere point light hit along ray closer than max_len, UINT_MAX if none
+uint primaryLamp(Ray ray, float max_len) {
+    uint best = UINT_MAX;
+    float best_dist = max_len;
+    for (uint i = 1u; i <= light_count; i++) {
+        Light light = access_light(i);
+        if (light.is_area_light != 0.0) break;
+        if (light.variance <= 0.0 || light.intensity <= 0.0 || light.color.x + light.color.y + light.color.z <= 0.0) continue;
+        float dist = raySphere(light.position, light.variance, ray, best_dist, false);
+        if (dist < best_dist) {
+            best_dist = dist;
+            best = i;
+        }
+    }
+    return best;
+}
+
 void main() {
     // Get texel position of screen
     ivec2 screen_pos = ivec2(gl_FragCoord.xy);
@@ -977,7 +994,15 @@ void main() {
     vec3 view_direction = normalize(inv_view_matrix * vec3(screen_space, 1.0));
 
     vec3 final_color = vec3(0.0);
-    if (instance_index == UINT_MAX && triangle_index == UINT_MAX) {
+    bool raster_miss = instance_index == UINT_MAX && triangle_index == UINT_MAX;
+    vec3 absolute_position = raster_miss ? vec3(0.0) : texelFetch(texture_absolute_position, screen_pos, 0).xyz;
+    vec3 primary_dir = raster_miss ? view_direction : normalize(absolute_position - camera_position);
+    float primary_dist = raster_miss ? POW32 : distance(absolute_position, camera_position);
+    uint primary_lamp = primaryLamp(Ray(camera_position, primary_dir), primary_dist);
+    if (primary_lamp != UINT_MAX) {
+        final_color = calculatePointLightContrib(primary_lamp);
+        final_color = all(lessThan(abs(final_color), vec3(1e37))) ? final_color : vec3(0.0);
+    } else if (raster_miss) {
         if (environment_map_size.x > 1u && environment_map_size.y > 1u) {
             final_color = env_map_sample(view_direction);
         } else {
@@ -985,11 +1010,10 @@ void main() {
             final_color = ambient;
         }
     } else {
-        vec3 absolute_position = texelFetch(texture_absolute_position, screen_pos, 0).xyz;
         vec2 uv = uintBitsToFloat(offset.zw);
         vec3 uvw = vec3(uv, 1.0 - uv.x - uv.y);
         // Generate hit struct for pathtracer
-        Hit init_hit = Hit(uvw.yz, instance_index, triangle_index, 0u, distance(absolute_position, camera_position));
+        Hit init_hit = Hit(uvw.yz, instance_index, triangle_index, 0u, primary_dist);
         // Init random state
         uint random_state = stream(hash(frame), uint(screen_pos.x) + render_size.x * row);
         // Generate multiple samples

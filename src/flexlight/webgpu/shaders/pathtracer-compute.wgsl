@@ -602,10 +602,35 @@ fn compute(@builtin(global_invocation_id) global_invocation_id: vec3<u32>) {
     pt_initial_hook(global_invocation_id);
 }
 
-// FlexKernels' light of a primary miss: the environment along the view ray, or the ambient colour
+// Closest shining finite-radius sphere point light hit along ray closer than max_len, UINT_MAX if none
+fn primaryLamp(ray: Ray, max_len: f32) -> u32 {
+    if (!LAMPS) { return UINT_MAX; }
+    var best: u32 = UINT_MAX;
+    var best_dist: f32 = max_len;
+    for (var i: u32 = 1u; i <= uniforms_uint.light_count; i++) {
+        let light: Light = lights[i];
+        if (light.is_area_light != 0.0f) { break; }
+        if (light.variance <= 0.0f || light.intensity <= 0.0f || light.color.x + light.color.y + light.color.z <= 0.0f) { continue; }
+        let offset: vec3<f32> = light.position - ray.origin;
+        if (dot(offset, offset) <= light.variance * light.variance) { continue; }
+        let dist: f32 = raySphere(light.position, light.variance, ray, best_dist);
+        if (dist < best_dist) {
+            best_dist = dist;
+            best = i;
+        }
+    }
+    return best;
+}
+
+// FlexKernels' light of a primary miss: a sphere point light on the view ray, else the environment or ambient colour
 fn missed(p: vec2<i32>, dom: Domain, scale: f32) -> vec3<f32> {
+    let dir: vec3<f32> = normalize(dom.x1 - dom.x0);
+    let lamp: u32 = primaryLamp(Ray(dom.x0, dir), POW32);
+    if (lamp != UINT_MAX) {
+        return scale * calculatePointLightContrib(lamp);
+    }
     if (uniforms_uint.environment_map_size.x > 1u && uniforms_uint.environment_map_size.y > 1u) {
-        return scale * env_map_sample(normalize(dom.x1 - dom.x0));
+        return scale * env_map_sample(dir);
     }
     // If no environment map is present, use ambient color
     return scale * uniforms_float.ambient;
@@ -747,6 +772,13 @@ fn currentDomain(p: vec2<i32>, dom: ptr<function, Domain>) -> bool {
     }
     let buffer_index: u32 = u32(p.x) + uniforms_uint.render_size.x * u32(p.y);
     if (hitDomain(p, texture_offset[buffer_index * 2u] - 1u, texture_offset[buffer_index * 2u + 1u] - 1u, dom)) {
+        if (LAMPS) {
+            let dir: vec3<f32> = normalize((*dom).x1 - (*dom).x0);
+            if (primaryLamp(Ray((*dom).x0, dir), (*dom).hit.distance) != UINT_MAX) {
+                (*dom).hit.instance_index = UINT_MAX;
+                (*dom).x1 = (*dom).x0 + dir;
+            }
+        }
         return true;
     }
     // A raster miss, its instance UINT_MAX: the view ray from the camera, whose light FlexKernels takes from missed
