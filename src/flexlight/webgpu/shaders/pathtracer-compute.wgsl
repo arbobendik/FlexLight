@@ -379,7 +379,10 @@ fn emissionPass(v: vec3<f32>, n: vec3<f32>, material: Material) -> vec3<f32> {
             let c2: f32 = 0.59986f - 0.17709f * a;
             let loss: f32 = (0.10527f + a * (0.23215f + 0.05449f * a) + (0.02944f + a * (0.46638f * a - 0.0554f)) * q) / (1.0f + (a * (0.19257f + 0.15214f * a) - 0.34041f) * q + c2 * c2 * q * q);
             let refl: f32 = fresnel(mu_e, 1.0f - r, 1.0f + r) * clamp(1.0f - loss, 0.0f, 1.0f);
-            through *= mix(vec3<f32>(1.0f), (1.0f - refl) * material.coat_tint, material.coat);
+            let cos_t: f32 = sqrt(max(1.0f - (1.0f - m * m) / (cf.ior * cf.ior), 0.0f));
+            let pos_tint: vec3<bool> = material.coat_tint > vec3<f32>(0.0f);
+            let coat_tint: vec3<f32> = select(vec3<f32>(0.0f), pow(select(vec3<f32>(1.0f), material.coat_tint, pos_tint), vec3<f32>(0.5f / max(cos_t, BIAS))), pos_tint);
+            through *= mix(vec3<f32>(1.0f), (1.0f - refl) * coat_tint, material.coat);
             coat_refl = material.coat * refl;
             coat_n = cf.normal;
         }
