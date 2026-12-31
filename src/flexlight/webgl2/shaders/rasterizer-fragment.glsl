@@ -310,7 +310,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
         vec3 reflect_diffuse_ray_dir = reflect(ray.unit_direction, smooth_n);
         vec3 reflect_importancy_factor = mix(vec3(1.0), material.albedo, material.metallic);
         vec3 diffuse_importancy_factor = material.albedo;
-        vec3 env_color_reflect_diffuse = env_map_sample(reflect_diffuse_ray_dir * vec3(1.0, 1.0, -1.0), material.roughness);
+        vec3 env_color_reflect_diffuse = env_map_sample(reflect_diffuse_ray_dir, material.roughness);
 
         final_color += env_color_reflect_diffuse * reflect_ratio * reflect_importancy_factor;
         final_color += env_color_reflect_diffuse * diffuse_ratio * diffuse_importancy_factor;
@@ -320,7 +320,7 @@ SampledColor lightTrace(Hit init_hit, vec3 origin, vec3 camera, uint init_random
             // Refract ray depending on IOR of material
             vec3 refract_ray_dir = refract(ray.unit_direction, smooth_n, eta);
             vec3 refract_importancy_factor = material.albedo;
-            vec3 env_color_refract = env_map_sample(refract_ray_dir * vec3(1.0, 1.0, -1.0), material.roughness) * refract_importancy_factor;
+            vec3 env_color_refract = env_map_sample(refract_ray_dir, material.roughness) * refract_importancy_factor;
             final_color += env_color_refract * refract_ratio;
         }
     } else {
@@ -342,7 +342,7 @@ void main() {
     uint triangle_index = offset.y - 1u;
 
     vec2 screen_space = vec2(float(screen_pos.x), float(row)) / vec2(render_size) * vec2(2.0, -2.0) + vec2(-1.0, 1.0);
-    vec3 view_direction = normalize(inv_view_matrix * vec3(screen_space, 1.0) * vec3(1.0, 1.0, -1.0));
+    vec3 view_direction = normalize(inv_view_matrix * vec3(screen_space, 1.0));
 
     if (instance_index == UINT_MAX && triangle_index == UINT_MAX) {
         vec3 env_color = vec3(0.0);
