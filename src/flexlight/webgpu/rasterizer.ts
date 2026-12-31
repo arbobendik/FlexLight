@@ -55,6 +55,12 @@ export class RasterizerWGPU extends RendererWGPU {
     super(scene, canvas, camera, config);
   }
 
+  protected override releaseGPUBuffers(): void {
+    super.releaseGPUBuffers();
+    this.destroySizedResources(this.canvasSizeDependentResources);
+    this.canvasSizeDependentResources = undefined;
+  }
+
   private resize (device: GPUDevice): void {
     this.canvasSizeDependentResources = this.createSharedSizedResources(device, this.canvasSizeDependentResources);
     // Init antialiasing module texture if antialiasing module exists
