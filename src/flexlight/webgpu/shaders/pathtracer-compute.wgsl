@@ -622,7 +622,7 @@ fn addColor(p: vec2<i32>, color: vec4<f32>) {
         return;
     }
     var final_color: vec3<f32> = color.xyz + select(vec3<f32>(0.0f), kept_light, RESTIR_USED);
-    if (RESTIR_USED && color.w != 1.0f) {
+    if (RESTIR_USED && !DISPERSION && color.w != 1.0f) {
         let buffer_index: u32 = u32(p.x) + uniforms_uint.render_size.x * u32(p.y);
         let primary: Surface = surfaceAt(dom.hit, dom.x1, stream(stream(hash(uniforms_uint.frame), buffer_index), 193u));
         final_color += select(primary.material.emissive * max(sign(dot(normalize(dom.x0 - dom.x1),
