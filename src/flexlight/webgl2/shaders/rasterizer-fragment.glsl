@@ -146,7 +146,10 @@ SampledColor sampleLights(Material material, Ray camera_ray, uint init_random_st
             vec3 offset_target = camera_ray.origin + geometry_offset * lift_n;
             vec3 shadow = camera_ray.origin + light_dir - offset_target;
             Ray light_ray = Ray(offset_target, normalize(shadow));
-            if (!shadowTraverseInstanceBVH(light_ray, length(shadow), true, target)) {
+            float shadow_len = light.is_area_light == 0.0 && light.variance > 0.0
+                ? sphereShadowLen(light.position, light.variance, offset_target, light_ray.unit_direction, length(shadow))
+                : length(shadow);
+            if (!shadowTraverseInstanceBVH(light_ray, shadow_len, true, target)) {
 #if CLEAR_TEXELS
                 color_for_light *= let_through;
 #endif
