@@ -29,7 +29,7 @@ export class TriangleEmission {
 
   // Means of the instances the scene last wrote to the GPU, one row of workgroups per instance
   async compute(scene: Scene, textureData: GPUTextureView, textureInstances: GPUBuffer, triangles: GPUTextureView, instanceUint: GPUBuffer, triangleCount: number): Promise<void> {
-    const instances: Array<number> = Array.from(scene.instanceUintManager.bufferView), key: Array<number> = scene.emissiveTextureKey;
+    const instances: Array<number> = Array.from(scene.instanceUintManager.bufferView), key = scene.emissiveTextureKey;
     let widest = 0;
     for (let i = 0; i < instances.length; i += INSTANCE_UINT_SIZE) widest = Math.max(widest, (instances[i + INSTANCE_UINT_SIZE + 8] ?? triangleCount) - instances[i + 8]!);
     const size = Math.max(triangleCount, 1) * 4;

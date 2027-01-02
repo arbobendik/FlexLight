@@ -7,10 +7,14 @@ import { Instance } from "./instance.js";
 import { PointLight } from "./point-light.js";
 import { POW32M1, Vector } from "../lib/math.js";
 import { Prototype, TRIANGLE_SIZE } from "./prototype.js";
+import { EmissiveTexture } from "./texture.js";
 import { EnvironmentMap, EnvironmentMapManager } from "./environment-map.js";
 import { packLightTree } from "./light-tree.js";
 
-const sameNumbers = (a: Array<number>, b: Array<number>): boolean => a.length === b.length && a.every((value, i) => value === b[i]);
+// What the light BVH is built from, meshes and textures as themselves, whose places in the buffers go to others once they are destroyed
+type LightKey = Array<number | Prototype | EmissiveTexture>;
+
+const sameKey = (a: LightKey, b: LightKey): boolean => a.length === b.length && a.every((value, i) => value === b[i]);
 
 export class Scene {
     // Triangle Offset, Vertex Offset, BVH Offset, Bounding Vertex Offset, Normal Offset, UV Offset, Transform Offset, Material Offset,
@@ -36,13 +40,13 @@ export class Scene {
     // Light BVH: header, nodes and trails as texels
     readonly lightTreeManager: BufferManager<Uint32Array<ArrayBuffer>> = new BufferManager(Uint32Array);
     // Instances, point lights, emission and transforms of emitting instances the light BVH was last built from
-    private lightSignature: Array<number> = [];
+    private lightSignature: LightKey = [];
     // Mean emission r + g + b per triangle of the instances with emissive textures, as the renderer computed it for the
     // triangles, emissive texture and first triangle of each, triangleEmissionKey. Stale while the instances' current
     // emissiveTextureKey differs, which holds the light BVH back until it is computed anew.
     triangleEmission: Float32Array = new Float32Array(0);
-    triangleEmissionKey: Array<number> = [];
-    emissiveTextureKey: Array<number> = [];
+    triangleEmissionKey: LightKey = [];
+    emissiveTextureKey: LightKey = [];
     triangleEmissionStale: boolean = false;
     // Light Count
     private _lightCount: number = 0;
@@ -208,7 +212,7 @@ export class Scene {
         const emissiveInstanceIDList: Array<number> = [];
 
         const instanceUintArray: Array<number> = [];
-        const emissiveTextureKey: Array<number> = [];
+        const emissiveTextureKey: LightKey = [];
         let globalTriangleIndexOffset: number = 0;
 
         // Construct instance uint array
@@ -226,7 +230,7 @@ export class Scene {
                 instance.metallic?.textureInstanceBufferId ?? POW32M1,
                 globalTriangleIndexOffset  // Store first triangle index
             );
-            if (instance.emissive) emissiveTextureKey.push(instance.prototype.triangles.offset / 4, instance.emissive.textureInstanceBufferId, globalTriangleIndexOffset);
+            if (instance.emissive) emissiveTextureKey.push(instance.prototype, instance.emissive, globalTriangleIndexOffset);
             globalTriangleIndexOffset += triangleCount;
 
             // If instance is emissive (material color or emissive texture), save it to emissive instance list
@@ -281,15 +285,15 @@ export class Scene {
         // Allocate point light buffer
         this._lightManager.overwriteAll(lightArray);
         // Rebuild the light BVH when anything it is built from changed
-        const lightSignature: Array<number> = [...instanceUintArray, ...lightArray];
+        const lightSignature: LightKey = [...instanceUintArray, ...lightArray, ...emissiveTextureKey];
         for (let instance of this.instances) {
             const emissive = instance.material.emissive, transform = instance.transform.transformArray;
             lightSignature.push(...emissive);
-            if (emissive.x + emissive.y + emissive.z > 0 || instance.emissive) for (let i = 0; i < transform.length; i++) lightSignature.push(transform[i]!);
+            if (emissive.x + emissive.y + emissive.z > 0 || instance.emissive) lightSignature.push(instance.prototype, ...transform);
         }
         this.emissiveTextureKey = emissiveTextureKey;
-        this.triangleEmissionStale = emissiveTextureKey.length > 0 && !sameNumbers(emissiveTextureKey, this.triangleEmissionKey);
-        if (!this.triangleEmissionStale && !sameNumbers(lightSignature, this.lightSignature)) {
+        this.triangleEmissionStale = emissiveTextureKey.length > 0 && !sameKey(emissiveTextureKey, this.triangleEmissionKey);
+        if (!this.triangleEmissionStale && !sameKey(lightSignature, this.lightSignature)) {
             this.lightTreeManager.overwriteAll(packLightTree(this.instances, this.pointLights, globalTriangleIndexOffset, this.triangleEmission));
             this.lightSignature = lightSignature;
         }
