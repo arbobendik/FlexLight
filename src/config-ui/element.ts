@@ -143,6 +143,8 @@ export class ConfigElement<IT extends InputType, O extends Object, K extends key
         if (value !== undefined) {
             this.hook(this.name ?? "", value);
             TypeScriptAssign(this.object, this.key, value);
+            // Show what the object made of it, as the engine draws with WebGL2 where the browser has no WebGPU
+            this._value = value = this.object[this.key] as ValidInputType<IT, O, K>;
         }
 
         let stringValue = (value ?? "").toString();
