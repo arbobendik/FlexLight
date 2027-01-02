@@ -45,7 +45,9 @@
 // floor seen straight down through a pane 4 x 4 of rough clear glass of IOR 1, 0.25 above it, its normals tilted 37
 // degrees off the face (argument pane), under a point light of intensity 5 at (1.5, 0, 1.5), shows the floor as without the
 // pane, 5 cos(45 deg) / (PI * 4.5) beneath the light: the ray passing straight through starts at the pane, not lifted past
-// the floor, within 3% path traced or through ReSTIR, the rough pane keeping 97.6% of it. As the Sheen BSDF's Ashikhmin
+// the floor, within 3% path traced or through ReSTIR, the rough pane keeping 97.6% of it. A smooth one of albedo 0.25, tilted
+// and with its floor at (500, 100, 900) (argument farpane), where a ray's place on it is rounded by more than BIAS, dims the lamp
+// once, by the root of its albedo, and a clear one there under a white sky (mode sky) leaves the floor white and ends. As the Sheen BSDF's Ashikhmin
 // distribution over black (argument velvet), the sheen's square holds that sheen's albedo at that cosine, 0.2800 by
 // midpoint quadrature, within four standard errors. The metal's square of roughness 0.15 (argument glossy), white, in
 // the closed box of the lit case, holds all it receives likewise,
@@ -141,9 +143,11 @@ import { aimed, instancePlate, instanceSolids, passed } from "./solid.mjs";
 
 // The slab's and the pane's means, against half their light, hold at 16 x 16 pixels after 16 frames, far above their
 // noise; glass keeps 64 x 64, its few black pixels the loss it guards against
-const LOW = process.argv[2] === "slab" || process.argv[2] === "glasspane" || process.argv[2] === "thinshell" || process.argv[2] === "dispemit" || process.argv[2] === "hdri2x1" || process.argv[2] === "hdri4x1" || process.argv[2] === "coatemit" || process.argv[2] === "coatemitnee" || process.argv[2] === "coatemitred" || process.argv[2] === "sheenemit" || process.argv[2] === "lampdirect" || process.argv[2] === "lampfront" || process.argv[2] === "lampbehind" || process.argv[2] === "envzsky" || process.argv[2] === "envzref" || process.argv[2] === "envztrans" || process.argv[2] === "cutout" || process.argv[2] === "cutouthalf";
+const LOW = process.argv[2] === "farpane" || process.argv[2] === "slab" || process.argv[2] === "glasspane" || process.argv[2] === "thinshell" || process.argv[2] === "dispemit" || process.argv[2] === "hdri2x1" || process.argv[2] === "hdri4x1" || process.argv[2] === "coatemit" || process.argv[2] === "coatemitnee" || process.argv[2] === "coatemitred" || process.argv[2] === "sheenemit" || process.argv[2] === "lampdirect" || process.argv[2] === "lampfront" || process.argv[2] === "lampbehind" || process.argv[2] === "envzsky" || process.argv[2] === "envzref" || process.argv[2] === "envztrans" || process.argv[2] === "cutout" || process.argv[2] === "cutouthalf";
 const SIZE = LOW ? 16 : 64, FRAMES = process.argv[2] === "cylinder" ? 4096 : process.argv[2] === "groove" ? 1024 : process.argv[3] === "direct" ? 1024 : process.argv[3] === "still" ? 288 : process.argv[3] === "reprojections" ? 256 : LOW ? 16 : 64, SIDES = 6, DIELECTRIC = 1, [MATERIAL, MODE] = process.argv.slice(2);
 const S = 2 / Math.hypot(2, 0.25), BACKLIT = 4 / Math.PI * S * Math.atan(S) * (MATERIAL === "leafhalf" || MATERIAL === "leafpane" ? 127 / 255 : MATERIAL === "lamphalf" ? 128 / 255 : MATERIAL === "lamptexel" || MATERIAL === "lamptexonly" ? 64 / 255 : 1), PANE = 5 * Math.SQRT1_2 / (Math.PI * 4.5), SHEEN = 0.2671, VELVET = 0.2800;
+// Where the far pane stands, and what its floor shows under the lamp at (1, 0.5, 2.5) from it or the white sky
+const FAR = [500, 100, 900], FARPANE = process.argv[3] === "sky" ? 1 : Math.sqrt(0.25) * 10 * 2.5 / (Math.PI * 7.5 ** 1.5);
 const TINT = [0.0593, 0.0498, 0.0450];
 const COATED = { coatwhite: [1, 1, 1], coatcolour: [0.6516, 0.1727, 0.1081], coattint: [0.6652, 0.2577, 0.1242], coatleaf: [1, 1, 1] };
 // The glass's value where it absorbs nothing, the way through it, a lamp's less 2 / 3 of its radius, its depth, 0 of a plane, what lies in or behind it, and the bounces
@@ -340,6 +344,17 @@ else if (MATERIAL === "pane") {
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: square(10, 0, [0, 0, 1]), material: new F.Material(white, black, 1, 0, 0, 1), label: "floor" }));
   engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles: square(2, 0.25, n), material: new F.Material(white, black, 0.5, 0, 1, 1), label: "pane" }));
   engine.scene.addPointLight(new F.PointLight(new F.Vector(1.5, 0, 1.5), white, 5, 0.1));
+}
+else if (MATERIAL === "farpane") {
+  const quad = (h, x, y) => [[[-h, -h], [h, -h], [h, h]], [[-h, -h], [h, h], [-h, h]]].flatMap((t) =>
+    [...t.flatMap(([u, v]) => [u, v, (x || y) && 1 + x * u + y * v]), ...t.flatMap(() => [-x, -y, 1].map((c) => c / Math.hypot(x, y, 1))), 0, 0, 0, 0, 0, 0]);
+  const black = new F.Vector(0, 0, 0), white = new F.Vector(1, 1, 1), pane = MODE === "sky" ? white : new F.Vector(0.25, 0.25, 0.25);
+  for (const [label, triangles, material] of [["floor", quad(10, 0, 0), new F.Material(white, black, 1, 0, 0, 1)], ["pane", quad(1, 0.5, 0.3), new F.Material(pane, black, 0, 0, 1, 1)]])
+    engine.scene.instance(await F.Prototype.fromTriangleArray({ triangles, material, label })).transform.move(...FAR);
+  if (MODE === "sky") engine.scene.environmentMap = { imageArray: new Float16Array(4 * 2 * 3).fill(1 / 255), imageSize: new F.Vector(4, 2), gamma: 1, exposure: 1 };
+  else engine.scene.addPointLight(new F.PointLight(new F.Vector(FAR[0] + 1, FAR[1] + 0.5, FAR[2] + 2.5), white, 10, 0.1));
+  // A ray that meets the pane without end keeps the process from ending by itself
+  setTimeout(() => { console.log(`no ${FRAMES} frames within 60 s`); process.kill(process.pid, "SIGKILL"); }, 60000);
 }
 else if (MATERIAL === "slab" || MATERIAL === "glasspane") {
   // A closed slab 4 x 4 x 0.05 about z = c, smooth, its corner normals the diagonals of the faces meeting there
@@ -591,7 +606,7 @@ if (MATERIAL === "lit" || MATERIAL === "translucent" || MATERIAL === "glossy" ||
     material: MATERIAL === "lamp" ? new F.Material(new F.Vector(0.25, 0.25, 0.25), new F.Vector(0.75, 0.75, 0.75), 0, 1, 0)
       : new F.Material(new F.Vector(0, 0, 0), new F.Vector(1, 1, 1), 1, 0, 0, 1), label: "box" }));
 }
-engine.scene.ambientLight = GLASS || MATERIAL in BRIGHT || MATERIAL === "bumped" || MATERIAL === "groove" || MATERIAL in LAMPLIT || MATERIAL === "origin" || MATERIAL === "moved" || MATERIAL === "plate" || MATERIAL in FACES || MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "smoothemit" || MATERIAL === "mirroremit" || MATERIAL === "dispemit" || MATERIAL === "hdri2x1" || MATERIAL === "hdri4x1" || MATERIAL === "coatemit" || MATERIAL === "coatemitnee" || MATERIAL === "coatemitred" || MATERIAL === "sheenemit" || MATERIAL === "lampdirect" || MATERIAL === "lampfront" || MATERIAL === "lampbehind" || MATERIAL === "envzsky" || MATERIAL === "envzref" || MATERIAL === "envztrans" || MATERIAL === "cutout" || MATERIAL === "cutouthalf" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "border" || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
+engine.scene.ambientLight = GLASS || MATERIAL in BRIGHT || MATERIAL === "bumped" || MATERIAL === "groove" || MATERIAL in LAMPLIT || MATERIAL === "origin" || MATERIAL === "moved" || MATERIAL === "plate" || MATERIAL in FACES || MATERIAL === "lit" || MATERIAL === "glossy" || thin || MATERIAL === "lamp" || MATERIAL === "hidden" || MATERIAL === "smoothemit" || MATERIAL === "mirroremit" || MATERIAL === "dispemit" || MATERIAL === "hdri2x1" || MATERIAL === "hdri4x1" || MATERIAL === "coatemit" || MATERIAL === "coatemitnee" || MATERIAL === "coatemitred" || MATERIAL === "sheenemit" || MATERIAL === "lampdirect" || MATERIAL === "lampfront" || MATERIAL === "lampbehind" || MATERIAL === "envzsky" || MATERIAL === "envzref" || MATERIAL === "envztrans" || MATERIAL === "cutout" || MATERIAL === "cutouthalf" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "border" || MATERIAL === "pane" || MATERIAL === "farpane" || MATERIAL === "slab" || MATERIAL === "glasspane" ? new F.Vector(0, 0, 0) : new F.Vector(1, 1, 1);
 engine.camera.position = new F.Vector(0, 0.5, 3);
 engine.camera.direction = new F.Vector(0, 0.15);
 if (MODE === "raster") engine.renderer = "rasterizer";
@@ -600,6 +615,7 @@ if (MATERIAL === "raster") engine.renderer = "rasterizer",
 // The wall beside the slab, which the hidden face's smooth normals tilt toward
 if (MATERIAL in LAMPLIT || MATERIAL === "bumped" || MATERIAL === "groove" || MATERIAL === "sun" || MATERIAL === "origin" || MATERIAL === "moved" || MATERIAL === "plate" || MATERIAL in FACES || MATERIAL in BRIGHT || MATERIAL === "pane" || MATERIAL === "slab" || MATERIAL === "glasspane" || MATERIAL === "upright" || MATERIAL === "border")
   engine.camera.position = new F.Vector(placed(MATERIAL), 0, away(MATERIAL)), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 1;
+else if (MATERIAL === "farpane") engine.camera.position = new F.Vector(FAR[0], FAR[1], FAR[2] + 0.8), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 1;
 else if (MATERIAL === "hidden") engine.camera.position = new F.Vector(5, 0, 3), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 60;
 else if (MATERIAL === "smoothemit" || MATERIAL === "mirroremit") engine.camera.position = new F.Vector(0, 0, 1.5), engine.camera.direction = new F.Vector(0, 0), engine.camera.fov = 1;
 else if (square || MATERIAL === "bumpwhite" || thin || GLASS || MATERIAL === "lamp" || MATERIAL === "thinshell" || MATERIAL === "dispemit" || MATERIAL === "hdri2x1" || MATERIAL === "hdri4x1" || MATERIAL === "coatemit" || MATERIAL === "coatemitnee" || MATERIAL === "coatemitred" || MATERIAL === "sheenemit" || MATERIAL === "lampdirect" || MATERIAL === "lampfront" || MATERIAL === "lampbehind" || MATERIAL === "envzsky" || MATERIAL === "envzref" || MATERIAL === "envztrans" || MATERIAL === "cutout" || MATERIAL === "cutouthalf" || MATERIAL === "leaning" || MATERIAL === "mirrored" || MATERIAL === "dispersivepane" || MATERIAL === "cylinder" || MATERIAL === "shell") engine.camera.position = new F.Vector(0, 0, 3), engine.camera.direction = new F.Vector(0, 0),
@@ -719,6 +735,7 @@ engine.renderer.renderFrame = async (...args) => {
     process.exit(mean > 0.5 * (MATERIAL === "slab" ? 1 : PANE) ? 0 : 1);
   if (MATERIAL === "thinshell") console.log(`thinshell ${mean.toFixed(4)}`), process.exit(mean > 0.7 ? 0 : 1);
   if (MATERIAL === "pane") console.log(`floor ${(mean / PANE).toFixed(4)} of ${PANE.toFixed(4)}`), process.exit(Math.abs(mean / PANE - 1) < 0.03 ? 0 : 1);
+  if (MATERIAL === "farpane") console.log(`floor ${mean.toFixed(4)} of ${FARPANE.toFixed(4)}`), process.exit(Math.abs(mean / FARPANE - 1) < 0.03 ? 0 : 1);
   if (MATERIAL === "border") {
     const [left, right] = [0, 1].map((side) => { const px = pixels.filter((_, i) => Math.floor(i % SIZE / SIZE * 4) === 3 * side); return px.reduce((a, b) => a + b) / px.length; });
     console.log(`last column ${left.toFixed(4)} of 1, last row ${right.toFixed(4)} of 0.5`), process.exit(Math.abs(left - 1) < 0.01 && Math.abs(right - 0.5) < 0.01 ? 0 : 1);
