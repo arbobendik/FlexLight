@@ -95,6 +95,9 @@ export class WebIO {
 				// If not listening, reset movement and blur canvas
 				this.lastTimeMillis = event.timeStamp;
 			} else {
+				// The release of a key still held never reaches the blurred canvas
+				this.pressedKeys.clear();
+				this.movement = new Vector(0, 0, 0);
 				// Unfocus canvas
 				canvas.blur();
 			}
