@@ -146,7 +146,6 @@ export abstract class RendererWGPU extends Renderer {
     protected antialiasingModule: AntialiasingModule | undefined;
     private antialiasing: WebGPUAntialiasingType;
     protected environmentMapGPUManager: EnvironmentMapWebGPU | undefined;
-    protected resizeHook: (() => void) | undefined;
     // Requested at once for the path tracer's first start, released as the renderer halts
     protected references: Promise<WebGPUReferences | undefined> | undefined;
 
@@ -171,10 +170,6 @@ export abstract class RendererWGPU extends Renderer {
         this.antialiasingModule?.destroy();
         this.antialiasingModule = undefined;
         this.antialiasing = undefined;
-        if (this.resizeHook) {
-            window.removeEventListener("resize", this.resizeHook);
-            this.resizeHook = undefined;
-        }
         return wasRunning;
     }
 
@@ -278,11 +273,7 @@ export abstract class RendererWGPU extends Renderer {
 
     // Gives the canvas the size of the page and the settings
     protected createSharedSizedResources(device: GPUDevice, previous: SharedSizedResources | undefined): SharedSizedResources {
-        let width = Math.round(this.canvas.clientWidth * this.config.renderResolution);
-        let height = Math.round(this.canvas.clientHeight * this.config.renderResolution);
-
-        this.canvas.width = width;
-        this.canvas.height = height;
+        const [width, height] = this.fitCanvas();
 
         // Free old textures and buffers if they exist (including nested handles such as restirResources)
         this.destroySizedResources(previous);

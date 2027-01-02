@@ -342,8 +342,6 @@ export class PathTracerWGPU extends RendererWGPU {
     // Canvas parameters and textures are set by the next frame, as a new size clears the canvas, which shows the last picture until then
     this.isSized = false;
     // this.#renderFrame();
-    this.resizeHook = () => { this.isSized = false; };
-    window.addEventListener("resize", this.resizeHook);
     const [compiledPipelines] = await Promise.all([pipelines, this.restir?.compiled]);
     // Halted or prepared anew while the pipelines compiled
     if (!this.isRunning || this.runId !== runId) return;
@@ -385,6 +383,7 @@ export class PathTracerWGPU extends RendererWGPU {
     }
     // Request browser to render frame with hardware acceleration
     this.scheduleFrame(runId, () => this.frameCycle(device, context, bindGroupLayouts, pipelines, renderPassDescriptor, uniformFloatBuffer, uniformUintBuffer, gpuManagers, runId), true);
+    if (!this.isLaidOut()) return;
     
     this.swapAntialiasing(device);
     // Update scene buffers on CPU and sync to GPU
@@ -398,7 +397,7 @@ export class PathTracerWGPU extends RendererWGPU {
       }
       return;
     }
-    if (!this.isSized) this.resize(device);
+    if (!this.isSized || !this.isFitted()) this.resize(device);
     // Render new Image, work through queue
     this.renderFrame(
       device, context,

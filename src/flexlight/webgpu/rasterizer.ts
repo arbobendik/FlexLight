@@ -115,11 +115,7 @@ export class RasterizerWGPU extends RendererWGPU {
     const uniformUintBuffer: GPUBuffer = device.createBuffer({ size: 4 * 4 * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const gpuManagers = this.createSharedGPUManagers(device, true);
     this.gpuManagers = { ...gpuManagers, uniformFloatBuffer, uniformUintBuffer };
-    // Init canvas parameters and textures with resize
-    this.resize(device);
     // this.#renderFrame();
-    this.resizeHook = () => this.resize(device);
-    window.addEventListener("resize", this.resizeHook);
     // Begin frame cycle
     this.scheduleFrame(runId, () => this.frameCycle(device, context, bindGroupLayouts, pipelines, renderPassDescriptor, uniformFloatBuffer, uniformUintBuffer, gpuManagers, runId));
   }
@@ -146,6 +142,9 @@ export class RasterizerWGPU extends RendererWGPU {
     }
     // Request browser to render frame with hardware acceleration
     this.scheduleFrame(runId, () => this.frameCycle(device, context, bindGroupLayouts, pipelines, renderPassDescriptor, uniformFloatBuffer, uniformUintBuffer, gpuManagers, runId), true);
+    if (!this.isLaidOut()) return;
+    // Init canvas parameters and textures with resize
+    if (!this.canvasSizeDependentResources || !this.isFitted()) this.resize(device);
     
     this.swapAntialiasing(device);
     // Render new Image, work through queue

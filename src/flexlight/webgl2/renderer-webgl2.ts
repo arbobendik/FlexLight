@@ -100,8 +100,6 @@ export abstract class RendererWGL2 extends Renderer {
   // Track if engine is running
   protected isRunning: boolean = false;
 
-  private resizeHook: (() => void) | undefined;
-
   private antialiasingModule: AntialiasingModule | undefined;
   // Deletes the programs and render targets of the engine prepared last
   private deleteEngine: (() => void) | undefined;
@@ -155,10 +153,6 @@ export abstract class RendererWGL2 extends Renderer {
     let wasRunning = this.isRunning;
     this.isRunning = false;
     this.cancelFrame();
-    if (this.resizeHook) {
-      window.removeEventListener("resize", this.resizeHook);
-      this.resizeHook = undefined;
-    }
     this.canvas.removeEventListener("webglcontextlost", this.lostHook);
     return wasRunning;
   }
@@ -183,11 +177,7 @@ export abstract class RendererWGL2 extends Renderer {
   }
 
   private resize (gl: WebGL2RenderingContext, resources: CanvasSizeDependentResources): void {
-    let width = Math.round(this.canvas.clientWidth * this.config.renderResolution);
-    let height = Math.round(this.canvas.clientHeight * this.config.renderResolution);
-
-    this.canvas.width = width;
-    this.canvas.height = height;
+    const [width, height] = this.fitCanvas();
     // Respecify storage of all canvas size dependent resources, framebuffer attachments stay valid
     const allocate = (texture: WebGLTexture, internalFormat: GLenum, format: GLenum, type: GLenum) => {
       gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -281,8 +271,6 @@ export abstract class RendererWGL2 extends Renderer {
       for (const texture of [resources.absolutePositionTexture, resources.offsetTexture, ...resources.renderTextures, resources.canvasIn]) gl.deleteTexture(texture);
     };
     this.engineState.renderResolution = 0;
-    this.resizeHook = () => this.resize(gl, resources);
-    window.addEventListener("resize", this.resizeHook);
     // Begin frame cycle
     this.scheduleFrame(runId, () => this.frameCycle(gl, programs, resources, gpuManagers, runId));
   }
@@ -320,13 +308,14 @@ export abstract class RendererWGL2 extends Renderer {
       gl.deleteProgram(programs.shadingProgram);
       programs.shadingProgram = this.createShadingProgram(gl);
     }
+    // Request browser to render frame with hardware acceleration
+    this.scheduleFrame(runId, () => this.frameCycle(gl, programs, resources, gpuManagers, runId), true);
+    if (!this.isLaidOut()) return;
     // Check if resize is required
-    if (this.engineState.renderResolution !== this.config.renderResolution) {
+    if (this.engineState.renderResolution !== this.config.renderResolution || !this.isFitted()) {
       this.engineState.renderResolution = this.config.renderResolution;
       this.resize(gl, resources);
     }
-    // Request browser to render frame with hardware acceleration
-    this.scheduleFrame(runId, () => this.frameCycle(gl, programs, resources, gpuManagers, runId), true);
 
     // Swap antialiasing program if needed
     if (this.engineState.antialiasing !== this.config.antialiasing) {

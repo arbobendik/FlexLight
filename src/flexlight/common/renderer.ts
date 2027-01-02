@@ -42,6 +42,9 @@ export abstract class Renderer {
     protected runId: number = 0;
     private frameRequest: number | undefined;
     private frameTimer: ReturnType<typeof setTimeout> | undefined;
+    // Size on the page the canvas was last given its pixels for
+    private fittedWidth: number = 0;
+    private fittedHeight: number = 0;
 
     constructor(scene: Scene, canvas: HTMLCanvasElement, camera: Camera, config: Config) {
         this.scene = scene;
@@ -54,6 +57,25 @@ export abstract class Renderer {
     abstract halt(): boolean;
     // A canvas with the picture last shown, to be read in the same task. The browser keeps that of a WebGPU canvas itself
     picture(): HTMLCanvasElement { return this.canvas; }
+
+    // Whether the canvas takes room on the page, as in a closed tab or dialog it doesn't
+    protected isLaidOut(): boolean { return this.canvas.clientWidth > 0 && this.canvas.clientHeight > 0; }
+
+    // Asked in every frame, as the page's layout changes without its window and tells nobody
+    protected isFitted(): boolean { return this.canvas.clientWidth === this.fittedWidth && this.canvas.clientHeight === this.fittedHeight; }
+
+    // Give the canvas the pixels for its size on the page
+    protected fitCanvas(): [number, number] {
+        // At least one each way, as a thin canvas at a low render resolution would round to none
+        const width = Math.max(1, Math.round(this.canvas.clientWidth * this.config.renderResolution));
+        const height = Math.max(1, Math.round(this.canvas.clientHeight * this.config.renderResolution));
+        this.canvas.width = width;
+        this.canvas.height = height;
+        // Read anew, as a canvas that no style sizes is as large as its pixels, and would grow by the render resolution in each frame
+        this.fittedWidth = this.canvas.clientWidth;
+        this.fittedHeight = this.canvas.clientHeight;
+        return [width, height];
+    }
 
     protected cancelFrame(): void {
         this.runId++;
