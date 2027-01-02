@@ -336,6 +336,7 @@ export class PathTracerWGPU extends RendererWGPU {
       ...this.createSharedGPUManagers(device, false),
       lightTreeGPUManager: new BufferToRGBA<Uint32Array<ArrayBuffer>>(this.scene.lightTreeManager, device, "uint", "light tree buffer")
     };
+    this.gpuManagers = { ...gpuManagers, uniformFloatBuffer, uniformUintBuffer };
     // Canvas parameters and textures are set by the next frame, as a new size clears the canvas, which shows the last picture until then
     this.isSized = false;
     // this.#renderFrame();

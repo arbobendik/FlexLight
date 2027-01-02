@@ -22,6 +22,8 @@ export abstract class Renderer {
     // Frame counter modulo at 2^32 - 1
     protected _frameCounter: number = 0;
     get frameCounter () { return this._frameCounter; }
+    // This renderer's copies of the scene's buffers on the graphics card, each with a destroy of its own
+    protected gpuManagers: object = {};
     // The bits of what the previous frame's light depended on, but for the camera
     private drawnScene: Array<Uint32Array> = [];
     // Performance metrics
@@ -76,6 +78,8 @@ export abstract class Renderer {
     }
 
     protected releaseGPUBuffers(): void {
+        for (const manager of Object.values(this.gpuManagers)) manager.destroy();
+        this.gpuManagers = {};
         const { instanceUintManager, instanceTransformManager, instanceMaterialManager, instanceBVHManager, instanceBoundingVertexManager, lightManager } = this.scene;
         for (const manager of [
             Prototype.triangleManager, Prototype.BVHManager, Prototype.boundingVertexManager, Texture.textureInstanceBufferManager, Texture.textureDataBufferManager,

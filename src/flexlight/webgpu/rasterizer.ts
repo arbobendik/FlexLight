@@ -112,6 +112,7 @@ export class RasterizerWGPU extends RendererWGPU {
     const uniformFloatBuffer: GPUBuffer = device.createBuffer({ size: 9 * 4 * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const uniformUintBuffer: GPUBuffer = device.createBuffer({ size: 4 * 4 * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const gpuManagers = this.createSharedGPUManagers(device, true);
+    this.gpuManagers = { ...gpuManagers, uniformFloatBuffer, uniformUintBuffer };
     // Init canvas parameters and textures with resize
     this.resize(device);
     // this.#renderFrame();
