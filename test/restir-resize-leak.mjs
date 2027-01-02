@@ -61,7 +61,7 @@ async function runResizeCase(rendererType, cfg) {
   activeHook = (d) => { device = d; tracked = trackDevice(d); };
   activeRaf = (cb) => { if (!stopLoop) (device?.queue.onSubmittedWorkDone() ?? Promise.resolve()).then(() => { if (!stopLoop) setTimeout(() => cb(0), 0); }); };
   const canvas = { clientWidth: SIZES[0], clientHeight: SIZES[0], width: SIZES[0], height: SIZES[0], style: {}, getContext: () => context,
-    addEventListener: () => {}, removeEventListener: () => {}, requestPointerLock: () => {}, focus: () => {}, blur: () => {} };
+    addEventListener: () => {}, removeEventListener: () => {}, requestPointerLock: () => {}, getRootNode: () => document, focus: () => {}, blur: () => {} };
   const context = { configure(c) { this.config = c; this.texture?.destroy(); this.texture = undefined; this.w = this.h = 0; }, unconfigure() {},
     getCurrentTexture() {
       const w = Math.max(1, canvas.width), h = Math.max(1, canvas.height);

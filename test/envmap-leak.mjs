@@ -64,7 +64,7 @@ async function runRenderer(rendererType, swapAfterFirst) {
   const context = { configure(c) { this.config = c; this.texture = undefined; }, unconfigure() {},
     getCurrentTexture() { return this.texture ??= device.createTexture({ size: [SIZE, SIZE], format: this.config.format, usage: this.config.usage }); } };
   const canvas = { clientWidth: SIZE, clientHeight: SIZE, width: SIZE, height: SIZE, style: {}, getContext: () => context,
-    addEventListener: () => {}, removeEventListener: () => {}, requestPointerLock: () => {}, focus: () => {}, blur: () => {} };
+    addEventListener: () => {}, removeEventListener: () => {}, requestPointerLock: () => {}, getRootNode: () => document, focus: () => {}, blur: () => {} };
   const engine = new F.FlexLight(canvas);
   Object.assign(engine.config, { temporal: false, restir: false, antialiasing: undefined, samplesPerPixel: 1, maxBounces: 1 });
   engine.scene.environmentMap = makeEnv(16, 8, 0.5);

@@ -16,7 +16,11 @@ const translationMap: Map<string, Vector<3>> = new Map([
 
 // Generate a new io object
 export class WebIO {
-	private isListening: boolean = false;
+	private canvas: HTMLCanvasElement;
+	// The page, or the shadow root the canvas is in, where the page names only its host as locked or focused
+	private root = (): Document | ShadowRoot => this.canvas.getRootNode() as Document | ShadowRoot;
+	// Whether the pointer is locked to this canvas, as its root has it, where counting the changes went wrong with one unheard
+	private isListening = (): boolean => this.root().pointerLockElement === this.canvas;
 	// time stamp to measure time since last frame in milliseconds
 	private lastTimeMillis: number = 0;
 	// Map of keys to movement vectors
@@ -41,6 +45,7 @@ export class WebIO {
 		this.registerKey("Space", "up");
 		this.registerKey("ShiftLeft", "down");
 		this.camera = camera;
+		this.canvas = canvas;
 		this.setupForCanvas(canvas);
 		this.frame();
 	}
@@ -59,7 +64,7 @@ export class WebIO {
 
 	private updatePosition = () => {
 		// If not listening, do nothing
-		if (!this.isListening) return;
+		if (!this.isListening()) return;
 		// Get time
 		const time: number = performance.now();
 		// Calculate time difference
@@ -86,12 +91,12 @@ export class WebIO {
 		canvas.tabIndex = 0;
 		// Request pointer lock when canvas is focused
 		canvas.onfocus = () => { canvas.requestPointerLock(); };
+		// Once refused, the canvas keeps the focus, so that a click asks anew
+		canvas.onpointerdown = () => { if (this.root().activeElement === canvas && !this.isListening()) canvas.requestPointerLock(); };
 		// Listen for pointer lock change
 		document.onpointerlockchange = (event) => {
-			// Toggle listening state
-			this.isListening = !this.isListening;
 			// If listening, update last time stamp to event time stamp
-			if (this.isListening) {
+			if (this.isListening()) {
 				// If not listening, reset movement and blur canvas
 				this.lastTimeMillis = event.timeStamp;
 			} else {
@@ -104,6 +109,8 @@ export class WebIO {
 		};
 
 		canvas.onkeydown = (event) => {
+			// Without the lock the focus may go while the key is held, and its release with it
+			if (!this.isListening()) return;
 			// If key is already pressed, do nothing
 			if (this.pressedKeys.get(event.code)) return;
 			// Update position
@@ -127,7 +134,7 @@ export class WebIO {
 
 		// Control camera direction with mouse
 		canvas.onmousemove = (event) => {
-			if (!this.isListening) return;
+			if (!this.isListening()) return;
 			const speed: Vector<2> = new Vector(this.mouseX / canvas.width, this.mouseY / canvas.height);
 			const movement: Vector<2> = vector_hadamard(speed, new Vector(event.movementX, event.movementY));
 			this.camera.direction.x -= movement.x;

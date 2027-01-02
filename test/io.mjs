@@ -1,12 +1,21 @@
 // A key held while the pointer's lock ends, whose release the blurred canvas never hears, moves the camera no more, neither
-// then nor after the next lock, on stand-ins for the browser after `bash ./build-script`.
+// then nor after the next lock, on stand-ins for the browser after `bash ./build-script`. Nor does one pressed while the lock
+// was refused, after which a click asks for it again, nor one held as the page puts another canvas in this one's place. A
+// canvas in a shadow root, where the page names only the host as locked or focused, drives it alike.
 const BUNDLE = process.argv[2] ?? "../public/build/flexlight/flexlight.js";
 let frame;
 Object.assign(globalThis, { document: {}, requestAnimationFrame: (next) => { frame = next; }, WebGL2RenderingContext: {} });
 const { Camera, WebIO } = await import(BUNDLE);
-const canvas = { width: 16, height: 16, blur() {}, requestPointerLock() {} }, camera = new Camera();
+let asked = 0;
+// The element locked or focused, as its root has it, and as the page does, which names a shadow root's host instead
+const set = (root, name, target) => { root[name] = target; document[name] = target && (root.host ?? target); };
+const makeCanvas = (root = document) => ({ width: 16, height: 16, getRootNode: () => root, blur() { set(root, "activeElement", null); }, requestPointerLock() { asked++; } });
+const canvas = makeCanvas(), camera = new Camera();
 new WebIO(canvas, camera);
-const lockChange = () => document.onpointerlockchange({ timeStamp: performance.now() });
+// The pointer locked to the canvas, or let go of by the one it was locked to
+const lockChange = (target = canvas) => { set(target.getRootNode(), "pointerLockElement", document.pointerLockElement ? null : target); document.onpointerlockchange({ timeStamp: performance.now() }); };
+// As the browser does it, the focus coming after the pointer's press and only where it wasn't yet
+const click = (target) => { asked = 0; target.onpointerdown?.(); if (target.getRootNode().activeElement !== target) set(target.getRootNode(), "activeElement", target), target.onfocus(); return asked; };
 // How far the camera gets in a fiftieth of a second
 const moved = async () => {
   frame();
@@ -28,4 +37,39 @@ canvas.onkeyup({ code: "KeyW" });
 const released = await moved();
 const right = held > 0 && unlocked === 0 && relocked === 0 && again > 0 && released === 0;
 console.log(`moved ${held.toFixed(3)} with W held, ${unlocked.toFixed(3)} unlocked, ${relocked.toFixed(3)} locked again, ${again.toFixed(3)} with W held again, ${released.toFixed(3)} released${right ? "" : ", WRONG"}`);
-process.exit(right ? 0 : 1);
+lockChange();
+// Each click asks once, until the lock is there
+const clicks = [click(canvas), click(canvas), click(canvas)];
+canvas.onkeydown({ code: "KeyW" });
+lockChange();
+clicks.push(click(canvas));
+const refused = await moved();
+const clicked = String(clicks) === "1,1,1,0" && refused === 0;
+console.log(`asked for the lock ${clicks} times by three refused clicks and one while locked, moved ${refused.toFixed(3)} with W pressed before the lock${clicked ? "" : ", WRONG"}`);
+// Another canvas in place of this one, whose lock the browser ends
+canvas.onkeydown({ code: "KeyW" });
+const frames = [frame], other = makeCanvas();
+new WebIO(other, camera);
+frames.push(frame);
+lockChange();
+const z = camera.position.z;
+await new Promise((resolve) => setTimeout(resolve, 20));
+frames.forEach((next) => next());
+const replaced = Math.abs(camera.position.z - z);
+lockChange(other);
+other.onkeydown({ code: "KeyW" });
+const taken = await moved(), swapped = replaced === 0 && taken > 0;
+console.log(`moved ${replaced.toFixed(3)} with W held as the canvas was replaced, ${taken.toFixed(3)} by the new one${swapped ? "" : ", WRONG"}`);
+lockChange(other);
+// A canvas in a shadow root
+const shaded = makeCanvas({ host: {} });
+new WebIO(shaded, camera);
+const asks = [click(shaded), click(shaded)];
+lockChange(shaded);
+asks.push(click(shaded));
+shaded.onkeydown({ code: "KeyW" });
+const driven = await moved(), { x } = camera.direction;
+shaded.onmousemove({ movementX: 4, movementY: 0 });
+const turned = Math.abs(camera.direction.x - x), shadowed = String(asks) === "1,1,0" && driven > 0 && turned > 0;
+console.log(`in a shadow root asked for the lock ${asks} times, moved ${driven.toFixed(3)} with W held, turned ${turned.toFixed(3)} by the mouse${shadowed ? "" : ", WRONG"}`);
+process.exit(right && clicked && swapped && shadowed ? 0 : 1);

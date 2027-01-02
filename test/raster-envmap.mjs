@@ -15,7 +15,7 @@ const makeEnv = (r, g, b) => {
 const context = { configure(config) { this.config = config, this.texture = undefined; }, unconfigure() {},
   getCurrentTexture() { return this.texture ??= device.createTexture({ size: [canvas.width, canvas.height], format: this.config.format, usage: this.config.usage | GPUTextureUsage.COPY_SRC }); } };
 const canvas = { clientWidth: SIZE, clientHeight: SIZE, width: SIZE, height: SIZE, style: {}, getContext: () => context,
-  addEventListener: () => {}, removeEventListener: () => {}, requestPointerLock: () => {}, focus: () => {}, blur: () => {} };
+  addEventListener: () => {}, removeEventListener: () => {}, requestPointerLock: () => {}, getRootNode: () => document, focus: () => {}, blur: () => {} };
 let bad = 0;
 const approx = (a, b) => Math.abs(a - b) <= 0.02;
 const checkRgb = (name, rgb, want) => {

@@ -33,7 +33,7 @@ const start = async (prepare = () => {}, loaded = () => {}, lamps = [lamp()]) =>
     const value = target[key] ?? (key === "then" ? undefined : any()); return typeof value === "function" && key in EventTarget.prototype ? value.bind(target) : value; } });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { gpu: { requestAdapter: async () => ({ requestDevice: async () => device }) } } });
   const context = { configure() {}, getCurrentTexture: () => texture({ size: [8, 8] }) };
-  const engine = new FlexLight({ ...element(), clientWidth: 8, clientHeight: 8, getContext: () => context });
+  const engine = new FlexLight({ ...element(), clientWidth: 8, clientHeight: 8, getRootNode: () => document, getContext: () => context });
   engine.config.temporal = true;
   prepare(engine.scene);
   lamps.forEach((light) => engine.scene.addPointLight(light));

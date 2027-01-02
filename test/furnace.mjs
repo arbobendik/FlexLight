@@ -257,7 +257,7 @@ globalThis.WebGL2RenderingContext = globalThis.WebGLRenderingContext = new Proxy
 const context = { configure(config) { this.config = config, this.texture = undefined; }, unconfigure() {},
   getCurrentTexture() { return this.texture ??= device.createTexture({ size: [canvas.width, canvas.height], format: this.config.format, usage: this.config.usage }); } };
 const canvas = { clientWidth: SIZE, clientHeight: SIZE, width: SIZE, height: SIZE, style: {}, getContext: () => context,
-  addEventListener: () => {}, removeEventListener: () => {}, requestPointerLock: () => {}, focus: () => {}, blur: () => {} };
+  addEventListener: () => {}, removeEventListener: () => {}, requestPointerLock: () => {}, getRootNode: () => document, focus: () => {}, blur: () => {} };
 const F = await import("../public/build/flexlight/flexlight.js");
 
 // Hexagonal prism: flat facets whose corners carry the radial normal, flat caps; positions, normals, uvs per triangle

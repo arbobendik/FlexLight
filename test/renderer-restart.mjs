@@ -28,7 +28,7 @@ Object.defineProperty(globalThis, "navigator", { configurable: true, get: () => 
   requestAdapter: async () => ({ requestDevice: async () => { if (deferDevice) await deferDevice; return makeDevice(); } }),
 } } : {} });
 function makeCanvas() { return { clientWidth: 16, clientHeight: 16, width: 16, height: 16, style: {}, addEventListener: NOOP,
-  removeEventListener: NOOP, requestPointerLock: NOOP, focus: NOOP, blur: NOOP, getContext: (k) => k === "webgl2" ? GL : GPU_CTX }; }
+  removeEventListener: NOOP, requestPointerLock: NOOP, getRootNode: () => document, focus: NOOP, blur: NOOP, getContext: (k) => k === "webgl2" ? GL : GPU_CTX }; }
 function flush(m) { const b = Array.from(m.values()); m.clear(); for (const cb of b) cb(0); }
 const F = await import(BUNDLE);
 let failures = 0;

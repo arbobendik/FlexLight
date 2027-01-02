@@ -16,7 +16,7 @@ const gl = new Proxy({}, { get: (_, name) => name === "isContextLost" ? () => fa
   : name === name.toUpperCase() ? 0 : () => ({}) });
 const context = { configure: NOOP, drawImage: NOOP, getCurrentTexture: resource };
 // On the page as large as a style says, or as its pixels without one
-const makeCanvas = (style) => ({ style, width: 300, height: 150, addEventListener: NOOP, removeEventListener: NOOP, getContext: (api) => api === "webgl2" ? gl : context,
+const makeCanvas = (style) => ({ style, width: 300, height: 150, addEventListener: NOOP, removeEventListener: NOOP, getRootNode: () => document, getContext: (api) => api === "webgl2" ? gl : context,
   get clientWidth() { return this.style.width ?? this.width; }, get clientHeight() { return this.style.height ?? this.height; } });
 Object.assign(globalThis, { window: globalThis, document: { createElement: () => makeCanvas({}) }, addEventListener: NOOP, removeEventListener: NOOP,
   requestAnimationFrame: (frame) => frames.push(frame), cancelAnimationFrame: NOOP, setTimeout: (call, ms = 0) => { if (ms < 1000) setImmediate(call); return 0; }, clearTimeout: NOOP,

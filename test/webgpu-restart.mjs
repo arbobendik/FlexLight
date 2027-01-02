@@ -32,7 +32,7 @@ async function runCase(rendererType, antialiasing) {
   const context = { configure(c) { this.config = c; this.texture = undefined; }, unconfigure() {},
     getCurrentTexture() { gotTexture = true; return this.texture ??= device.createTexture({ size: [SIZE, SIZE], format: this.config.format, usage: this.config.usage | GPUTextureUsage.COPY_SRC }); } };
   const canvas = { clientWidth: SIZE, clientHeight: SIZE, width: SIZE, height: SIZE, style: {}, getContext: () => context,
-    addEventListener: () => {}, removeEventListener: () => {}, requestPointerLock: () => {}, focus: () => {}, blur: () => {} };
+    addEventListener: () => {}, removeEventListener: () => {}, requestPointerLock: () => {}, getRootNode: () => document, focus: () => {}, blur: () => {} };
   activeRaf = (cb) => { reading.then(() => device?.queue.onSubmittedWorkDone()).then(() => setTimeout(() => cb(0), 0)); };
   activeHook = (d) => {
     device = d; devices.push(d);

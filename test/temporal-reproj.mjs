@@ -47,7 +47,7 @@ async function runScenario({ w, h, totalFrames, setup, afterFrame }) {
   const context = { configure(c) { this.config = c; this.texture = undefined; }, unconfigure() {},
     getCurrentTexture() { gotTexture = true; return this.texture ??= device.createTexture({ size: [w, h], format: this.config.format, usage: this.config.usage | GPUTextureUsage.COPY_SRC }); } };
   const canvas = { clientWidth: w, clientHeight: h, width: w, height: h, style: {}, getContext: () => context,
-    addEventListener: () => {}, removeEventListener: () => {}, requestPointerLock: () => {}, focus: () => {}, blur: () => {} };
+    addEventListener: () => {}, removeEventListener: () => {}, requestPointerLock: () => {}, getRootNode: () => document, focus: () => {}, blur: () => {} };
   activeRaf = (cb) => { reading.then(() => device?.queue.onSubmittedWorkDone()).then(() => { if (!done) setTimeout(() => cb(0), 0); }); };
   activeHook = (d) => {
     device = d;

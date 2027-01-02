@@ -22,7 +22,7 @@ const gl = new Proxy({}, { get: (_, name) => {
   return name === "isContextLost" ? () => false : name === name.toUpperCase() ? 0 : () => ({});
 } });
 const constants = new Proxy({}, { get: () => 0 });
-const canvas = () => ({ clientWidth: SIZE, clientHeight: SIZE, width: SIZE, height: SIZE, style: {}, addEventListener: NOOP, removeEventListener: NOOP,
+const canvas = () => ({ clientWidth: SIZE, clientHeight: SIZE, width: SIZE, height: SIZE, style: {}, addEventListener: NOOP, removeEventListener: NOOP, getRootNode: () => document,
   getContext: (api) => api === "webgl2" ? gl : { configure: NOOP, drawImage: NOOP, getCurrentTexture: () => ({ createView: () => ({}) }) } });
 Object.assign(globalThis, { document: { createElement: canvas }, addEventListener: NOOP, removeEventListener: NOOP, WebGL2RenderingContext: constants,
   GPUShaderStage: constants, GPUBufferUsage: constants, GPUTextureUsage: constants, requestAnimationFrame: (frame) => frames.push(frame), cancelAnimationFrame: NOOP });
