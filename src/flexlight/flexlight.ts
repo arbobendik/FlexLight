@@ -99,6 +99,7 @@ export class FlexLight {
   }
 
   private recreateIo(io: IoType): void {
+    this._io.halt();
     switch (io) {
       case "web":
         this._io = new WebIO(this._canvas, this._camera);

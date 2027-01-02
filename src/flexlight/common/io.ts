@@ -30,6 +30,9 @@ export class WebIO {
 	// Current movement vector
 	private movement: Vector<3> = new Vector(0, 0, 0);
 
+	// The browser's next frame, which goes on with the loop
+	private frameRequest: number = 0;
+
 	// Mouse movement sensitivity and general movement speed
 	mouseX: number = 4;
 	mouseY: number = 2;
@@ -56,11 +59,14 @@ export class WebIO {
 	}
 
 	frame = () => {
-		requestAnimationFrame(() => {
+		this.frameRequest = requestAnimationFrame(() => {
 			this.updatePosition();
 			this.frame();
 		});
 	}
+
+	// End the loop, as another io takes this one's place
+	halt = () => cancelAnimationFrame(this.frameRequest);
 
 	private updatePosition = () => {
 		// If not listening, do nothing

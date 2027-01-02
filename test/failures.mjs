@@ -6,7 +6,7 @@
 let frames = [], devices = 0;
 const element = () => ({ style: {}, addEventListener() {}, removeEventListener() {} });
 Object.assign(globalThis, { document: element(), addEventListener() {}, removeEventListener() {},
-  requestAnimationFrame(frame) { frames.push(frame); }, WebGL2RenderingContext: {}, GPUShaderStage: {} });
+  requestAnimationFrame(frame) { frames.push(frame); }, cancelAnimationFrame() {}, WebGL2RenderingContext: {}, GPUShaderStage: {} });
 globalThis.window = globalThis;
 const { FlexLight } = await import("../public/build/flexlight/flexlight.js");
 let said, shader;

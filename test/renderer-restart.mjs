@@ -1,6 +1,6 @@
 // Renderer halt() + render() loop cancellation and runId guard checks on CPU after `bash ./build-script`:
 // WebGL2 synchronous halt(); render() and WebGPU fast restarts must leave 1 rAF loop and 1x draws/frame, and a WebGPU
-// renderer compiles its shading once for a start.
+// renderer compiles its shading once for a start. Nor does another backend, canvas or input leave the input's loop behind.
 const BUNDLE = process.argv[2] ?? "../public/build/flexlight/flexlight.js";
 let nextRaf = 1, nextTimer = 1, cancelledRafs = 0, cancelledTimers = 0, glDraws = 0, gpuSubmits = 0, gpuMode = false, shadings = 0, deferDevice = null;
 const RAFS = new Map(), TIMERS = new Map(), NOOP = () => {};
@@ -116,5 +116,16 @@ for (const kind of ["pathtracer", "rasterizer"]) for (const [name, swap] of Obje
   const drawn = name === "api" ? glDraws : gpuSubmits, other = name === "api" ? gpuSubmits : glDraws;
   check(`wgpu_${kind}_pending_${name}`, (name === "halt" ? drawn === 0 : drawn > 0) && other === 0, `submits=${gpuSubmits} draws=${glDraws}`);
   engine.renderer.halt();
+}
+
+// 5. The input's loop, one before and after ten changes each of the backend, the canvas and the input, over the frames that follow too
+{
+  gpuMode = true; deferDevice = null; RAFS.clear();
+  const engine = new F.FlexLight(makeCanvas()), loops = [RAFS.size];
+  for (const change of [(i) => { engine.api = i % 2 ? "webgpu" : "webgl2"; }, () => { engine.canvas = makeCanvas(); }, () => { engine.io = "web"; }]) {
+    for (let i = 0; i < 10; i++) { change(i); flush(RAFS); }
+    loops.push(RAFS.size);
+  }
+  check("io_loops", String(loops) === "1,1,1,1", `start=${loops[0]} backends=${loops[1]} canvases=${loops[2]} inputs=${loops[3]}`);
 }
 process.exit(failures ? 1 : 0);
