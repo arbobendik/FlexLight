@@ -90,7 +90,7 @@ export function createConfigUI(engine: FlexLight): HTMLFormElement {
     configForm.addSlider("Render resolution", "renderResolution", 0.1, 2, 0.1, getStartValueSlider({ name: "Render resolution", defaultValue: 1 }));
     configForm.addSlider("Samples per pixel", "samplesPerPixel", 1, 32, 1, getStartValueSlider({ name: "Samples per pixel", defaultValue: 1 }));
     configForm.addSlider("Max GI bounces", "maxBounces", 1, 16, 1, getStartValueSlider({ name: "Max GI bounces", defaultValue: 7 }));
-    configForm.addSlider("Reprojections", "maxReprojections", 4, 256, 1, getStartValueSlider({ name: "Max frame reprojections", defaultValue: 32 }));
+    configForm.addSlider("Reprojections", "maxReprojections", 4, 256, 1, getStartValueSlider({ name: "Reprojections", defaultValue: 32 }));
     // ReSTIR is only implemented by the WebGPU backend
     const restirSection = addSection(form, "ReSTIR");
     const restirForm = new ConfigForm(restirSection, engine.config, localStorageHook);
