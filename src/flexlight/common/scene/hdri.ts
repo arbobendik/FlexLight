@@ -61,7 +61,7 @@ function parseHeader(stream: DataStream): Header {
 				header.gamma = parseFloat(parts[1]!);
 				break;
 			case "FORMAT":
-				if (parts[1] !== "32-bit_rle_rgbe" && parts[1] !== "32-bit_rle_xyze")
+				if (parts[1] !== "32-bit_rle_rgbe")
 					throw new Error("Incorrect encoding format!");
 				break;
 			case "EXPOSURE": {
@@ -69,9 +69,11 @@ function parseHeader(stream: DataStream): Header {
 				if (Number.isFinite(exposure) && exposure > 0) header.exposure *= exposure;
 				break;
 			}
-			case "COLORCORR":
-				header.colorCorr = parts[1]!.replace(/^\s+|\s+$/g, "").split(" ").map(m => parseFloat(m));
+			case "COLORCORR": {
+				const colorCorr = parts[1]!.trim().split(/\s+/).map(m => parseFloat(m));
+				if (colorCorr.length === 3 && colorCorr.every(c => Number.isFinite(c) && c > 0)) header.colorCorr = header.colorCorr.map((c, i) => c * colorCorr[i]!);
 				break;
+			}
 		}
 	}
 
@@ -172,9 +174,9 @@ function parseNewRLE(stream: DataStream, header: Header): Float32Array {
 			// NOT -128 but -136!!! This allows encoding smaller values rather than higher ones (as you'd expect).
 			e = e ? Math.pow(2.0, e - 136) : 0;
 
-			tgt[i++] = r * e * colorCorr[0]!;
-			tgt[i++] = g * e * colorCorr[1]!;
-			tgt[i++] = b * e * colorCorr[2]!;
+			tgt[i++] = r * e / colorCorr[0]!;
+			tgt[i++] = g * e / colorCorr[1]!;
+			tgt[i++] = b * e / colorCorr[2]!;
 		}
 	}
 
