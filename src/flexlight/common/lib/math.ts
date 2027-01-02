@@ -353,8 +353,8 @@ export function qr<M extends number, N extends number>(A: Matrix<M, N>): { Q: Ma
         let xnorm: number = Math.sqrt(dot(x, x));
         if (Math.abs(xnorm) < BIAS_32) continue;
         
-        // First component sign
-        let s: number = - Math.sign(x[j]! || 1);
+        // First component sign, as the opposite one cancels almost all of a column that is nearly triangular already
+        let s: number = Math.sign(x[j]! || 1);
         // Construct Householder vector
         let u: Vector<M> = new ZeroVector(A.height as M);
         u[j] = s * xnorm;
