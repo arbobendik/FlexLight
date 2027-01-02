@@ -48,8 +48,6 @@ export class BufferManager<T extends TypedArray> {
             this._buffer = new ArrayBuffer(newBufferMaxByteLength);
             // Copy data over to new buffer
             new Uint8Array(this._buffer).set(new Uint8Array(oldBuffer));
-            // Reconstruct GPUBuffer if it exists due to resize
-            if (this._gpuBuffer) this._gpuBuffer.reconstruct();
             // Reconstruct all views
             for (let instance of this.instances) {
                 instance.swapBuffer(this._buffer);
@@ -84,7 +82,7 @@ export class BufferManager<T extends TypedArray> {
             throw new Error("BufferManager.allocateArray(): Argument is neither a view nor an array");
         }
         // Reconstruct GPUBuffer if it exists due to resize
-        if (this._gpuBuffer) this._gpuBuffer.reconstruct();
+        if (this._gpuBuffer) this._gpuBuffer.reconstruct(arrayByteOffset);
 
         // console.log(this._buffer, arrayByteOffset, arrayByteLength / BYTES_PER_ELEMENT, this._viewConstructor);
         
@@ -124,7 +122,7 @@ export class BufferManager<T extends TypedArray> {
         // Resize buffer to remove unused space at the end by arrayByteLength
         // this._buffer.resize(bufferByteLength - arrayByteLength);
         // Reconstruct GPUBuffer if it exists due to resize
-        if (this._gpuBuffer) this._gpuBuffer.reconstruct();
+        if (this._gpuBuffer) this._gpuBuffer.reconstruct(arrayByteOffset);
     }
 
     overwriteAll(array: T | Array<number>) {

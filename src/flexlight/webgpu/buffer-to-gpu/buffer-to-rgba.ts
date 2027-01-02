@@ -15,6 +15,8 @@ export class BufferToRGBA<T extends TypedArray> extends BufferToGPU {
     private gpuTextureSize: Vector<3>;
     private _gpuTexture: GPUTexture;
     get gpuResource() { return this._gpuTexture.createView({ dimension: "2d-array", arrayLayerCount: this.gpuTextureSize.z }); }
+    // Elements the texture holds, behind which it is zero
+    private uploadedLength: number = 0;
 
     private device: GPUDevice;
     private type: "float" | "uint";
@@ -39,7 +41,7 @@ export class BufferToRGBA<T extends TypedArray> extends BufferToGPU {
         // Create GPUBuffer
         // console.log(label, "r32" + type);
         this._gpuTexture = this.createTexture();
-        this.upload();
+        this.reconstruct();
     }
 
     private neededSize(): Vector<3> {
@@ -56,49 +58,48 @@ export class BufferToRGBA<T extends TypedArray> extends BufferToGPU {
         });
     }
 
-    private upload(): void {
-        const bytesPerRow = 4 * this.gpuTextureSize.x * this.BYTES_PER_ELEMENT;
-        const bytesPerLayer = bytesPerRow * this.gpuTextureSize.y;
-        const arrayBuffer = new ArrayBuffer(bytesPerLayer * this.gpuTextureSize.z);
-        const fullView = new this.bufferManager.viewConstructor(arrayBuffer, 0, arrayBuffer.byteLength / this.BYTES_PER_ELEMENT);
-
-        fullView.set(this.bufferManager.bufferView);
-        // Copy data from buffer manager to GPUBuffer
-        this.device.queue.writeTexture(
-            { texture: this._gpuTexture, aspect: "all" },
-            fullView, { bytesPerRow, rowsPerImage: this.gpuTextureSize.y },
-            { width: this.gpuTextureSize.x, height: this.gpuTextureSize.y, depthOrArrayLayers: this.gpuTextureSize.z }
-        );
+    // Upload all texture rows touched by the elements from first to end, zero where the BufferManager has none
+    private upload(first: number, end: number): void {
+        const rowLength = 4 * TEXTURE_SIZE_2D.x;
+        const bytesPerRow = rowLength * this.BYTES_PER_ELEMENT;
+        const firstRow = Math.floor(first / rowLength);
+        const endRow = Math.ceil(end / rowLength);
+        const source = new this.bufferManager.viewConstructor(new ArrayBuffer((endRow - firstRow) * bytesPerRow));
+        source.set(this.bufferManager.bufferView.subarray(firstRow * rowLength, endRow * rowLength));
+        // A write may not go past the last row of a layer
+        for (let row = firstRow; row < endRow;) {
+            const y = row % TEXTURE_SIZE_2D.y;
+            const height = Math.min(endRow - row, TEXTURE_SIZE_2D.y - y);
+            this.device.queue.writeTexture(
+                { texture: this._gpuTexture, origin: { x: 0, y, z: Math.floor(row / TEXTURE_SIZE_2D.y) } },
+                source, { offset: (row - firstRow) * bytesPerRow, bytesPerRow },
+                { width: TEXTURE_SIZE_2D.x, height }
+            );
+            row += height;
+        }
     }
 
-    // Reconstruct GPUBuffer from BufferManager, necessary if BufferManager is resized
-    reconstruct = () => {
+    // Reconstruct GPUBuffer from BufferManager, necessary if BufferManager is resized, whose data changed from byteOffset on
+    reconstruct = (byteOffset: number = 0) => {
         // Only reconstruct if gpuTexture needs to be recreated
-        if (4 * this.gpuTextureSize.x * this.gpuTextureSize.y * this.gpuTextureSize.z <= this.bufferManager.length) {
+        if (4 * this.gpuTextureSize.x * this.gpuTextureSize.y * this.gpuTextureSize.z < this.bufferManager.length) {
             // Destroy old GPUTexture
             this._gpuTexture.destroy();
             // Update gpuTextureSize
             this.gpuTextureSize = this.neededSize();
             // Rereate GPUTexture
             this._gpuTexture = this.createTexture();
+            // The new one is zero
+            this.uploadedLength = byteOffset = 0;
         }
-        this.upload();
+        this.upload(byteOffset / this.BYTES_PER_ELEMENT, Math.max(this.uploadedLength, this.bufferManager.length));
+        this.uploadedLength = this.bufferManager.length;
     }
 
     // Update GPUBuffer partially or fully from BufferManager if data has changed
     update = (byteOffset: number = 0, length: number = this.bufferManager.length) => {
-
-        const firstAffectedLayer = Math.floor(byteOffset / (4 * TEXTURE_SIZE_2D.x * TEXTURE_SIZE_2D.y * this.BYTES_PER_ELEMENT));
-        const firstAffectedLayerByteOffset = firstAffectedLayer * 4 * TEXTURE_SIZE_2D.x * TEXTURE_SIZE_2D.y * this.BYTES_PER_ELEMENT;
-        const lastAffectedLayer = Math.floor((byteOffset + length) / (4 * TEXTURE_SIZE_2D.x * TEXTURE_SIZE_2D.y * this.BYTES_PER_ELEMENT));
-        const layerLength = lastAffectedLayer - firstAffectedLayer + 1;
-        // Copy data from buffer manager to GPUBuffer
-        this.device.queue.writeTexture(
-            { texture: this._gpuTexture, origin: { x: 0, y: 0, z: firstAffectedLayer }},
-            this.bufferManager.bufferView, 
-            { offset: firstAffectedLayerByteOffset },
-            { width: TEXTURE_SIZE_2D.x, height: TEXTURE_SIZE_2D.y, depthOrArrayLayers: layerLength }
-        );
+        const elementOffset = byteOffset / this.BYTES_PER_ELEMENT;
+        this.upload(elementOffset, elementOffset + length);
     }
 
     destroy = () => {
