@@ -52,6 +52,8 @@ export abstract class Renderer {
 
     abstract render(): void;
     abstract halt(): boolean;
+    // A canvas with the picture last shown, to be read in the same task. The browser keeps that of a WebGPU canvas itself
+    picture(): HTMLCanvasElement { return this.canvas; }
 
     protected cancelFrame(): void {
         this.runId++;

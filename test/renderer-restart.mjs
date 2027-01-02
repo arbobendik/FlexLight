@@ -23,7 +23,7 @@ function makeDevice() { return Object.assign(new EventTarget(), {
   createCommandEncoder: () => ({ clearBuffer: NOOP, beginRenderPass: () => PASS, beginComputePass: () => PASS, finish: () => ({}) }),
   queue: { writeBuffer: NOOP, writeTexture: NOOP, submit: () => { gpuSubmits++; } },
 }); }
-const GPU_CTX = { configure: NOOP, unconfigure: NOOP, getCurrentTexture: () => ({ createView: () => ({}) }) };
+const GPU_CTX = { configure: NOOP, unconfigure: NOOP, drawImage: NOOP, getCurrentTexture: () => ({ createView: () => ({}) }) };
 Object.defineProperty(globalThis, "navigator", { configurable: true, get: () => gpuMode ? { gpu: {
   requestAdapter: async () => ({ requestDevice: async () => { if (deferDevice) await deferDevice; return makeDevice(); } }),
 } } : {} });
@@ -55,7 +55,10 @@ function check(name, ok, detail) { console.log(`${ok ? "PASS" : "FAIL"} ${name}:
 
   cancelledTimers = 0; glDraws = 0; flush(RAFS);
   const pendingT = TIMERS.size;
-  engine.renderer.halt(); engine.renderer.render();
+  engine.renderer.halt();
+  // Halting draws the picture once more to keep it for a screenshot
+  glDraws = 0;
+  engine.renderer.render();
   flush(TIMERS); flush(RAFS);
   check("wgl2TimerRestart", pendingT === 1 && cancelledTimers >= 1 && glDraws === 3 && RAFS.size === 1,
     `pendingTimers=${pendingT} cancelledTimers=${cancelledTimers} draws=${glDraws} rafs=${RAFS.size}`);
