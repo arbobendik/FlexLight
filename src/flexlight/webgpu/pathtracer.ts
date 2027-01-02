@@ -158,6 +158,9 @@ export class PathTracerWGPU extends RendererWGPU {
     this.triangleEmissionPass = undefined;
   }
 
+  // ReSTIR's shift queue is larger than the offset buffer
+  protected override maxPixels(bytes: number): number { return this.restir?.maxPixels(bytes) ?? super.maxPixels(bytes); }
+
   private resize (device: GPUDevice): void {
     this.isSized = true;
     const shared = this.createSharedSizedResources(device, this.canvasSizeDependentResources);

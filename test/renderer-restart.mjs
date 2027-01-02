@@ -17,7 +17,7 @@ Object.assign(globalThis, {
 const GL = new Proxy({}, { get: (_, k) => k === "isContextLost" ? () => false : k === "drawArrays" || k === "drawArraysInstanced" ? () => { glDraws++; } : k === k.toUpperCase() ? 0 : () => ({}) });
 const PASS = { setPipeline: NOOP, setBindGroup: NOOP, draw: NOOP, dispatchWorkgroups: NOOP, end: NOOP };
 function makeDevice() { return Object.assign(new EventTarget(), {
-  lost: new Promise(NOOP), createBindGroupLayout: () => ({}), createPipelineLayout: () => ({}), createBindGroup: () => ({}),
+  limits: {}, lost: new Promise(NOOP), createBindGroupLayout: () => ({}), createPipelineLayout: () => ({}), createBindGroup: () => ({}),
   createShaderModule: () => ({}), createSampler: () => ({}), createRenderPipeline: () => ({}), createComputePipeline: () => ({}),
   createComputePipelineAsync: async () => ({}), createBuffer: () => ({ destroy: NOOP }), createTexture: () => ({ createView: () => ({}), destroy: NOOP }),
   createCommandEncoder: () => ({ clearBuffer: NOOP, beginRenderPass: () => PASS, beginComputePass: () => PASS, finish: () => ({}) }),

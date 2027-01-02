@@ -24,7 +24,7 @@ const start = async (prepare = () => {}, loaded = () => {}, lamps = [lamp()]) =>
   [compiles, frames, averages, waiting] = [[], [], 0, []];
   let shown, bound, drawing;
   const pass = new Proxy({}, { get: (_, key) => (value) => { if (key === "setPipeline" && typeof value.sky === "number") drawing = value; } });
-  const device = new Proxy(Object.assign(new EventTarget(), { lost: new Promise(() => {}), createTexture: texture,
+  const device = new Proxy(Object.assign(new EventTarget(), { limits: {}, lost: new Promise(() => {}), createTexture: texture,
     createComputePipelineAsync: ({ compute }) => new Promise((resolve) => compiles.push({ sky: compute.constants.SKY, lamps: compute.constants.LAMPS, finish: () => resolve({ sky: compute.constants.SKY, lamps: compute.constants.LAMPS }) })),
     createBindGroup({ label, entries }) { if (label === "bind group for compute texture pass") bound = entries[2].resource.size; },
     createCommandEncoder: () => ({ clearBuffer() {}, beginRenderPass: () => pass, beginComputePass: () => pass, finish() {} }),

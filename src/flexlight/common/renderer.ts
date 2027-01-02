@@ -45,6 +45,8 @@ export abstract class Renderer {
     // Size on the page the canvas was last given its pixels for
     private fittedWidth: number = 0;
     private fittedHeight: number = 0;
+    // Whether the canvas has fewer pixels than the settings ask for, said once each time it comes to that
+    private isLowered: boolean = false;
 
     constructor(scene: Scene, canvas: HTMLCanvasElement, camera: Camera, config: Config) {
         this.scene = scene;
@@ -64,11 +66,19 @@ export abstract class Renderer {
     // Asked in every frame, as the page's layout changes without its window and tells nobody
     protected isFitted(): boolean { return this.canvas.clientWidth === this.fittedWidth && this.canvas.clientHeight === this.fittedHeight; }
 
-    // Give the canvas the pixels for its size on the page
-    protected fitCanvas(): [number, number] {
+    // Give the canvas the pixels for its size on the page, at a lower render resolution where they would be more than the most given
+    protected fitCanvas(maxPixels: number = Infinity): [number, number] {
+        const { clientWidth, clientHeight } = this.canvas, { renderResolution } = this.config;
         // At least one each way, as a thin canvas at a low render resolution would round to none
-        const width = Math.max(1, Math.round(this.canvas.clientWidth * this.config.renderResolution));
-        const height = Math.max(1, Math.round(this.canvas.clientHeight * this.config.renderResolution));
+        const sized = (resolution: number, round: (side: number) => number): [number, number] => [Math.max(1, round(clientWidth * resolution)), Math.max(1, round(clientHeight * resolution))];
+        let [width, height] = sized(renderResolution, Math.round);
+        const isLowered = width * height > maxPixels;
+        if (isLowered) {
+            const lowered = Math.sqrt(maxPixels / (clientWidth * clientHeight));
+            [width, height] = sized(lowered, Math.floor);
+            if (!this.isLowered) console.warn(`The graphics card has no buffers for more than ${Math.floor(maxPixels)} pixels, the canvas is drawn at render resolution ${lowered.toFixed(2)} instead of ${renderResolution}`);
+        }
+        this.isLowered = isLowered;
         this.canvas.width = width;
         this.canvas.height = height;
         // Read anew, as a canvas that no style sizes is as large as its pixels, and would grow by the render resolution in each frame

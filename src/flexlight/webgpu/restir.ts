@@ -25,6 +25,8 @@ const PASSES: Array<[string, Array<number>]> = [
 ];
 // Bytes of the indirect dispatch size, shift counts and write cursors of the 40 bins ahead of the queued shifts
 const QUEUE_HEADER = (3 + 2 * 40) * 4;
+// Of the shift queue for each pixel
+const QUEUE_BYTES = 3 * 4;
 
 export interface ReSTIRResources {
   // Per pixel reservoirs, paired shifts and duplication map
@@ -98,11 +100,14 @@ export class ReSTIR {
     PAIRING_SIZES.forEach((size, layer) => device.queue.writeTexture({ texture: this.pairing, origin: [0, 0, layer] }, pairingTexture(size), { bytesPerRow: size * 2 }, [size, size]));
   }
 
+  // Pixels for which a shift queue of the given bytes suffices
+  maxPixels(bytes: number): number { return (bytes - QUEUE_HEADER) / QUEUE_BYTES; }
+
   // Per pixel reservoirs and the queue holding up to three shifts per pixel
   createResources(width: number, height: number): ReSTIRResources {
     return {
       reservoirs: this.device.createTexture({ size: [width, height, this.keepsLight ? 20 : 19], format: "rgba32uint", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT }),
-      shiftQueue: this.device.createBuffer({ size: QUEUE_HEADER + width * height * 12, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST })
+      shiftQueue: this.device.createBuffer({ size: QUEUE_HEADER + width * height * QUEUE_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST })
     };
   }
 

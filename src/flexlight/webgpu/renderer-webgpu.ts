@@ -137,6 +137,8 @@ export interface SharedGPUBufferManagers {
 
 // Milliseconds without an answer from the graphics card after which the page says so, which on a cold start came in under half a second
 const SILENCE = 10000;
+// Of the offset buffer for each pixel
+const OFFSET_BYTES = 2 * 4;
 
 export abstract class RendererWGPU extends Renderer {
     readonly api: ApiType = "webgpu";
@@ -273,16 +275,20 @@ export abstract class RendererWGPU extends Renderer {
         destroyResources(resources);
     }
 
-    // Gives the canvas the size of the page and the settings
+    // Pixels for which a storage buffer of the given bytes suffices, the largest being the offset buffer
+    protected maxPixels(bytes: number): number { return bytes / OFFSET_BYTES; }
+
+    // Gives the canvas the size of the page and the settings, as far as the device allows buffers for it
     protected createSharedSizedResources(device: GPUDevice, previous: SharedSizedResources | undefined): SharedSizedResources {
-        const [width, height] = this.fitCanvas();
+        const { maxStorageBufferBindingSize, maxBufferSize } = device.limits;
+        const [width, height] = this.fitCanvas(this.maxPixels(Math.min(maxStorageBufferBindingSize, maxBufferSize)));
 
         // Free old textures and buffers if they exist (including nested handles such as restirResources)
         this.destroySizedResources(previous);
 
         // Create new textures and buffers
         const depthBuffer = device.createBuffer({ size: height * width * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-        const offsetBuffer = device.createBuffer({ size: width * height * 2 * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+        const offsetBuffer = device.createBuffer({ size: width * height * OFFSET_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
 
         const absolutePositionTexture = device.createTexture({ size: [width, height], format: "rgba32float", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
         const uvTexture = device.createTexture({ size: [width, height], format: "rg32float", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
