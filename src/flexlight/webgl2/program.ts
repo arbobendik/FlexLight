@@ -16,9 +16,11 @@ const compileShader = (gl: WebGL2RenderingContext, type: GLenum, source: string)
 
 export const createProgram = (gl: WebGL2RenderingContext, vertexSource: string, fragmentSource: string): WebGLProgram => {
     const program = gl.createProgram();
-    gl.attachShader(program, compileShader(gl, gl.VERTEX_SHADER, vertexSource));
-    gl.attachShader(program, compileShader(gl, gl.FRAGMENT_SHADER, fragmentSource));
+    const shaders = [compileShader(gl, gl.VERTEX_SHADER, vertexSource), compileShader(gl, gl.FRAGMENT_SHADER, fragmentSource)];
+    for (const shader of shaders) gl.attachShader(program, shader);
     gl.linkProgram(program);
+    // Each goes with its program from here
+    for (const shader of shaders) gl.deleteShader(shader);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error("Failed to link program: " + gl.getProgramInfoLog(program));
     return program;
 };

@@ -21,6 +21,8 @@ export class FXAA extends AntialiasingModule {
     // FXAA reads its input directly and owns no canvas size dependent textures
     createTexture = () => {};
 
+    destroy = () => this.gl.deleteProgram(this.program);
+
     renderFrame = (textureIn: WebGLTexture, framebufferOut: WebGLFramebuffer) => {
         const gl = this.gl;
         gl.bindFramebuffer(gl.FRAMEBUFFER, framebufferOut);

@@ -58,5 +58,12 @@ export class TAA extends AntialiasingModule {
         gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
 
+    destroy = () => {
+        this.gl.deleteProgram(this.program);
+        this.gl.deleteTexture(this.texture);
+        this.gl.deleteFramebuffer(this.readFramebuffer);
+        this.gl.deleteFramebuffer(this.drawFramebuffer);
+    }
+
     jitter = (): Vector<2> => nextJitter(this.frameIndex, this.canvas);
 }
