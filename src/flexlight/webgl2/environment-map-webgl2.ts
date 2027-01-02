@@ -13,8 +13,10 @@ export class EnvironmentMapWebGL2 {
     get mipLevelCount() { return this._mipLevelCount; }
     // Environment map the texture was created from
     readonly source: EnvironmentMap;
+    private gl: WebGL2RenderingContext;
 
     constructor(gl: WebGL2RenderingContext, scene: Scene) {
+        this.gl = gl;
         const source = scene.environmentMap;
         this.source = source;
         const width = source.imageSize.x;
@@ -40,5 +42,10 @@ export class EnvironmentMapWebGL2 {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, cdf.width, cdf.height, 0, gl.RG, gl.FLOAT, cdf.data);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    }
+
+    destroy = () => {
+        this.gl.deleteTexture(this._texture);
+        this.gl.deleteTexture(this.cdf);
     }
 }

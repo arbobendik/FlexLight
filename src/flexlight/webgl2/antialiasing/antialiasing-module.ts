@@ -9,4 +9,6 @@ export abstract class AntialiasingModule {
     abstract createTexture(): void;
     // Antialias textureIn into the color attachment of framebufferOut
     abstract renderFrame(textureIn: WebGLTexture, framebufferOut: WebGLFramebuffer): void;
+    // Delete what the module made
+    abstract destroy(): void;
 }

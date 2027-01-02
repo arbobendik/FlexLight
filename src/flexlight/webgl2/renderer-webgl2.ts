@@ -103,6 +103,8 @@ export abstract class RendererWGL2 extends Renderer {
   private resizeHook: (() => void) | undefined;
 
   private antialiasingModule: AntialiasingModule | undefined;
+  // Deletes the programs and render targets of the engine prepared last
+  private deleteEngine: (() => void) | undefined;
   private engineState: EngineState = { renderResolution: 0, antialiasing: undefined, translucent: false, sheen: false, velvet: false, anisotropic: false, coat: false, roughGlass: false, sky: false, relief: false, dispersion: false, areaLights: false, transmission: false, metallic: false, emissiveTexture: false, roughnessTexture: false, metallicTexture: false, straightThrough: false, clearTexels: false };
   // Count of previous frames the last frame has accumulated and camera state they were rendered with
   private accumulationCount: number = 0;
@@ -112,6 +114,11 @@ export abstract class RendererWGL2 extends Renderer {
   private lostHook = (event: Event): void => {
     event.preventDefault();
     console.error(LOST_MESSAGE);
+    this.cancelFrame();
+    // All it made went with the context, and once that is given back, deleting any of it is an error
+    this.gpuManagers = {};
+    this.deleteEngine = undefined;
+    this.antialiasingModule = undefined;
   }
 
   halt = (): boolean => {
@@ -119,6 +126,11 @@ export abstract class RendererWGL2 extends Renderer {
     this.releaseGPUBuffers();
     // Also release environment map
     this.scene.environmentMapManager.releaseGPUBuffer();
+    this.deleteEngine?.();
+    this.deleteEngine = undefined;
+    this.antialiasingModule?.destroy();
+    this.antialiasingModule = undefined;
+    this.engineState.antialiasing = undefined;
 
     let wasRunning = this.isRunning;
     this.isRunning = false;
@@ -239,8 +251,15 @@ export abstract class RendererWGL2 extends Renderer {
       instanceBoundingVertexGPUManager: new BufferToTexture<Float32Array<ArrayBuffer>>(this.scene.instanceBoundingVertexManager, gl, RGBA32F),
       lightGPUManager: new BufferToTexture<Float32Array<ArrayBuffer>>(this.scene.lightManager, gl, RGBA32F),
     }
+    this.gpuManagers = gpuManagers;
     // Storage is allocated by resize on first frame
     const resources = this.createCanvasSizeDependentResources(gl);
+    this.deleteEngine = () => {
+      for (const program of Object.values(programs)) gl.deleteProgram(program);
+      gl.deleteRenderbuffer(resources.depthBuffer);
+      for (const framebuffer of [resources.rasterFramebuffer, ...resources.renderFramebuffers, resources.canvasInFramebuffer]) gl.deleteFramebuffer(framebuffer);
+      for (const texture of [resources.absolutePositionTexture, resources.offsetTexture, ...resources.renderTextures, resources.canvasIn]) gl.deleteTexture(texture);
+    };
     this.engineState.renderResolution = 0;
     this.resizeHook = () => this.resize(gl, resources);
     window.addEventListener("resize", this.resizeHook);
@@ -293,6 +312,7 @@ export abstract class RendererWGL2 extends Renderer {
     if (this.engineState.antialiasing !== this.config.antialiasing) {
       // Use internal antialiasing variable for actual state of antialiasing.
       this.engineState.antialiasing = this.config.antialiasing;
+      this.antialiasingModule?.destroy();
       switch (this.config.antialiasing) {
         case "fxaa":
           this.antialiasingModule = new FXAA(gl);
@@ -306,8 +326,7 @@ export abstract class RendererWGL2 extends Renderer {
     }
     // Rebuild environment map texture if the scene got a new environment map, e.g. after loading asynchronously
     if (gpuManagers.environmentMapGPUManager.source !== this.scene.environmentMap) {
-      gl.deleteTexture(gpuManagers.environmentMapGPUManager.gpuResource);
-      gl.deleteTexture(gpuManagers.environmentMapGPUManager.cdf);
+      gpuManagers.environmentMapGPUManager.destroy();
       gpuManagers.environmentMapGPUManager = new EnvironmentMapWebGL2(gl, this.scene);
       this.accumulationCameraState = [];
     }
