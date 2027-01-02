@@ -34,7 +34,7 @@ const count = () => JSON.stringify([...LIVE.values()].sort().reduce((kinds, kind
 
 let wrong = 0;
 for (const type of ["pathtracer", "rasterizer"]) {
-  Object.defineProperty(globalThis, "navigator", { configurable: true, value: API === "webgpu" ? { gpu: { requestAdapter: async () => ({ requestDevice: async () => device }) } } : {} });
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: API === "webgpu" ? { gpu: { requestAdapter: async () => ({ limits: {}, requestDevice: async () => device }) } } : {} });
   frames = [];
   LIVE.clear();
   const { FlexLight } = await import(BUNDLE);

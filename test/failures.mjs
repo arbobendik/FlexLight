@@ -18,7 +18,7 @@ const start = async (lost, restir = true) => {
     createBindGroupLayout() {},
     createComputePipelineAsync: async () => { throw new Error("no entry point"); } });
   Object.defineProperty(globalThis, "navigator", { configurable: true,
-    value: { gpu: { requestAdapter: async () => ({ requestDevice: async () => (devices++, device) }) } } });
+    value: { gpu: { requestAdapter: async () => ({ limits: {}, requestDevice: async () => (devices++, device) }) } } });
   const engine = new FlexLight({ ...element(), getContext: () => ({}) });
   engine.config.restir = restir;
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -91,7 +91,7 @@ check("path tracer", "The path tracer failed to compile: no entry point");
 const waits = new Map(), { setTimeout: wait, clearTimeout: stop } = globalThis;
 Object.assign(globalThis, { setTimeout: (f, ms = 0) => { const id = wait(f, ms); if (ms >= 1000) waits.set(id, f), stop(id); return id; }, clearTimeout: (id) => { waits.delete(id), stop(id); } });
 const never = new Promise(() => {}), silent = "The graphics card doesn't answer, the picture comes once it does, else end the browser and start it again";
-for (const [name, adapter, due] of [["adapter", never, silent], ["device", { requestDevice: () => never }, silent], ["answer", undefined, undefined]]) {
+for (const [name, adapter, due] of [["adapter", never, silent], ["device", { limits: {}, requestDevice: () => never }, silent], ["answer", undefined, undefined]]) {
   if (adapter) Object.defineProperty(globalThis, "navigator", { configurable: true, value: { gpu: { requestAdapter: async () => adapter } } }), new FlexLight({ ...element(), getContext: () => ({}) }), await new Promise((resolve) => wait(resolve, 0));
   else await start(new Promise(() => {}));
   waits.forEach((say) => say()), waits.clear();

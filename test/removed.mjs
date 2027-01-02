@@ -13,7 +13,7 @@ const device = new Proxy(new EventTarget(), { get: (target, name) => name in tar
 const canvas = { clientWidth: 8, clientHeight: 8, style: {}, addEventListener: NOOP, removeEventListener: NOOP, getContext: () => ({ configure: NOOP, getCurrentTexture: resource }) };
 Object.assign(globalThis, { window: globalThis, document: {}, addEventListener: NOOP, removeEventListener: NOOP, requestAnimationFrame: NOOP,
   WebGL2RenderingContext: constants, GPUShaderStage: constants, GPUBufferUsage: constants, GPUTextureUsage: constants });
-Object.defineProperty(globalThis, "navigator", { configurable: true, value: { gpu: { requestAdapter: async () => ({ requestDevice: async () => device }) } } });
+Object.defineProperty(globalThis, "navigator", { configurable: true, value: { gpu: { requestAdapter: async () => ({ limits: {}, requestDevice: async () => device }) } } });
 console.log = NOOP;
 const { FlexLight, Material, Prototype, Vector } = await import(BUNDLE);
 const engine = new FlexLight(canvas), { scene } = engine;

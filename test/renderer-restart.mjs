@@ -25,7 +25,7 @@ function makeDevice() { return Object.assign(new EventTarget(), {
 }); }
 const GPU_CTX = { configure: NOOP, unconfigure: NOOP, drawImage: NOOP, getCurrentTexture: () => ({ createView: () => ({}) }) };
 Object.defineProperty(globalThis, "navigator", { configurable: true, get: () => gpuMode ? { gpu: {
-  requestAdapter: async () => ({ requestDevice: async () => { if (deferDevice) await deferDevice; return makeDevice(); } }),
+  requestAdapter: async () => ({ limits: {}, requestDevice: async () => { if (deferDevice) await deferDevice; return makeDevice(); } }),
 } } : {} });
 function makeCanvas() { return { clientWidth: 16, clientHeight: 16, width: 16, height: 16, style: {}, addEventListener: NOOP,
   removeEventListener: NOOP, requestPointerLock: NOOP, getRootNode: () => document, focus: NOOP, blur: NOOP, getContext: (k) => k === "webgl2" ? GL : GPU_CTX }; }

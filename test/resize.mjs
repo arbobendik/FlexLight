@@ -24,7 +24,7 @@ Object.assign(globalThis, { window: globalThis, document: { createElement: () =>
 console.log = NOOP;
 const draw = async () => { drawn = 0; for (let i = 0; i < 6; i++) { frames.splice(0).forEach((frame) => frame(0)); await turn(); await turn(); } };
 for (const api of ["webgpu", "webgl2"]) for (const type of ["pathtracer", "rasterizer"]) {
-  Object.defineProperty(globalThis, "navigator", { configurable: true, value: api === "webgpu" ? { gpu: { requestAdapter: async () => ({ requestDevice: async () => device }) } } : {} });
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: api === "webgpu" ? { gpu: { requestAdapter: async () => ({ limits: {}, requestDevice: async () => device }) } } : {} });
   const { FlexLight } = await import(BUNDLE);
   const start = async (style, resolution) => { frames = []; const engine = new FlexLight(makeCanvas(style)); engine.config.renderResolution = resolution;
     if (type === "rasterizer") engine.renderer = type; await engine.renderer.render(); await turn(); await draw(); return engine; };

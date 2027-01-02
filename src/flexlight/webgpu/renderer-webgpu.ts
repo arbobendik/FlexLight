@@ -181,7 +181,9 @@ export abstract class RendererWGPU extends Renderer {
         const adapter = await navigator.gpu.requestAdapter();
         if (!adapter) clearTimeout(silence);
         if (!adapter) throw new Error("Failed to request adapter");
-        const device = await adapter.requestDevice(/*{requiredFeatures: ["float16"]}*//*{ requiredLimits: { maxBufferSize: 1024 * 1024 * 1024 * 4 }}*/).finally(() => clearTimeout(silence));
+        // A device keeps to WebGPU's default limits unless asked for more, and a large canvas needs larger buffers
+        const { maxStorageBufferBindingSize, maxBufferSize } = adapter.limits;
+        const device = await adapter.requestDevice({ /*requiredFeatures: ["float16"],*/ requiredLimits: { maxStorageBufferBindingSize, maxBufferSize } }).finally(() => clearTimeout(silence));
         // Shaders that don't compile and every other error of the device
         device.addEventListener("uncapturederror", ({ error }) => console.error("WebGPU failed, the picture may stay black:", error.message));
         device.lost.then(({ message, reason }) => {

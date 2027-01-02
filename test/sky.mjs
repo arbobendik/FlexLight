@@ -31,7 +31,7 @@ const start = async (prepare = () => {}, loaded = () => {}, lamps = [lamp()]) =>
     queue: { writeTexture() {}, writeBuffer(_, __, data) { if (data instanceof Uint32Array && data.length >= 14) shown = [data[8], data[9]]; },
       submit() { frames.push({ sky: drawing.sky, lamps: drawing.lamps, shown, bound }); } } }), { get: (target, key) => {
     const value = target[key] ?? (key === "then" ? undefined : any()); return typeof value === "function" && key in EventTarget.prototype ? value.bind(target) : value; } });
-  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { gpu: { requestAdapter: async () => ({ requestDevice: async () => device }) } } });
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { gpu: { requestAdapter: async () => ({ limits: {}, requestDevice: async () => device }) } } });
   const context = { configure() {}, getCurrentTexture: () => texture({ size: [8, 8] }) };
   const engine = new FlexLight({ ...element(), clientWidth: 8, clientHeight: 8, getRootNode: () => document, getContext: () => context });
   engine.config.temporal = true;
