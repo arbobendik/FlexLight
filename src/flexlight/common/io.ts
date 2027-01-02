@@ -134,8 +134,10 @@ export class WebIO {
 
 		// Control camera direction with mouse
 		canvas.onmousemove = (event) => {
-			if (!this.isListening()) return;
-			const speed: Vector<2> = new Vector(this.mouseX / canvas.width, this.mouseY / canvas.height);
+			// A canvas hidden while locked takes no room on the page, by which its speed would be infinite
+			if (!this.isListening() || !canvas.clientWidth || !canvas.clientHeight) return;
+			// By the canvas's size on the page, in whose pixels the mouse moves at any render resolution
+			const speed: Vector<2> = new Vector(this.mouseX / canvas.clientWidth, this.mouseY / canvas.clientHeight);
 			const movement: Vector<2> = vector_hadamard(speed, new Vector(event.movementX, event.movementY));
 			this.camera.direction.x -= movement.x;
 			// Clamp y direction to be within -pi and pi

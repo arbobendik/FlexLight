@@ -1,7 +1,8 @@
 // A key held while the pointer's lock ends, whose release the blurred canvas never hears, moves the camera no more, neither
 // then nor after the next lock, on stand-ins for the browser after `bash ./build-script`. Nor does one pressed while the lock
 // was refused, after which a click asks for it again, nor one held as the page puts another canvas in this one's place. A
-// canvas in a shadow root, where the page names only the host as locked or focused, drives it alike.
+// canvas in a shadow root, where the page names only the host as locked or focused, drives it alike. The mouse turns the camera
+// as far at any render resolution, and not at all while the canvas is hidden.
 const BUNDLE = process.argv[2] ?? "../public/build/flexlight/flexlight.js";
 let frame;
 Object.assign(globalThis, { document: {}, requestAnimationFrame: (next) => { frame = next; }, WebGL2RenderingContext: {} });
@@ -9,7 +10,7 @@ const { Camera, WebIO } = await import(BUNDLE);
 let asked = 0;
 // The element locked or focused, as its root has it, and as the page does, which names a shadow root's host instead
 const set = (root, name, target) => { root[name] = target; document[name] = target && (root.host ?? target); };
-const makeCanvas = (root = document) => ({ width: 16, height: 16, getRootNode: () => root, blur() { set(root, "activeElement", null); }, requestPointerLock() { asked++; } });
+const makeCanvas = (root = document) => ({ width: 16, height: 16, clientWidth: 16, clientHeight: 8, getRootNode: () => root, blur() { set(root, "activeElement", null); }, requestPointerLock() { asked++; } });
 const canvas = makeCanvas(), camera = new Camera();
 new WebIO(canvas, camera);
 // The pointer locked to the canvas, or let go of by the one it was locked to
@@ -72,4 +73,21 @@ const driven = await moved(), { x } = camera.direction;
 shaded.onmousemove({ movementX: 4, movementY: 0 });
 const turned = Math.abs(camera.direction.x - x), shadowed = String(asks) === "1,1,0" && driven > 0 && turned > 0;
 console.log(`in a shadow root asked for the lock ${asks} times, moved ${driven.toFixed(3)} with W held, turned ${turned.toFixed(3)} by the mouse${shadowed ? "" : ", WRONG"}`);
-process.exit(right && clicked && swapped && shadowed ? 0 : 1);
+// The same movement with a tenth, all and twice the pixels of the page
+const turns = [0.1, 1, 2].map((resolution) => {
+  Object.assign(shaded, { width: shaded.clientWidth * resolution, height: shaded.clientHeight * resolution });
+  const { x, y } = camera.direction;
+  shaded.onmousemove({ movementX: 1, movementY: 1 });
+  return [x - camera.direction.x, camera.direction.y - y].map((angle) => angle.toFixed(3)).join(" and ");
+});
+const steady = turns.every((turn) => turn === "0.250 and 0.250");
+console.log(`turned ${turns.join(", ")} by the same movement at render resolution 0.1, 1 and 2${steady ? "" : ", WRONG"}`);
+// Hidden while locked, and shown again
+const { x: kept } = camera.direction, angles = [0, 16].map((clientWidth) => {
+  Object.assign(shaded, { clientWidth, clientHeight: clientWidth / 2 });
+  shaded.onmousemove({ movementX: 1, movementY: 1 });
+  return (kept - camera.direction.x).toFixed(3);
+});
+const hidden = String(angles) === "0.000,0.250";
+console.log(`turned ${angles.join(" hidden, ")} shown again${hidden ? "" : ", WRONG"}`);
+process.exit(right && clicked && swapped && shadowed && steady && hidden ? 0 : 1);
