@@ -69,6 +69,8 @@ export class BufferToGPUBuffer<T extends TypedArray> extends BufferToGPU {
 
     // Update GPUBuffer partially or fully from BufferManager if data has changed
     update = (byteOffset: number = 0, length: number = this.bufferManager.length) => {
+        // Of an emptied scene a removed instance may still write, and WebGPU throws at more than there is
+        if (!this.bufferManager.length) return;
         const elementOffset = byteOffset / this.bufferManager.viewConstructor.prototype.BYTES_PER_ELEMENT;
         this.device.queue.writeBuffer(this._gpuBuffer, byteOffset, this.bufferManager.bufferView, elementOffset, length);
     }

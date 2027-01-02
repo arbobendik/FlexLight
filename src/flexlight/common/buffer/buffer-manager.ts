@@ -109,6 +109,9 @@ export class BufferManager<T extends TypedArray> {
         const arrayByteOffset = typedArrayView.byteOffset;
         const arrayByteLength = typedArrayView.byteLength;
         const bufferByteLength = this._buffer.byteLength;
+        // The freed view goes on over a copy of its own, as what it lay over is another one's from here on
+        typedArrayView.buffer = this._buffer.slice(arrayByteOffset, arrayByteOffset + arrayByteLength);
+        typedArrayView.shift(0, typedArrayView.length);
         // Shift all memory after this one to the left by byteLength
         const uint8ArrayBufferView = new Uint8Array(this._buffer);
         uint8ArrayBufferView.copyWithin(arrayByteOffset, arrayByteOffset + arrayByteLength, bufferByteLength);
