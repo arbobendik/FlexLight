@@ -82,4 +82,24 @@ for (const kind of ["pathtracer", "rasterizer"]) {
   engine.renderer.halt();
   check(`wgpu_${kind}_restart`, qBefore === 1 && s1 === 1 && qAfter === 1, `queuedBefore=${qBefore} submits1=${s1} queuedAfter=${qAfter}`);
 }
+
+// 3. Another scene, renderer or backend while the WebGPU device is pending, which then draws in place of the first, and a halt, after which none does
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+const SWAPS = { nothing: NOOP, scene: (engine) => { engine.scene = new F.Scene(); }, renderer: (engine) => { engine.renderer = engine.rendererType === "rasterizer" ? "pathtracer" : "rasterizer"; },
+  api: (engine) => { engine.api = "webgl2"; }, halt: (engine) => { engine.renderer.halt(); } };
+for (const kind of ["pathtracer", "rasterizer"]) for (const [name, swap] of Object.entries(SWAPS)) {
+  gpuMode = true; RAFS.clear(); TIMERS.clear();
+  let answer;
+  deferDevice = new Promise((resolve) => { answer = resolve; });
+  const engine = new F.FlexLight(makeCanvas());
+  if (kind === "rasterizer") engine.renderer = "rasterizer";
+  engine.renderer.render();
+  swap(engine);
+  await settle(); answer(); await settle();
+  glDraws = gpuSubmits = 0;
+  for (let i = 0; i < 8; i++) { flush(RAFS); await settle(); flush(TIMERS); await settle(); }
+  const drawn = name === "api" ? glDraws : gpuSubmits, other = name === "api" ? gpuSubmits : glDraws;
+  check(`wgpu_${kind}_pending_${name}`, (name === "halt" ? drawn === 0 : drawn > 0) && other === 0, `submits=${gpuSubmits} draws=${glDraws}`);
+  engine.renderer.halt();
+}
 process.exit(failures ? 1 : 0);

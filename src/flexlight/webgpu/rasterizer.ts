@@ -70,6 +70,8 @@ export class RasterizerWGPU extends RendererWGPU {
   async render() {
     // Check if renderer is already running
     if (this.isRunning) throw new Error("Renderer already up and running!");
+    // Before the device has come, so that one put in this renderer's place while it is pending starts in its stead
+    this.isRunning = true;
     const startId = ++this.runId;
 
     // Request webgpu references
