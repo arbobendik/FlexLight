@@ -401,7 +401,8 @@ fn emissionPass(v: vec3<f32>, n: vec3<f32>, material: Material) -> vec3<f32> {
 
 // Light let through along a shadow ray of length l: occluders of IOR 1 pass it straight through, layer by layer from the
 // nearest, by FlexKernels' occluderTransmittance, as flex-cuda-pt's light sampling; any other occluder blocks it. Each
-// layer lies beyond BIAS from the last, so the layers end with the length left. Closed glass absorbs the way through it,
+// start is lifted past its layer by more than rounding may leave it before that, else far from the origin the ray meets the same
+// layer again, and the layers end with the length left, 64 at most as in WebGL2. Closed glass absorbs the way through it,
 // first the one the ray starts in, by its extinction
 fn shadowTransmittance(ray: Ray, l: f32, extinction: vec3<f32>) -> vec3<f32> {
     last_shadow_dir = ray.unit_direction;
@@ -420,7 +421,7 @@ fn shadowTransmittance(ray: Ray, l: f32, extinction: vec3<f32>) -> vec3<f32> {
     var transmitted: vec3<f32> = vec3<f32>(f32(STRAIGHT_THROUGH));
     var start: vec3<f32> = ray.origin;
     var left: f32 = l;
-    while (any(transmitted > vec3<f32>(0.0f))) {
+    for (var layer: u32 = 0u; layer < 64u && any(transmitted > vec3<f32>(0.0f)); layer++) {
         let hit: Hit = traverseInstanceBVH(Ray(start, ray.unit_direction), false, left,
             Hit(vec2<f32>(0.0f, 0.0f), UINT_MAX, UINT_MAX, 0u, 0.0f));
         if (hit.instance_index == UINT_MAX) {
@@ -442,8 +443,9 @@ fn shadowTransmittance(ray: Ray, l: f32, extinction: vec3<f32>) -> vec3<f32> {
 #else
         transmitted *= occluderTransmittance(ray.unit_direction, surface.smooth_n, surface.material, 1.0f);
 #endif
-        start += ray.unit_direction * hit.distance;
-        left -= hit.distance;
+        let way: f32 = hit.distance + roundingLift(start + ray.unit_direction * hit.distance, hit.distance) / max(abs(dot(ray.unit_direction, surface.geometry_n)), 0.05f);
+        start += ray.unit_direction * way;
+        left = max(left - way, 0.0f);
     }
     return transmitted;
 }
