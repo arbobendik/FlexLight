@@ -101,9 +101,11 @@ export class RasterizerWGPU extends RendererWGPU {
     this.isRunning = true;
     const runId = this.runId;
     // Set engine state to config
+    this.engineState.temporal = this.config.temporal;
     this.engineState.roughGlass = this.scene.roughGlass;
     this.engineState.clearTexels = this.scene.clearTexels;
     this.engineState.environmentMap = this.scene.environmentMap;
+    this.engineState.renderResolution = this.config.renderResolution;
 
     const bindGroupLayouts = this.createSharedBindGroupLayouts(device);
     const pipelines = this.createPipelines(device, bindGroupLayouts);
@@ -130,8 +132,6 @@ export class RasterizerWGPU extends RendererWGPU {
     if (!this.isRunning || runId !== this.runId) return;
     // Check if recompile is required
     if (this.engineState.temporal !== this.config.temporal || this.engineState.renderResolution !== this.config.renderResolution || this.engineState.roughGlass !== this.scene.roughGlass || this.engineState.clearTexels !== this.scene.clearTexels || this.engineState.environmentMap !== this.scene.environmentMap) {
-      this.engineState.temporal = this.config.temporal;
-      this.engineState.renderResolution = this.config.renderResolution;
       // Unbind GPUBuffers
       this.releaseGPUBuffers();
 

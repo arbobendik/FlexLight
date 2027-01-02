@@ -1,7 +1,8 @@
 // Renderer halt() + render() loop cancellation and runId guard checks on CPU after `bash ./build-script`:
-// WebGL2 synchronous halt(); render() and WebGPU fast restarts must leave 1 rAF loop and 1x draws/frame.
+// WebGL2 synchronous halt(); render() and WebGPU fast restarts must leave 1 rAF loop and 1x draws/frame, and a WebGPU
+// renderer compiles its shading once for a start.
 const BUNDLE = process.argv[2] ?? "../public/build/flexlight/flexlight.js";
-let nextRaf = 1, nextTimer = 1, cancelledRafs = 0, cancelledTimers = 0, glDraws = 0, gpuSubmits = 0, gpuMode = false, deferDevice = null;
+let nextRaf = 1, nextTimer = 1, cancelledRafs = 0, cancelledTimers = 0, glDraws = 0, gpuSubmits = 0, gpuMode = false, shadings = 0, deferDevice = null;
 const RAFS = new Map(), TIMERS = new Map(), NOOP = () => {};
 Object.assign(globalThis, {
   window: globalThis, document: { addEventListener: NOOP, createElement: () => makeCanvas() }, addEventListener: NOOP, removeEventListener: NOOP,
@@ -16,10 +17,11 @@ Object.assign(globalThis, {
 });
 const GL = new Proxy({}, { get: (_, k) => k === "isContextLost" ? () => false : k === "drawArrays" || k === "drawArraysInstanced" ? () => { glDraws++; } : k === k.toUpperCase() ? 0 : () => ({}) });
 const PASS = { setPipeline: NOOP, setBindGroup: NOOP, draw: NOOP, dispatchWorkgroups: NOOP, end: NOOP };
+const compile = ({ label }) => { if (label === "compute pipeline") shadings++; return {}; };
 function makeDevice() { return Object.assign(new EventTarget(), {
   limits: {}, lost: new Promise(NOOP), createBindGroupLayout: () => ({}), createPipelineLayout: () => ({}), createBindGroup: () => ({}),
-  createShaderModule: () => ({}), createSampler: () => ({}), createRenderPipeline: () => ({}), createComputePipeline: () => ({}),
-  createComputePipelineAsync: async () => ({}), createBuffer: () => ({ destroy: NOOP }), createTexture: () => ({ createView: () => ({}), destroy: NOOP }),
+  createShaderModule: () => ({}), createSampler: () => ({}), createRenderPipeline: () => ({}), createComputePipeline: compile,
+  createComputePipelineAsync: async (pipeline) => compile(pipeline), createBuffer: () => ({ destroy: NOOP }), createTexture: () => ({ createView: () => ({}), destroy: NOOP }),
   createCommandEncoder: () => ({ clearBuffer: NOOP, beginRenderPass: () => PASS, beginComputePass: () => PASS, finish: () => ({}) }),
   queue: { writeBuffer: NOOP, writeTexture: NOOP, submit: () => { gpuSubmits++; } },
 }); }
@@ -76,15 +78,28 @@ for (const kind of ["pathtracer", "rasterizer"]) {
   engine.renderer.halt();
   await engine.renderer.render(); await Promise.resolve(); await Promise.resolve();
   const qBefore = RAFS.size;
-  if (kind === "rasterizer") { flush(RAFS); flush(RAFS); gpuSubmits = 0; }
   flush(RAFS);
   const s1 = gpuSubmits, qAfter = RAFS.size;
   engine.renderer.halt();
   check(`wgpu_${kind}_restart`, qBefore === 1 && s1 === 1 && qAfter === 1, `queuedBefore=${qBefore} submits1=${s1} queuedAfter=${qAfter}`);
 }
 
-// 3. Another scene, renderer or backend while the WebGPU device is pending, which then draws in place of the first, and a halt, after which none does
+// 3. Compiling the shading at a start and after another render resolution, for which the path tracer keeps its own
 const settle = () => new Promise((resolve) => setImmediate(resolve));
+for (const [kind, due] of [["pathtracer", 0], ["rasterizer", 1]]) {
+  RAFS.clear(); TIMERS.clear(); shadings = 0;
+  const engine = new F.FlexLight(makeCanvas());
+  if (kind === "rasterizer") engine.renderer = "rasterizer";
+  const frames = async () => { for (let i = 0; i < 8; i++) { flush(RAFS); await settle(); flush(TIMERS); await settle(); } return shadings; };
+  await engine.renderer.render();
+  const started = await frames();
+  engine.config.renderResolution = 0.5;
+  const changed = await frames() - started;
+  engine.renderer.halt();
+  check(`wgpu_${kind}_compiles`, started === 1 && changed === due, `start=${started} otherResolution=${changed}`);
+}
+
+// 4. Another scene, renderer or backend while the WebGPU device is pending, which then draws in place of the first, and a halt, after which none does
 const SWAPS = { nothing: NOOP, scene: (engine) => { engine.scene = new F.Scene(); }, renderer: (engine) => { engine.renderer = engine.rendererType === "rasterizer" ? "pathtracer" : "rasterizer"; },
   api: (engine) => { engine.api = "webgl2"; }, halt: (engine) => { engine.renderer.halt(); } };
 for (const kind of ["pathtracer", "rasterizer"]) for (const [name, swap] of Object.entries(SWAPS)) {
