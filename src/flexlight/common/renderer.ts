@@ -100,6 +100,8 @@ export abstract class Renderer {
     }
 
     protected scheduleFrame(runId: number, callback: () => void, delayed: boolean = false): void {
+        // Counted from here, where a frame starts, as part of its time passes until the browser's next one
+        const due = performance.now() + 1000 / this.fpsLimit;
         this.frameRequest = requestAnimationFrame(() => {
             this.frameRequest = undefined;
             if (this.runId !== runId) return;
@@ -107,7 +109,7 @@ export abstract class Renderer {
             this.frameTimer = setTimeout(() => {
                 this.frameTimer = undefined;
                 if (this.runId === runId) callback();
-            }, 1000 / this.fpsLimit);
+            }, Math.max(0, due - performance.now()));
         });
     }
 
