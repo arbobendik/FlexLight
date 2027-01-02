@@ -105,6 +105,10 @@ export abstract class RendererWGL2 extends Renderer {
   private antialiasingModule: AntialiasingModule | undefined;
   // Deletes the programs and render targets of the engine prepared last
   private deleteEngine: (() => void) | undefined;
+  // Draws the last frame's picture to the canvas once more
+  private showPicture: (() => void) | undefined;
+  // Copy of the picture shown as the renderer halted, until it draws again
+  private haltedPicture: HTMLCanvasElement | undefined;
   private engineState: EngineState = { renderResolution: 0, antialiasing: undefined, translucent: false, sheen: false, velvet: false, anisotropic: false, coat: false, roughGlass: false, sky: false, relief: false, dispersion: false, areaLights: false, transmission: false, metallic: false, emissiveTexture: false, roughnessTexture: false, metallicTexture: false, straightThrough: false, clearTexels: false };
   // Count of previous frames the last frame has accumulated and camera state they were rendered with
   private accumulationCount: number = 0;
@@ -119,9 +123,25 @@ export abstract class RendererWGL2 extends Renderer {
     this.gpuManagers = {};
     this.deleteEngine = undefined;
     this.antialiasingModule = undefined;
+    this.showPicture = undefined;
+  }
+
+  // The browser drops the picture of a WebGL2 canvas once it's on the page. Keeping it would cost a copy in every frame, so it's drawn again instead
+  override picture(): HTMLCanvasElement {
+    this.showPicture?.();
+    return this.haltedPicture ?? this.canvas;
   }
 
   halt = (): boolean => {
+    // A canvas without pixels can't be copied
+    if (this.showPicture && this.canvas.width && this.canvas.height) {
+      const copy = document.createElement("canvas");
+      copy.width = this.canvas.width;
+      copy.height = this.canvas.height;
+      copy.getContext("2d")!.drawImage(this.picture(), 0, 0);
+      this.haltedPicture = copy;
+    }
+    this.showPicture = undefined;
     // Unbind GPUBuffers
     this.releaseGPUBuffers();
     // Also release environment map
@@ -434,10 +454,14 @@ export abstract class RendererWGL2 extends Renderer {
     if (this.antialiasingModule) this.antialiasingModule.renderFrame(resources.renderTextures[target]!, resources.canvasInFramebuffer);
 
     // Canvas pass, tonemap to canvas
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.useProgram(programs.canvasProgram);
-    bindTextures(gl, programs.canvasProgram, ["compute_out", gl.TEXTURE_2D, this.antialiasingModule ? resources.canvasIn : resources.renderTextures[target]!]);
-    gl.uniform1ui(gl.getUniformLocation(programs.canvasProgram, "tonemapping_operator"), this.config.tonemapping ? 1 : 0);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    this.showPicture = () => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.useProgram(programs.canvasProgram);
+      bindTextures(gl, programs.canvasProgram, ["compute_out", gl.TEXTURE_2D, this.antialiasingModule ? resources.canvasIn : resources.renderTextures[target]!]);
+      gl.uniform1ui(gl.getUniformLocation(programs.canvasProgram, "tonemapping_operator"), this.config.tonemapping ? 1 : 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+    this.showPicture();
+    this.haltedPicture = undefined;
   }
 }

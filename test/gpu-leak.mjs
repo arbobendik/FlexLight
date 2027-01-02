@@ -23,7 +23,7 @@ const gl = new Proxy({}, { get: (_, name) => {
 } });
 const constants = new Proxy({}, { get: () => 0 });
 const canvas = () => ({ clientWidth: SIZE, clientHeight: SIZE, width: SIZE, height: SIZE, style: {}, addEventListener: NOOP, removeEventListener: NOOP,
-  getContext: (api) => api === "webgl2" ? gl : { configure: NOOP, getCurrentTexture: () => ({ createView: () => ({}) }) } });
+  getContext: (api) => api === "webgl2" ? gl : { configure: NOOP, drawImage: NOOP, getCurrentTexture: () => ({ createView: () => ({}) }) } });
 Object.assign(globalThis, { document: { createElement: canvas }, addEventListener: NOOP, removeEventListener: NOOP, WebGL2RenderingContext: constants,
   GPUShaderStage: constants, GPUBufferUsage: constants, GPUTextureUsage: constants, requestAnimationFrame: (frame) => frames.push(frame), cancelAnimationFrame: NOOP });
 globalThis.window = globalThis;

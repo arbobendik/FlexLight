@@ -155,7 +155,7 @@ export class FlexLight {
 
   // Allow to take screenshot of the canvas
   screenshot () {
-    this._canvas.toBlob((blob: Blob | null) => {
+    this._renderer.picture().toBlob((blob: Blob | null) => {
       if (!blob) throw new Error("Failed to take screenshot, canvas can't be converted to blob.");
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");

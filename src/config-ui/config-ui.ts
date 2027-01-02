@@ -38,7 +38,7 @@ const addScreenshotButton = (parent: HTMLElement, engine: FlexLight) => {
     button.id = "screenshot";
     button.textContent = "Screenshot";
     button.type = "button";
-    button.onclick = () => saveCanvas(engine.canvas);
+    button.onclick = () => saveCanvas(engine.renderer.picture());
     parent.appendChild(button);
 };
 
