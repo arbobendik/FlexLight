@@ -57,7 +57,7 @@ const check = async (name, most, act) => {
 };
 const lamp = light(0), lamps = Array.from({ length: 600 }, (_, i) => light(i)), data = Texture.textureDataBufferManager;
 const texels = (length, seed) => data.allocateArray(Uint8Array.from({ length }, (_, i) => i * seed % 255 + 1));
-let large, last, bytes;
+let large, last, bytes, few;
 scene.addPointLight(lamp);
 scene.instance(await mesh(1));
 await engine.renderer.render();
@@ -71,8 +71,8 @@ await check("a prototype of 4000 triangles", 2, async () => { large = await mesh
 await check("one of a triangle behind it", 1, async () => { last = await mesh(1); });
 await check("the large one destroyed", 2, () => large.destroy());
 await check("the last one destroyed", 1, () => last.destroy());
-await check("texels of 2.2 layers", 36, () => { bytes = texels(Math.floor(2.2 * LAYER), 7); });
-await check("freed", 36, () => data.freeArray(bytes));
+await check("texels of 2.2 layers", 36, () => { few = texels(8192, 3); bytes = texels(Math.floor(2.2 * LAYER), 7); });
+await check("freed", 36, () => { data.freeArray(bytes); data.freeArray(few); });
 await check("texels up to a layer's last row", 16, () => { texels(LAYER - 8192, 11); });
 await check("twelve bytes of the last row", 1, () => { texels(12, 13); });
 await check("texels over two layers", 1, () => { texels(16384, 17); });
